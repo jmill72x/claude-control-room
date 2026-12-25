@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as net from '../src/lib/orbit/net.js';
-import { permissionView, shownInput } from '../src/lib/orbit/chat.js';
+import { createReporter } from '../src/lib/orbit/broke.js';
+import { exactRows, permissionView, shownInput } from '../src/lib/orbit/chat.js';
 import { stripWords } from '../src/lib/orbit/story-row.js';
 
 const { ANSWER_LOST, answerLost, cardWritten, createFaults, faultLine, KINDS, LOST_ROW, messageWritten, OK_LOST, postWritten, TABS, written } = net;
@@ -33,9 +34,9 @@ test('it is told once a kind and counted each time; what is worked out each seco
 
 test('a message, a post and any text come back whole, whatever they hold', () => {
   const text = `**x** <b>\n${'long '.repeat(5000)}end`;
-  assert.deepEqual(messageWritten({ from: 'jeff', kind: 'chat', text, attachments: [{ name: 'plan.pdf' }, null, {}] }), { who: 'You', notice: false, mine: true, text, files: ['plan.pdf'], unsent: false });
-  assert.deepEqual(messageWritten({ from: 'constructor', kind: 'chat', text: { a: 1 } }), { who: net.NOTICE, notice: true, mine: false, text: '{"a":1}', files: [], unsent: false });
-  assert.deepEqual(messageWritten(null), { who: net.NOTICE, notice: true, mine: false, text: '', files: [], unsent: false });
+  assert.deepEqual(messageWritten({ from: 'jeff', kind: 'chat', text, attachments: [{ name: 'plan.pdf' }, null, {}] }), { who: 'You', notice: false, mine: true, text, files: ['plan.pdf'], marks: [], unsent: false });
+  assert.deepEqual(messageWritten({ from: 'constructor', kind: 'chat', text: { a: 1 } }), { who: net.NOTICE, notice: true, mine: false, text: '{"a":1}', files: [], marks: [], unsent: false });
+  assert.deepEqual(messageWritten(null), { who: net.NOTICE, notice: true, mine: false, text: '', files: [], marks: [], unsent: false });
   assert.deepEqual(postWritten({ agent: 'quill', title: 'A', text }), { who: 'quill', title: 'A', text, cut: null });
   assert.equal(postWritten({ text, truncated: true }).cut, net.POST_CUT);
   const loop = {}; loop.loop = loop;
@@ -157,13 +158,14 @@ test('the question of the day and the line about a new thing: one that fails lea
   assert.match(line, /export const NewHereRow = \(\) => <Net kind="newthing" /);
   // What stands there instead of the row has no button; instead of the strip, the way out of it alone.
   const part = (a, b) => row.slice(row.indexOf(a), row.indexOf(b));
-  assert.doesNotMatch(part('const RowLost', 'function Asking'), /<button|openAnswer|story\./);
-  assert.match(part('const StripLost', 'function Strip('), /disabled=\{box\.sending \|\| busy\} onClick=\{\(\) => \{ putBack\(\); onBack\(\); \}\}/);
-  assert.equal(part('const StripLost', 'function Strip(').split('<button').length, 2);
+  assert.ok(part('function RowLost', 'function Asking').length > 0);
+  assert.doesNotMatch(part('function RowLost', 'function Asking'), /<button|openAnswer|story\./);
+  assert.match(part('function StripLost', 'function Strip('), /disabled=\{box\.sending \|\| busy\} onClick=\{\(\) => \{ putBack\(\); onBack\(\); \}\}/);
+  assert.equal(part('function StripLost', 'function Strip(').split('<button').length, 2);
   assert.match(OK_LOST, /^Nothing was sent\./);
   assert.match(chat, /disabled=\{!canSend \|\| checking \|\| okAsked\} onClick=\{send\}/);
   // What Chat itself works out for them, each with an answer that asks for nothing.
-  assert.match(row, /tried\('story', \(\) => storyRow\([^\n]*\), LOST_ROW\);/);
+  assert.match(row, /tried\('story', \(\) => storyRow\([^\n]*\), lostRow\(state\)\);/);
   assert.match(row, /waits: tried\('story', \(\) => rowWaits\([^\n]*\), true\),/);
   assert.match(row, /const look = \(\) => tried\('story', /);
   assert.match(chat, /tried\('story', \(\) => whoseTurn\([^\n]*\), 'reading'\);/);
@@ -184,6 +186,104 @@ test('the question of the day and the line about a new thing: one that fails lea
   assert.equal(answerLost({ drafts: { 'q-1': { text: 'A cork' } }, busy: 'q-1' }, ref).sending, true);
   for (const s of [null, {}, { drafts: null }, { drafts: { 'q-1': {} } }]) assert.deepEqual([answerLost(s, ref).text, answerLost(s, ref).canSend], ['', false]);
   assert.deepEqual(stripWords({ box: lost, blocked: null, voice: false, mic: false, unkept: false, notKept: '' }).say, ANSWER_LOST);
+});
+
+test('the plain card does not lean on the layout that may have failed, and counts as it does', () => {
+  const p = { ...permissionView(request({}), 2000, { approver: true, approvals: null }), exact: 'rm  -r\tshed\nls\n' };
+  const real = String.prototype.matchAll;
+  try {
+    String.prototype.matchAll = () => { throw new TypeError(SECRET); }; // eslint-disable-line no-extend-native
+    assert.throws(() => exactRows(p.exact), 'the ordinary layout is what fails here');
+    const { rows, notes } = cardWritten(p);
+    assert.ok(rows.some(r => r.text === p.exact));
+    assert.match(notes[0], /It has 2 lines\.$/);
+  } finally { String.prototype.matchAll = real; } // eslint-disable-line no-extend-native
+  for (const exact of [' ', '\n', '\n\n', 'a\n\n', '\na', 'a\n b\n', 'a  b\n\nc', '\t\n']) assert.match(net.spacingLine(exact), new RegExp(`It has ${exactRows(exact).length} lines?\\.$`), JSON.stringify(exact));
+  // Whether it came back after a restart may fail as well: said as not known, and the request stays.
+  const odd = Object.defineProperty({ ...p }, 'restored', { get() { throw new Error(SECRET); } });
+  assert.ok(cardWritten(odd).notes.includes(net.RESTORED_UNKNOWN)); assert.ok(cardWritten(odd).rows.some(r => r.text === p.exact));
+  assert.ok(!cardWritten(p).notes.includes(net.RESTORED_UNKNOWN));
+});
+
+test('a message that fell keeps what its own line says of it, each by itself', () => {
+  const at = Date.UTC(2026, 2, 4, 15), marks = m => messageWritten({ text: 'x', at, ...m }).marks;
+  assert.deepEqual(marks({ kind: 'event', from: 'system', state: 'undelivered' }), ['Not delivered to Jarvis']);
+  assert.deepEqual(marks({ kind: 'event', from: 'system', state: 'off' }), ['Not sent to Jarvis: events were off']);
+  assert.deepEqual(marks({ kind: 'stop', from: 'jeff', state: 'undelivered' }), [net.STOP_UNDELIVERED]);
+  for (const kind of ['event', 'stop', 'chat']) assert.deepEqual(marks({ kind, from: 'jeff', state: 'delivered' }), [], kind);
+  const late = marks({ kind: 'chat', from: 'jeff', meta: { composedAt: at - 9 * 3600e3, shortcut: { via: 'other' } } });
+  assert.equal(late.length, 2); assert.match(late[0], /^written /); assert.equal(late[1], 'via Shortcut');
+  // One that fails takes none of the others with it.
+  const m = { kind: 'chat', from: 'jeff', text: 'x', at, meta: { get composedAt() { throw new Error(SECRET); }, shortcut: { via: 'other' } } };
+  assert.deepEqual(messageWritten(m).marks, ['via Shortcut']);
+  assert.match(src('orbit/Net.jsx'), /\{marks\.length > 0 && <p className="o-net-text">\{marks\.join\(' · '\)\}<\/p>\}\n\s*\{unsent/);
+  // The choices under a message fall alone.
+  assert.match(src('orbit/Chat.jsx'), /\{choices && <Net kind="choices" reset=\{`\$\{choices\.mode\} \$\{choices\.text\}`\} fallback=\{null\}><Choices view=\{choices\} onGrow=\{onGrow\} \/><\/Net>\}/);
+});
+
+test('words the device could not store: no line says that they are kept, and none sends him to a reload first', () => {
+  const ref = { type: 'story', id: 'q-1' }, drafts = { 'q-1': { text: 'A cork,\n mostly.' }, 'q-2': { text: ' ' } };
+  const box = answerLost({ drafts, saved: false }, ref);
+  assert.equal(box.note, net.ANSWER_UNKEPT); assert.equal(box.canSend, false);
+  assert.equal(answerLost({ drafts, saved: true }, ref).note, ANSWER_LOST);
+  const row = net.lostRow({ drafts, saved: false });
+  assert.deepEqual([row.kind, row.act, row.say, row.note], ['line', null, net.ROW_UNKEPT, 'A cork,\n mostly.']);
+  for (const say of [net.ANSWER_UNKEPT, net.ROW_UNKEPT]) { assert.match(say, /[Cc]opy (?:it|them) from .* before you reload the page/); assert.doesNotMatch(say, /kept/); }
+  assert.equal(net.lostRow({ drafts, saved: true }), LOST_ROW);
+  for (const s of [null, undefined, {}]) assert.equal(net.lostRow(s), LOST_ROW);
+  for (const s of [{ saved: false }, { saved: false, drafts: null }, { saved: false, drafts: { a: null } }]) assert.deepEqual([net.lostRow(s).say, net.lostRow(s).note], [net.ROW_LOST, null]);
+  const file = src('orbit/StoryRow.jsx'), rowLost = file.slice(file.indexOf('function RowLost'), file.indexOf('function Asking'));
+  assert.match(rowLost, /const \{ say, note \} = lostRow\(useStory\(\)\);/);
+  assert.match(rowLost, /\{note !== null \? say : view\.kind === 'kept' \? /);
+  assert.match(rowLost, /\{note !== null && <p className="o-net-text" dir="auto">\{note\}<\/p>\}/);
+});
+
+test("the strip that fell says why the answer can't go, or what became of a send", () => {
+  const row = src('orbit/StoryRow.jsx'), lost = row.slice(row.indexOf('function StripLost'), row.indexOf('function Strip('));
+  assert.match(lost, /const say = written\(box\.sending \? box\.label : blocked \?\? box\.note \?\? \(box\.unkept \? NOT_KEPT : null\)\);/, 'in the order of stripWords');
+  assert.match(lost, /\{say !== '' && <span className=\{`o-qstrip-say[^\n]*>\{say\}<\/span>\}/);
+  assert.match(lost, /\{STRIP_LOST\}/);
+});
+
+test("In plain words that fell is still Jarvis's, with its time and whether it is out of date", () => {
+  const plain = src('orbit/PlainWords.jsx'), lost = plain.slice(plain.indexOf('const ExplainedLost'), plain.indexOf('// What is drawn here moves'));
+  assert.match(plain, /<Net reset=\{view\.words\} fallback=\{<ExplainedLost view=\{view\} \/>\}><Explained /);
+  assert.match(lost, /view\.words === null \? <p className="o-net-line">\{NOT_DRAWN\}<ToldOf kind="card" \/><\/p>/);
+  for (const part of [/>In plain words<\/h4>\s*<Written text=\{view\.words\} \/>/, /\{written\(view\.when\)\}/, /\{view\.stale && <p [^\n]*\{written\(view\.stale\)\}/]) assert.match(lost, part);
+});
+
+test('a line at the top that fell is tried again with other alerts, or another chip, and not each minute', () => {
+  const { alertsReset, chipReset } = net;
+  const a = { key: 'job:tide', text: 'The tide job failed 5 min ago' }, b = { key: 'down:pump', text: 'The pump is down' };
+  assert.notEqual(alertsReset([a]), alertsReset([a, b])); assert.notEqual(alertsReset([a]), alertsReset([b])); assert.notEqual(alertsReset([a]), alertsReset([]));
+  assert.equal(alertsReset([a]), alertsReset([{ ...a, text: 'The tide job failed 6 min ago' }]));
+  assert.notEqual(alertsReset([{ text: 'One' }]), alertsReset([{ text: 'Two' }]), 'one without a key by its words');
+  const chip = { tone: 'ok', text: 'Jarvis · up 3 d', lead: { state: 'up' }, working: [{ name: 'Quill', since: '4 m' }], next: { text: 'next 4:45 PM' } };
+  assert.equal(chipReset(chip), chipReset({ ...chip, text: 'Jarvis · up 4 d', working: [{ name: 'Quill', since: '5 m' }] }));
+  for (const more of [{ tone: 'bad' }, { lead: { state: 'down' } }, { working: [] }, { next: null }]) assert.notEqual(chipReset(chip), chipReset({ ...chip, ...more }), JSON.stringify(more));
+  assert.notEqual(chipReset(chip), chipReset(null));
+  for (const odd of [undefined, null, 7, [null], [{ get key() { throw new Error(SECRET); } }], { working: 7 }]) { assert.equal(typeof (alertsReset(odd) ?? ''), 'string'); assert.equal(typeof (chipReset(odd) ?? ''), 'string'); }
+  const app = src('orbit/OrbitApp.jsx');
+  assert.match(app, /<Net kind="strip" reset=\{alertsReset\(alerts\)\} [^\n]*\n\s*<AlertStrip /);
+  assert.match(app, /<Net kind="strip" reset=\{chipReset\(nowChip\)\} [^\n]*\n\s*\{nowMade === false/);
+  assert.equal(app.split('{NOT_DRAWN}<ToldOf kind="strip" />').length - 1, 3, 'each of the three says when Jarvis has it');
+  assert.match(app, /reset=\{alertsReset\(alerts\)\} fallback=\{<p className="o-wrap o-net-line o-net-top" role="alert">/);
+  assert.match(src('orbit/net.css'), /\.o-net-top \{ color: var\(--c-ink\); \}/, 'it reads in the dark too');
+});
+
+test('a part that is drawn anew and falls again: a report for another fault, none for the same one', () => {
+  const sent = [];
+  const { tell } = createReporter({ build: `${new Date(2027, 0, 6, 7).getTime().toString(36)}-0a1b2c3d`, now: () => 0, send: async r => { sent.push(r); return { told: true }; } });
+  const { noted } = net.createFaults({ say: () => {}, count: () => {}, tell });
+  const reports = () => sent.map(r => [r.part, r.error, r.n ?? null]);
+  noted('strip', new TypeError(SECRET)); noted('strip', new TypeError(SECRET));
+  assert.deepEqual(reports(), [['strip', 'TypeError', null]], 'the same one, back after a good one');
+  noted('strip', new RangeError(SECRET));
+  noted('choices', new TypeError(SECRET), 7); noted('choices', new TypeError(SECRET), 7); noted('choices', new TypeError(SECRET), 9);
+  assert.deepEqual(reports().slice(1), [['strip', 'RangeError', null], ['choices', 'TypeError', 7], ['choices', 'TypeError', 9]]);
+  // The choices stand in their message's net, so its number goes with them.
+  const chat = src('orbit/Chat.jsx');
+  assert.ok(chat.indexOf('function Message({ m,') < chat.indexOf('<Net kind="choices"') && chat.indexOf('<Net kind="choices"') < chat.indexOf('\nfunction ', chat.indexOf('function Message({ m,') + 1));
 });
 
 test('its classes are its own', () => {

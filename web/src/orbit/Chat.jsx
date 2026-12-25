@@ -9,7 +9,7 @@ import { keepEnd } from './idNames.js';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
 import { useVoiceNote, voice as desk } from './voiceDesk.js';
-import { canRecord, clockText, warnLine, stopWords, noteLine, notePending, noteForSend, noteStuck, noteWaits, NOTE_STUCK, isAudioType } from '../lib/orbit/voice.js';
+import { canRecord, clockText, warnLine, stopWords, noteLine, notePending, noteForSend, noteStuck, noteWaits, noteWordless, NOTE_STUCK, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
@@ -615,7 +615,7 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}
         </div>
         {m.failed && <Unsent m={m} chat={chat} onGrow={onGrow} />}
-        {choices && <Choices view={choices} onGrow={onGrow} />}
+        {choices && <Net kind="choices" reset={`${choices.mode} ${choices.text}`} fallback={null}><Choices view={choices} onGrow={onGrow} /></Net>}
       </div>
       {!pending && <button type="button" className="o-chat-replybtn" aria-label="Reply to this message" onClick={() => onReply(m.id)}>
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5 3 10l5 5v-3.2c4 0 7 1 9 4-.6-4.2-3.4-7.8-9-8.3Z" /></svg>
@@ -927,7 +927,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
 
   const noteSend = strayed ? null : noteForSend(note, text);
   const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
-  const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, audio: noteHeld && !notePending(note) && text.trim() === '' }) : null;
+  const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, audio: !strayed && noteWordless(note) && text.trim() === '' }) : null;
   const canSend = answer
     ? answer.canSend && blocked === null && !noteWaits(note)
     : (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !noteWaits(note) && text.length <= room;

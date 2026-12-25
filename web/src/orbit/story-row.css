@@ -18,6 +18,8 @@
 .o-qrow.o-qrow-quiet { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 14px; background: transparent; border-color: var(--c-rule); }
 .o-qrow-quiet .o-qrow-say { flex: 1 1 200px; font-size: 0.92em; color: var(--c-ink); }
 .o-qrow .o-qrow-bad, .o-qstrip .o-qrow-bad, .o-qrow-setting .o-qrow-bad { color: var(--c-bad); }
+/* His own words may be in it, to be copied (net.js, lostRow): their lines stay. */
+.o-qrow .o-qrow-bad { white-space: pre-wrap; }
 
 .o-qstrip { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0 2px 12px; border-left: 3px solid var(--c-mine); }
 .o-qstrip-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }

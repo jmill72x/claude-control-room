@@ -11,8 +11,9 @@ import { notePending } from '../lib/orbit/voice.js';
 
 // The page's one voice note (lib/orbit/voice-desk.js), over the browser's recorder and the message box.
 // Nothing makes a blob: or data: URL (the page's policy allows neither): the chip plays the server's copy.
+const hidden = () => document.visibilityState !== 'visible';
 export const voice = createVoiceDesk({
-  media: () => navigator.mediaDevices, Recorder: () => window.MediaRecorder,
+  media: () => navigator.mediaDevices, Recorder: () => window.MediaRecorder, hidden,
   upload: uploadAttachment, status: voiceStatus,
   ref: () => draft.get().ref, used: () => draft.get().ref !== null || hasDraft(draft.get()),
   keep: keepNote
@@ -26,8 +27,9 @@ draft.subscribe(() => { voice.settle(); noting(); });
 story.subscribe(() => voice.settle());
 
 // The page hidden (another app, the lock screen, a call): iOS stops the microphone then anyway, so the
-// recording ends and what there is is kept.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') voice.stop('hidden'); });
+// recording ends and what there is is kept. One that is still asked for
+// starts only if the page is in sight when the microphone is given.
+document.addEventListener('visibilitychange', () => { if (hidden()) voice.stop('hidden'); });
 window.addEventListener('pagehide', () => voice.stop('hidden'));
 
 // The composer's: the recording ends as it goes, the note stays.

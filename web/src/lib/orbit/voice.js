@@ -93,6 +93,10 @@ export const notePending = note => ['asking', 'recording', 'uploading', 'transcr
 export const noteStuck = note => note?.phase === 'ready' && note.merged === false;
 export const noteWaits = note => notePending(note) || noteStuck(note);
 export const NOTE_STUCK = 'Its words are not in the box yet, so Send waits. Copy them from here, or remove the note to send without them:';
+// One that failed before the Mac had it: no words and no recording, only what went wrong.
+export const noteEmpty = note => note?.phase === 'failed' && !note.id;
+// A recording on the Mac with no words to it: nothing heard in it, or it could not be written out.
+export const noteWordless = note => Boolean(note?.id) && (note.phase === 'failed' || (note.phase === 'ready' && !note.text));
 // The Chat tab's name while a note is written out and he is on another tab.
 export const NOTE_WRITING = 'a voice note is being written out';
 

@@ -79,13 +79,14 @@ export const WrittenInline = ({ text }) => <>{written(text)} <span className="o-
 
 // A whole message, where more than its words failed: no buttons, no time. A notice is no bubble.
 export function MessageWritten({ m }) {
-  const { who, notice, mine, text, files, unsent } = messageWritten(m);
+  const { who, notice, mine, text, files, marks, unsent } = messageWritten(m);
   const id = typeof m?.id === 'string' ? m.id : undefined;
   const said = (
     <>
       <b>{who}</b>
       {text !== '' && <p className="o-net-text" dir="auto">{text}</p>}
       {files.map((name, i) => <p key={i} className="o-net-text">File: {name}</p>)}
+      {marks.length > 0 && <p className="o-net-text">{marks.join(' · ')}</p>}
       {unsent && <b role="alert">{NOT_SENT}</b>}
       <Line />
     </>

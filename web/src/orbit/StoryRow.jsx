@@ -15,7 +15,7 @@ import { usePlace } from './usePlace.js';
 import { tried } from './faults.js';
 import { Net } from './Net.jsx';
 import { NOT_KEPT, STORY_KEY, STORY_POLL_MS } from '../lib/orbit/story-question.js';
-import { LOST_ROW, NOT_DRAWN, OK_LOST, ROW_KEPT, ROW_LOST, STRIP_LOST, written } from '../lib/orbit/net.js';
+import { NOT_DRAWN, OK_LOST, ROW_KEPT, ROW_LOST, STRIP_LOST, lostRow, written } from '../lib/orbit/net.js';
 import { STORY_IN_CHAT } from '../lib/orbit/story-place.js';
 import { ANOTHER, ANSWER, COME_MS, GO_ON, KEEP, LINE_ACTS, NOT_TODAY, OK_ASK, OK_JARVIS, OK_STORY, PUT_BACK, ROW_HOLD_MS, discardWords, isAnswer, okVoice, okWritten, rowWaits, storyRow, storySetting, stripWords } from '../lib/orbit/story-row.js';
 import './story-row.css';
@@ -53,7 +53,7 @@ export function useStoryRow({ messages, now }) {
   const upTo = wrote?.clientId ?? wrote?.id ?? 'nothing';
   const asked = useRef(null);
   if (isAnswer(draft.ref)) asked.current = upTo;
-  const view = !STORY_IN_CHAT ? null : read === null ? undefined : read === false ? null : tried('story', () => storyRow({ state, ref: draft.ref, spoke: asked.current === upTo, now }), LOST_ROW);
+  const view = !STORY_IN_CHAT ? null : read === null ? undefined : read === false ? null : tried('story', () => storyRow({ state, ref: draft.ref, spoke: asked.current === upTo, now }), lostRow(state));
   return { view, stale, waits: tried('story', () => rowWaits({ draft, box, messages, now }), true), spoke: () => { asked.current = upTo; } };
 }
 
@@ -74,12 +74,16 @@ export function useRowUp(wanted, ready) {
 // where it is when he is not. `rest()` gives what takes the focus when the row goes with it.
 // A row that can't be drawn keeps the question, and has no button: their waits are what fell with it.
 export const StoryRow = props => <Net kind="story" reset={JSON.stringify(props.view)} onFall={props.onGrow} fallback={<RowLost view={props.view} />}><Asking {...props} /></Net>;
-const RowLost = ({ view }) => (
-  <section className="o-qrow" aria-label="Question of the day" tabIndex={-1}>
-    <p className="o-net-text" dir="auto">{written(view.question)}</p>
-    <p className="o-net-line" role="alert">{ROW_LOST}{view.kind === 'kept' ? ` ${ROW_KEPT}` : ''}</p>
-  </section>
-);
+function RowLost({ view }) {
+  const { say, note } = lostRow(useStory()); // `note`: his words, where the device has them not
+  return (
+    <section className="o-qrow" aria-label="Question of the day" tabIndex={-1}>
+      <p className="o-net-text" dir="auto">{written(view.question)}</p>
+      <p className="o-net-line" role="alert">{note !== null ? say : view.kind === 'kept' ? `${ROW_LOST} ${ROW_KEPT}` : ROW_LOST}</p>
+      {note !== null && <p className="o-net-text" dir="auto">{note}</p>}
+    </section>
+  );
+}
 function Asking({ view, stale, spoke, onGrow, rest }) {
   const row = useRef(null);
   const [asking, setAsking] = useState(false); // Discard… was tapped
@@ -132,17 +136,22 @@ function Asking({ view, stale, spoke, onGrow, rest }) {
 // Over the message box while he answers. `box` is useAnswer's; `blocked` answerBlock's. With an approval
 // card up (`tight`) it is as low as it can be. While a voice note is recorded or written out (`busy`) the
 // question stays, so that he sees its words arrive.
-// One that can't be drawn still says whose words are in the box, and has the way out of it.
+// One that can't be drawn still says whose words are in the box, why they can't go or what became of a
+// send, and has the way out of it.
 export const AnswerStrip = props => <Net kind="storybox" reset={`${props.about.id} ${props.blocked}`} fallback={<StripLost {...props} />}><Strip {...props} /></Net>;
-const StripLost = ({ about, box, busy, onBack }) => (
-  <div className="o-qstrip" role="group" aria-label="The question you are answering">
-    <div className="o-qstrip-words">
-      <span className="o-qstrip-q o-net-text" dir="auto" tabIndex={0}>{written(about.title)}</span>
-      <span className="o-net-line" role="alert">{STRIP_LOST}</span>
+function StripLost({ about, box, blocked, busy, onBack }) {
+  const say = written(box.sending ? box.label : blocked ?? box.note ?? (box.unkept ? NOT_KEPT : null));
+  return (
+    <div className="o-qstrip" role="group" aria-label="The question you are answering">
+      <div className="o-qstrip-words">
+        <span className="o-qstrip-q o-net-text" dir="auto" tabIndex={0}>{written(about.title)}</span>
+        <span className="o-net-line" role="alert">{STRIP_LOST}</span>
+        {say !== '' && <span className={`o-qstrip-say${box.sending ? '' : ' o-qrow-bad'}`} role={box.sending ? 'status' : 'alert'}>{say}</span>}
+      </div>
+      <button type="button" className="o-chat-iconbtn" aria-label={PUT_BACK} disabled={box.sending || busy} onClick={() => { putBack(); onBack(); }}>×</button>
     </div>
-    <button type="button" className="o-chat-iconbtn" aria-label={PUT_BACK} disabled={box.sending || busy} onClick={() => { putBack(); onBack(); }}>×</button>
-  </div>
-);
+  );
+}
 function Strip({ about, box, blocked, voice, mic, tight, busy, onBack }) {
   const words = stripWords({ box, blocked, voice, mic, unkept: box.unkept, notKept: NOT_KEPT });
   return (

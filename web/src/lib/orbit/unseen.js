@@ -8,7 +8,7 @@
 
 import { NOTE_WRITING } from './voice.js';
 
-export const SEEN_KEY ='jos.chat.seen';
+export const SEEN_KEY = 'jos.chat.seen';
 
 // The lead's messages (chat and approval requests) and event lines are news; the
 // owner's own messages (from any device), verdicts and system notices are not.

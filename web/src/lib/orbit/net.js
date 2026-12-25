@@ -9,7 +9,7 @@
 //   text, and never the error's message, which may quote one.
 // - An approval card's text holds every part that a verdict is given for (chat.js, shownInput), or
 //   there is none: cardWritten throws, and the card then offers no Allow.
-import { cardWords, exactRows, failedLine, hasMarker, restoredLine, shownInput } from './chat.js';
+import { cardWords, eventLine, failedLine, hasMarker, restoredLine, shownInput, viaWords, writtenWords } from './chat.js';
 
 export const AS_WRITTEN = "Shown as it was written: this page couldn't lay it out.";
 export const AS_WRITTEN_SHORT = '(shown as written)';
@@ -26,6 +26,9 @@ export const ROW_KEPT = 'What you wrote for it is kept on this device.';
 export const STRIP_LOST = "What you type here is your answer to the question of the day, not a message to Jarvis. This page couldn't draw the rest of this.";
 export const OK_LOST = "Nothing was sent. This reads as an OK, and this page couldn't ask who it is for. If it is for Jarvis, put the question back and type it again as a message.";
 export const ANSWER_LOST = "This page couldn't work out how your answer stands, so it can't be sent from here. Your words are kept: reload the page, or put the question back.";
+// The same two where the device could not store his words: a reload would lose them.
+export const ROW_UNKEPT = "The question of the day couldn't be drawn, so it can't be answered here. This page couldn't keep what you wrote for it on this device either. Copy it from here before you reload the page:";
+export const ANSWER_UNKEPT = "This page couldn't work out how your answer stands, so it can't be sent from here. It couldn't keep your words on this device either. Copy them from the box before you reload the page.";
 
 // Every kind of thing with a net under it, in the words a fault is told in.
 export const KINDS = Object.freeze({
@@ -91,10 +94,18 @@ export const NOTICE = 'JarvisOS notice';
 export const NOT_SENT = 'Not sent.';
 // A message: who, the whole text, and the names of its files. `notice`: any other thing in the thread (an
 // event, a request, a stop), whose words may come from outside: never under Jarvis's name or in his bubble.
+// `marks`: what the message's own line says of it, each worked out by itself, for one may be what failed.
+export const STOP_UNDELIVERED = "Not delivered: Jarvis's channel did not take it in time";
+const MARKS = [
+  m => (m.kind === 'event' ? eventLine(m).note : null),
+  m => (m.kind === 'stop' && m.state === 'undelivered' ? STOP_UNDELIVERED : null),
+  m => (m.kind === 'chat' ? writtenWords(m) : null),
+  m => (m.kind === 'chat' && m.from === 'jeff' && viaWords(m) ? `via ${viaWords(m)}` : null)
+];
 export function messageWritten(m) {
   const files = Array.isArray(m?.attachments) ? m.attachments.map(a => written(a?.name)).filter(Boolean) : [];
   const notice = m?.kind !== 'chat' || !Object.hasOwn(WHO, m?.from);
-  return { who: notice ? NOTICE : WHO[m.from], notice, mine: !notice && m.from === 'jeff', text: written(m?.text), files, unsent: Boolean(m?.failed) };
+  return { who: notice ? NOTICE : WHO[m.from], notice, mine: !notice && m.from === 'jeff', text: written(m?.text), files, marks: MARKS.map(f => { try { return written(f(m)); } catch { return ''; } }).filter(Boolean), unsent: Boolean(m?.failed) };
 }
 export const POST_CUT = 'The post was too long to keep whole: this is its start.';
 export const postWritten = post => ({ who: written(post?.agent), title: written(post?.title), text: written(post?.text), cut: post?.truncated === true ? POST_CUT : null });
@@ -104,10 +115,16 @@ export const postWritten = post => ({ who: written(post?.agent), title: written(
 // Where the row's view or the box can't be worked out: a line and no button, and his words as they are
 // kept, which can't be sent from here.
 export const LOST_ROW = Object.freeze({ kind: 'line', say: `${ROW_LOST} ${ROW_KEPT}`, note: null, act: null, held: false });
+// Not stored on the device (`saved`): the line has his words themselves, as they stand in the page.
+export function lostRow(state) {
+  if (state?.saved !== false) return LOST_ROW;
+  const words = Object.values(state.drafts ?? {}).map(d => written(d?.text)).filter(t => t.trim() !== '').join('\n\n');
+  return words === '' ? { ...LOST_ROW, say: ROW_LOST } : { ...LOST_ROW, say: ROW_UNKEPT, note: words };
+}
 export function answerLost(state, ref) {
   const text = written(state?.drafts?.[ref.id]?.text);
   const sending = state?.busy === ref.id;
-  return { id: ref.id, today: state?.said?.question?.id === ref.id, text, blank: text.trim() === '', any: true, sending, canSend: false, label: sending ? 'Sending…' : 'Send', note: ANSWER_LOST, more: null };
+  return { id: ref.id, today: state?.said?.question?.id === ref.id, text, blank: text.trim() === '', any: true, sending, canSend: false, label: sending ? 'Sending…' : 'Send', note: state?.saved === false ? ANSWER_UNKEPT : ANSWER_LOST, more: null };
 }
 
 // ---- an approval card ----
@@ -127,10 +144,13 @@ export function lostTap(p) {
   return failedLine(f);
 }
 export const NO_PREVIEW = 'No input preview.';
-// The ordinary card marks each of these; here one line says that they are there.
+export const RESTORED_UNKNOWN = 'This request may have come back after a restart.';
+// The ordinary card marks each of these; here one line says that they are there. The lines are counted
+// here as exactRows (chat.js) does it, and not by it: that may be what failed.
 export function spacingLine(exact) {
   if (typeof exact !== 'string' || !/\t|\n|  |^ | $/.test(exact)) return null;
-  const n = exactRows(exact).length;
+  const lines = exact.split('\n');
+  const n = lines.length > 1 && lines.at(-1) === '' ? lines.length - 1 : lines.length;
   return `Look closely at the exact command: it has tabs, line breaks or extra spaces, which are not marked here. It has ${n} ${n === 1 ? 'line' : 'lines'}.`;
 }
 
@@ -154,12 +174,22 @@ export function cardWritten(p) {
   if (rows.length === 0 || !covered.every(x => x === '' || rows.some(r => r.text === x))) throw new Error('not all of it');
   let hidden = null; // not known
   try { hidden = hasMarker(p); } catch { /* said as not known */ }
+  let back = RESTORED_UNKNOWN;
+  try { back = restoredLine(p); } catch { /* said as not known */ }
   const notes = [
     spacingLine(p.exact),
     p.inputPreview || (Array.isArray(p.fields) && p.fields.length > 0) ? null : NO_PREVIEW,
     hidden === true ? 'Part of this request is hidden, masked or cut short: this card does not show all of it.' : null,
     hidden === null ? 'Part of this request may be hidden, masked or cut short.' : null,
-    restoredLine(p)
+    back
   ].filter(Boolean);
   return { rows, notes };
 }
+
+// ---- the lines at the top ----
+
+// Other values, and a line that fell is drawn anew: another alert, or a chip that says other things. No
+// time in them, or one that keeps failing would be tried each minute.
+const keyOf = work => { try { return JSON.stringify(work()); } catch { return ''; } };
+export const alertsReset = alerts => keyOf(() => alerts.map(a => a?.key ?? a?.text));
+export const chipReset = chip => keyOf(() => chip && [chip.tone, chip.lead?.state, chip.working?.map(w => w.name), chip.next?.text]);

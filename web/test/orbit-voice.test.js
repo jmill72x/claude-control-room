@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   pickMime, canRecord, clockText, warnLine, stopWords, micProblem, mergeTranscript, noteLine, notePending, noteForSend, noteStuck, noteWaits, NOTE_STUCK, isAudioType,
-  VOICE_MAX_MS, VOICE_WARN_MS, POLL_MS, POLL_MAX_MS, AUDIO_TYPE, VOICE_NAME
+  VOICE_MAX_MS, VOICE_WARN_MS, POLL_MS, POLL_MAX_MS, AUDIO_TYPE, VOICE_NAME, noteWordless
 } from '../src/lib/orbit/voice.js';
 import { sendBody } from '../src/lib/orbit/chat.js';
 import { chatTabLabel } from '../src/lib/orbit/unseen.js';
@@ -96,6 +96,9 @@ test('the composer shows the microphone only where the server and the browser ca
   assert.match(src, /!notePending\(note\)/, 'no send while it records or transcribes');
   assert.match(src, /preparing === 0 && !noteWaits\(note\) && text\.length <= room;/, 'nor while its words are in no box');
   assert.match(src, /\{noteStuck\(note\) && <p className="o-chat-sub">\{NOTE_STUCK\} <bdi className="o-chat-voice-words">\{note\.text\}<\/bdi><\/p>\}/, 'and it says why, with the words, beside the button that removes it');
+  // The strip asks him to remove a recording only when it has no words, in the box or not.
+  assert.match(src, /audio: !strayed && noteWordless\(note\) && text\.trim\(\) === '' \}\)/);
+  for (const [note, blank] of [[{ phase: 'ready', id: 'n', text: '', merged: true }, true], [{ phase: 'failed', id: 'n' }, true], [{ phase: 'ready', id: 'n', text: 'Oak.', merged: false }, false], [{ phase: 'ready', id: 'n', text: 'Oak.', merged: true }, false], [{ phase: 'failed', id: null }, false], [{ phase: 'transcribing', id: 'n' }, false], [{ phase: 'idle' }, false]]) assert.equal(noteWordless(note), blank, JSON.stringify(note));
   assert.match(src, /<audio key=\{a\.id\} className="o-chat-audio" controls preload="none" src=\{attachmentUrl\(a\.id\)\}/, 'a sent note plays in the bubble');
   assert.match(src, /\{note\.id && <audio className="o-chat-audio" controls preload="none" src=\{attachmentUrl\(note\.id\)\}/, 'the chip plays the server\'s copy, never a blob: URL');
   assert.doesNotMatch(src, /createObjectURL/);
@@ -105,7 +108,9 @@ test('the composer shows the microphone only where the server and the browser ca
   assert.match(chat, /voiceNote\.forget\(\);\n[^]*?setPhase\('unpaired'\);/, 'and nothing is kept of a device that is not paired any more');
   // The page's note, on every tab (its own rules: orbit-voice-desk.test.js).
   const hook = await readFile(new URL('../src/orbit/voiceDesk.js', import.meta.url), 'utf8');
-  assert.match(hook, /if \(document\.visibilityState !== 'visible'\) voice\.stop\('hidden'\);/);
+  assert.match(hook, /const hidden = \(\) => document\.visibilityState !== 'visible';/);
+  assert.match(hook, /Recorder: \(\) => window\.MediaRecorder, hidden,\n/);
+  assert.match(hook, /addEventListener\('visibilitychange', \(\) => \{ if \(hidden\(\)\) voice\.stop\('hidden'\); \}\);/);
   assert.match(hook, /addEventListener\('pagehide', \(\) => voice\.stop\('hidden'\)\);/);
   assert.match(hook, /useEffect\(\(\) => \(\) => voice\.leave\(\), \[\]\);/, 'the recording ends as Chat is left, and nothing is cancelled');
   assert.match(hook, /const noting = \(\) => outBox\.noting\(voice\.noting\(\)\);/);

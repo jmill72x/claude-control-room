@@ -2,11 +2,13 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
 import { Named } from './IdName.jsx';
 import { Net, Written } from './Net.jsx';
+import { ToldOf } from './Told.jsx';
 import { useNamesSaid } from './idNames.js';
 import { usePapersSaid } from './paperNames.js';
 import { desk, usePlain } from './plainWords.js';
 import { asks, EARLY_MS, foldText, FULL_LABEL, NOTES_LABEL, plainView, SETTLE_MS } from '../lib/orbit/plain-words.js';
 import { CUT, addedParts } from '../lib/orbit/board-moved.js';
+import { NOT_DRAWN, written } from '../lib/orbit/net.js';
 import './plain-words.css';
 
 // An open item's words (board 76738d41; src/lib/orbit/plain-words.js has the rules): In plain words,
@@ -41,6 +43,16 @@ function Explained({ view, onAsk, files }) {
     </div>
   );
 }
+// What stands there when that can't be drawn: still said to be Jarvis's words and not the item's own, from
+// when, and whether the item changed since. Before there are any, a line alone.
+const ExplainedLost = ({ view }) => (view.words === null ? <p className="o-net-line">{NOT_DRAWN}<ToldOf kind="card" /></p> : (
+  <div className="o-plain o-plain-said">
+    <h4 className="o-mono o-field-label">In plain words</h4>
+    <Written text={view.words} />
+    <p className="o-note">{written(view.when)}</p>
+    {view.stale && <p className="o-note o-plain-stale">{written(view.stale)}</p>}
+  </div>
+));
 
 // What is drawn here moves the card's other buttons, so they take no tap for a moment after it
 // changed (plain-words.css, .o-plain-moved): a second tap, or one on its way to them, lands on none.
@@ -99,7 +111,7 @@ function Words({ item, detail, now, added = null }) {
   return (
     <>
       {moved && <span className="o-plain-moved" hidden />}
-      {view && <Net reset={view.words} fallback={<Written text={view.words} />}><Explained view={view} onAsk={() => desk.ask(item)} files={files} /></Net>}
+      {view && <Net reset={view.words} fallback={<ExplainedLost view={view} />}><Explained view={view} onAsk={() => desk.ask(item)} files={files} /></Net>}
       {first && <p className="o-card-detail"><WithNew text={first} at={at.first} files={files} /></p>}
       {notes !== null && (
         <div className="o-notes">

@@ -12,7 +12,7 @@ const turn = () => new Promise(ok => setImmediate(ok));
 const settled = async () => { for (let i = 0; i < 8; i++) await turn(); };
 
 function rig({ mic = async () => null } = {}) {
-  const t = { now: 1e6, ref: null, boxes: { message: '', kite: '' }, heard: { state: 'running' }, up: null, taken: true, uploads: 0, asked: 0, live: 0, tick: null, recorders: [], naps: [] };
+  const t = { now: 1e6, hidden: false, ref: null, boxes: { message: '', kite: '' }, heard: { state: 'running' }, up: null, taken: true, uploads: 0, asked: 0, live: 0, tick: null, recorders: [], naps: [] };
   class Recorder {
     static isTypeSupported() { return true; }
     constructor(stream) { this.stream = stream; this.state = 'inactive'; t.recorders.push(this); }
@@ -22,7 +22,7 @@ function rig({ mic = async () => null } = {}) {
   }
   const desk = createVoiceDesk({
     media: () => ({ async getUserMedia() { await mic(); t.live += 1; return { getTracks: () => [{ stop() { t.live -= 1; } }] }; } }),
-    Recorder: () => Recorder,
+    Recorder: () => Recorder, hidden: () => t.hidden,
     upload: async () => { t.uploads += 1; if (t.up) await t.up; return { id: `note-${t.uploads}`, bytes: 30 }; },
     status: async () => { t.asked += 1; if (t.heard instanceof Error) throw t.heard; return t.heard; },
     ref: () => t.ref, used: () => t.ref !== null || t.boxes.message !== '',
@@ -81,6 +81,38 @@ test('left at the microphone\'s question: there is nothing yet, and a late yes o
   desk.leave(); assert.equal(note().phase, 'idle');
   yes(); await settled();
   assert.deepEqual([t.live, t.recorders.length, note().phase], [0, 0, 'idle']);
+});
+
+test('the microphone starts only if the page is in sight as it is given, whatever was before', async () => {
+  let yes; const mic = () => new Promise(ok => { yes = ok; });
+  const { t, desk, note } = rig({ mic });
+  desk.start(null); await settled(); t.hidden = true; desk.stop('hidden'); yes(); await settled();
+  assert.deepEqual([t.live, t.recorders.length, note().phase, desk.noting()], [0, 0, 'idle', false], 'out of sight: never');
+  // Hidden by the browser's own question, say, and back before the answer: one tap records.
+  t.hidden = false; desk.start(null); await settled(); t.hidden = true; desk.stop('hidden'); assert.equal(note().phase, 'asking');
+  t.hidden = false; yes(); await settled(); assert.deepEqual([t.live, note().phase], [1, 'recording']);
+  // Hidden right after the start.
+  t.recorders[0].data(30); t.hidden = true; desk.stop('hidden'); await settled();
+  assert.deepEqual([t.live, note().phase, note().why], [0, 'transcribing', 'hidden'], 'it ends, and is kept');
+  // Hidden and back, but he left Chat meanwhile.
+  const b = rig({ mic }); b.desk.start(null); await settled(); b.t.hidden = true; b.desk.stop('hidden'); b.t.hidden = false; b.desk.leave(); yes(); await settled();
+  assert.deepEqual([b.t.live, b.t.recorders.length, b.note().phase], [0, 0, 'idle']);
+});
+
+test('one that failed with nothing in it is no message: not in Chat, and gone once he left', async () => {
+  const no = async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); };
+  const a = rig({ mic: no }); await a.desk.start(null);
+  assert.deepEqual([a.note().phase, a.desk.noting()], ['failed', false]);
+  a.desk.stop('hidden'); assert.equal(a.note().phase, 'failed', 'a look at another app leaves it to be read');
+  a.desk.leave(); assert.equal(a.note().phase, 'idle');
+  // The upload fails while he is away: it stays to be read, and is no message meanwhile.
+  const b = rig(); let bad; b.t.up = new Promise((ok, no_) => { bad = no_; });
+  await b.record(); b.desk.leave(); await settled(); bad(new Error('offline')); await settled();
+  assert.deepEqual([b.note().phase, b.desk.noting()], ['failed', false]); assert.match(b.note().problem, /could not be uploaded/);
+  b.desk.leave(); assert.equal(b.note().phase, 'idle');
+  // One that the Mac has can still go alone: it stays, and counts.
+  const c = rig(); await c.record(); c.desk.stop(); await settled(); c.t.heard = { state: 'failed', problem: 'No words.' }; await c.second();
+  c.desk.leave(); assert.deepEqual([c.note().phase, c.desk.noting()], ['failed', 'message']);
 });
 
 test('begun for the question: its words go there, whatever stands over the box by then, and its recording nowhere', async () => {

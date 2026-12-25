@@ -11,17 +11,18 @@
 // - The words go once, and only into what the note was begun for. Not taken there, they stay with the
 //   note and are tried again with the next change; until then nothing is sent from the box (noteWaits).
 // - A recording goes with nothing else (`strayed`), and nothing here sends.
-// - Leaving Chat ends a recording, as Stop does: no microphone runs out of his sight.
+// - Leaving Chat or the page ends a recording, as Stop does: no microphone runs, or starts, out of his sight.
 // - Cancel, a new note and the end of the pairing end an older one's upload and its wait (`gen`).
 import { sameBox } from './story-row.js';
-import { AUDIO_BITS, AUDIO_TYPE, micProblem, notePending, pickMime, POLL_MAX_MS, POLL_MS, VOICE_MAX_MS, VOICE_NAME } from './voice.js';
+import { AUDIO_BITS, AUDIO_TYPE, micProblem, noteEmpty, notePending, pickMime, POLL_MAX_MS, POLL_MS, VOICE_MAX_MS, VOICE_NAME } from './voice.js';
 
 const IDLE = Object.freeze({ phase: 'idle', for: null });
 
 // The browser: `media()` navigator.mediaDevices, `Recorder()` MediaRecorder, `upload(blob, name)`,
-// `status(id)`, and the clock. The box: `ref()` what stands over it, `used()` whether anything is in it,
-// `keep(q, text)` the words into the answer to `q`, or into the message for null; false when not taken.
-export function createVoiceDesk({ media, Recorder, upload, status, ref, used, keep, now = () => Date.now(), sleep = ms => new Promise(ok => setTimeout(ok, ms)), every = (fn, ms) => setInterval(fn, ms), stopEvery = t => clearInterval(t) }) {
+// `status(id)`, `hidden()` whether the page is out of sight, and the clock. The box: `ref()` what stands
+// over it, `used()` whether anything is in it, `keep(q, text)` the words into the answer to `q`, or into
+// the message for null; false when not taken.
+export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, used, keep, now = () => Date.now(), sleep = ms => new Promise(ok => setTimeout(ok, ms)), every = (fn, ms) => setInterval(fn, ms), stopEvery = t => clearInterval(t) }) {
   // kept: a note's words went to the question, out of his sight.
   let state = { note: IDLE, kept: false };
   let rec = null;
@@ -100,8 +101,7 @@ export function createVoiceDesk({ media, Recorder, upload, status, ref, used, ke
 
   // `q`: the question over the box, or null for the message. Not over a note that is there: it would be lost.
   async function start(q) {
-    const { phase, id } = state.note;
-    if (rec || !(phase === 'idle' || (phase === 'failed' && !id))) return;
+    if (rec || !(state.note.phase === 'idle' || noteEmpty(state.note))) return;
     gen += 1;
     const my = gen;
     set({ note: { phase: 'asking', for: q }, kept: false });
@@ -112,6 +112,9 @@ export function createVoiceDesk({ media, Recorder, upload, status, ref, used, ke
     }
     const drop = () => { for (const t of stream.getTracks()) t.stop(); };
     if (gen !== my) { drop(); return; }
+    // Decided now, as the microphone is given: the browser's own question may have hidden the page
+    // meanwhile. In sight, it starts; hidden after that, it is stopped (orbit/voiceDesk.js).
+    if (hidden()) { drop(); cancel(); return; }
     const MediaRecorder = Recorder();
     const r = { recorder: null, stream, chunks: [], startedAt: now(), why: 'stop', ms: null, timer: null, done: false, gen: my };
     try {
@@ -152,12 +155,12 @@ export function createVoiceDesk({ media, Recorder, upload, status, ref, used, ke
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     start, stop, cancel, settle,
     // He left Chat, and has seen what it said: a recording ends there and what it has is written out.
-    // Before the microphone was given there is nothing to keep.
-    leave() { told(); if (state.note.phase === 'asking') cancel(); else stop('left'); },
+    // Before the microphone was given there is nothing to keep, nor in one that failed with nothing in it.
+    leave() { told(); if (state.note.phase === 'asking' || noteEmpty(state.note)) cancel(); else stop('left'); },
     told,
-    // Whether the message box counts as in use for it: not for one that only stays by the box.
-    // Else what it is for: 'message' or 'answer'.
-    noting: () => state.note.phase !== 'idle' && (!strayed() || notePending(state.note)) && (state.note.for === null ? 'message' : 'answer'),
+    // Whether the message box counts as in use for it: not for one that only stays by the box, nor for
+    // one that failed with nothing in it. Else what it is for: 'message' or 'answer'.
+    noting: () => state.note.phase !== 'idle' && !noteEmpty(state.note) && (!strayed() || notePending(state.note)) && (state.note.for === null ? 'message' : 'answer'),
     // The device is no longer paired.
     forget: () => { cancel(); set({ kept: false }); }
   };
