@@ -42,8 +42,8 @@ const ONE = { keys: ['needs-you:one'] };
 const TWO = { keys: ['needs-you:one', 'needs-you:two'] };
 
 test('a card with the night\'s shorter limit needs no push to cover its wait: it ends by itself', () => {
-  assert.equal(world({ cards: [card('aaaaa', { away: true })], reachedSince: () => false })(ONE), true);
-  assert.equal(world({ cards: [card('aaaaa', { away: false })], reachedSince: () => false })(ONE), false);
+  assert.equal(world({ short: p => p.requestId === 'aaaaa', reachedSince: () => false })(ONE), true);
+  assert.equal(world({ short: () => false, reachedSince: () => false })(ONE), false);
 });
 
 test('a wait is covered by its own open card once the push for it reached the devices', () => {
@@ -391,7 +391,7 @@ test('no other chat event carries `covered`: each still reaches the devices', as
 test('server.mjs: the rule is set once the push service is there, and the notice goes after it, remembered only when sent', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   assert.equal(src.match(/\balertCovered = /g).length, 2, 'null until the chat is on, then set once');
-  assert.match(src, /\n {2}alertCovered = waitsCovered\(\{ waitThread: key => needsYou\.permissionThread\(key, Date\.now\(\)\), openCards: \(\) => chatStore\.openPermissions\(\), canAllow: p => approvals\.view\(p\)\.canAllow, threadsOf: id => answeredElsewhere\?\.threadsOf\(id\) \?\? null, reachedSince: at => push\.approvalReached\(at\) \}\);\n/);
+  assert.match(src, /\n {2}alertCovered = waitsCovered\(\{ waitThread: key => needsYou\.permissionThread\(key, Date\.now\(\)\), openCards: \(\) => chatStore\.openPermissions\(\), canAllow: p => approvals\.view\(p\)\.canAllow, threadsOf: id => answeredElsewhere\?\.threadsOf\(id\) \?\? null, reachedSince: at => push\.approvalReached\(at\), short: p => push\.isShort\(p\) \}\);\n/);
   assert.match(src, /send: async \(message, \{ covered = null \} = \{\}\) => sendAlert\(\{ [^\n]*ntfyTitle: CHAT_NTFY_TITLE, covered \}\),/);
   // Not awaited (Ultron's 12-21 L2): a poster that hangs must not hold the sockets shut.
   const notice = src.indexOf('\n  void tellApprovalsMode({\n    approvals, settings: approvalSettings, tell: chatEvents,\n');

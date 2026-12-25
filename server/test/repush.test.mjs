@@ -956,7 +956,7 @@ test('server.mjs: made whenever push is on, sending only while its switch is on;
   assert.ok(block.length > 0);
   assert.match(block, /createSentStore\(join\(HERE, 'data', 'repush\.json'\), \{ maxBytes: REPUSH_FILE_MAX_BYTES \}\)/);
   assert.match(block, /kinds: switchDefaults\.repush === 'on' \? repushSettings\.kinds : REPUSH_KINDS,\s*enabled: \(\) => switches\.get\('repush'\) === 'on',\s*send: \(kind, opts\) => push\.resend\(kind, opts\),\s*quiet: at => isQuiet\(at\),\s*killed: killSwitch\(join\(stateDir, REPUSH_KILL_FILE\), \{ name: REPUSH_KILL_FILE \}\),/);
-  assert.match(block, /acknowledged: acknowledgedBy\(\{\s*devices: \(\) => chatDevices\.list\(\)\.filter\(d => !d\.revokedAt\),\s*lastStream: id => chat\?\.lastStream\(id\) \?\? null,\s*openCards: \(\) => chatStore\.openPermissions\(\)\.filter\(p => p\.away !== true\)\.length,[^\n]*\s*alertState: key => localAlerts\.pushState\(key\)\s*\}\)/);
+  assert.match(block, /acknowledged: acknowledgedBy\(\{\s*devices: \(\) => chatDevices\.list\(\)\.filter\(d => !d\.revokedAt\),\s*lastStream: id => chat\?\.lastStream\(id\) \?\? null,\s*openCards: \(\) => chatStore\.openPermissions\(\)\.filter\(p => !push\.isShort\(p\)\)\.length,[^\n]*\s*alertState: key => localAlerts\.pushState\(key\)\s*\}\)/);
   assert.match(block, /await ledger\.load\(Date\.now\(\)\);\s*repush = ledger;/);
   // One timer: the ledger's pass comes after the reminders' step, in the same tick, and
   // nowhere else (a reminder due that minute moves the entry first).

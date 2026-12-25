@@ -22,5 +22,5 @@ for such a card. This server says whether nobody is here; the channel does the r
 - **Before bed** says it once, under its rows, and **Stepping out** beside the ordinary limit. Neither line comes up for it alone.
 - **The page has the numbers from the chat status:** `nightCard: { limitMs, from, until }`, there only while the channel has the second limit, and `away: true` on a short card.
 
-**To switch it off:** the channel's own setting; the cards follow at its next hello, with no restart here. **To take this half out:** revert the commit, restart and build: the channel then gets no
+**To switch it off:** the channel's own setting; the cards follow at its next hello, with no restart here. **To take this half out:** tap the line about refused cards first (the older server keeps only the newest 50 of them, and reads a very long file as empty, without saying so), then revert the commit, restart and build: the channel then gets no
 `away` and keeps its ordinary limit. Tests: `server/test/night-card.test.mjs`, `web/test/orbit-night-card.test.js`.

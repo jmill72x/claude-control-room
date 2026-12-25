@@ -695,7 +695,8 @@ export function nightThrough(night, seenAt, now) {
 // ends. Never read from its count: a restart fills that in with reminders this process knows
 // nothing of (firstSchedule), and a pair's two waits share it whichever card they are.
 // `short(id)` says whether that card has the night's shorter limit (lib/chat-push.mjs, shortCard): it refuses
-// itself soon and rang as often as it may, so it gets no reminder while it has.
+// itself soon and rang as often as it may, so it gets no reminder while it has. (No longer than two
+// minutes past its time, whatever became of the refusal.)
 export function createApprovalReminders({ short = () => false, push, log = console.log, quiet = () => false, hasCard = () => false, discord = () => false, night = 'hold', seenAt = () => null } = {}) {
   const cards = new Map(); // waitId -> { count, nextAt } (a pair's two ids share one)
   const reminded = new Set(); // the ids of the waits a reminder that reached a counted device covered

@@ -1522,7 +1522,7 @@ if (chatSettings.on && socketsReady) {
       acknowledged: acknowledgedBy({
         devices: () => chatDevices.list().filter(d => !d.revokedAt),
         lastStream: id => chat?.lastStream(id) ?? null,
-        openCards: () => chatStore.openPermissions().filter(p => p.away !== true).length, // (a short night card rings once an hour at most: lib/chat-push.mjs)
+        openCards: () => chatStore.openPermissions().filter(p => !push.isShort(p)).length, // (a short night card rings once an hour at most: lib/chat-push.mjs)
         alertState: key => localAlerts.pushState(key)
       })
     });
@@ -1562,7 +1562,7 @@ if (chatSettings.on && socketsReady) {
   pageHasCard = hasCard;
   // A card he could allow now, by the chat's own list, so one counts from the moment it opens.
   restartHooks.openCard = () => chatStore.openPermissions().some(p => approvals.view(p).canAllow);
-  alertCovered = waitsCovered({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null, reachedSince: at => push.approvalReached(at) });
+  alertCovered = waitsCovered({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null, reachedSince: at => push.approvalReached(at), short: p => push.isShort(p) });
   // What quiet hours do to a reminder (the Switches' `night` row, asked at each reminder;
   // config's `approvalReminders.night` is its default; the 12-18 night):
   // 'hold' (the default) waits for 07:00, 'awake' goes while a push-taking device was seen

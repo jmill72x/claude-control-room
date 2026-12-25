@@ -11,8 +11,8 @@ import { join } from 'node:path';
 import { createECDH, randomBytes } from 'node:crypto';
 import { makeChatEnv, openStream } from './helpers/chat-env.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
-import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SHORT_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
-import { cardId } from '../lib/approval-wait.mjs';
+import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SHORT_REPEAT_MS, SHORT_OVER_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
+import { cardId, createApprovalReminders } from '../lib/approval-wait.mjs';
 import { NOT_READ_TEXT } from '../lib/limit-warnings.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from '../lib/board-token-push.mjs';
 import { NTFY, ntfyNote } from '../lib/ntfy-note.mjs';
@@ -30,7 +30,7 @@ const receiver = (endpoint = `https://web.push.apple.com/${randomBytes(6).toStri
 };
 
 // A chat env with a push service whose fetch the test controls, and manual timers.
-async function pushEnv({ status = () => 201, vapid = true, fetchImpl = null, testHosts = null, config = {}, sendConcurrency, sendQueueMax } = {}) {
+async function pushEnv({ status = () => 201, vapid = true, fetchImpl = null, testHosts = null, config = {}, sendConcurrency, sendQueueMax, mono = null } = {}) {
   const holder = { svc: null };
   const lazy = { on: () => holder.svc?.on() ?? false, publicKey: () => holder.svc?.publicKey() ?? null, testHosts };
   const env = await makeChatEnv({ routes: { push: lazy, config } });
@@ -41,7 +41,7 @@ async function pushEnv({ status = () => 201, vapid = true, fetchImpl = null, tes
   const keys = vapid ? { ...vapidKeys(newVapidKeys().privateKey), subject: 'mailto:owner@example.com' } : null;
   holder.svc = createPushService({
     devices: env.devices, store: env.store, socket: env.socket, lastStream: id => env.routes.lastStream(id), vapid: keys,
-    now: env.now, mono: env.now, log: l => logs.push(l), onEvent: e => events.push(e), testHosts, startedAt: env.clock.t,
+    now: env.now, mono: mono ?? env.now, log: l => logs.push(l), onEvent: e => events.push(e), testHosts, startedAt: env.clock.t,
     fetchImpl: fetchImpl ?? (async (url, init) => { sent.push({ url, init }); return { status: status(url), arrayBuffer: async () => new ArrayBuffer(0) }; }),
     setTimer: (fn, ms) => { const t = { fn, at: env.clock.t + ms, done: false }; timers.push(t); return t; },
     clearTimer: t => { t.done = true; },
@@ -354,6 +354,44 @@ test('a push held for an ordinary card does not go for a short one alone, once t
     assert.deepEqual(t.env.store.openPermissions().map(p => p.requestId), ['short1']);
     await t.advance(APPROVAL_REPEAT_MS);
     assert.equal(t.opened(phone).length, 1);
+  } finally { await t.close(); }
+});
+
+test('a card counts as short until two minutes after its refusal time and no longer, with no word from the channel, and whatever the clock was set to', async () => {
+  assert.equal(SHORT_OVER_MS, 2 * MIN);
+  const steady = { t: 0 };
+  const t = await nightEnv({ mono: () => steady.t });
+  const pass = ms => { t.env.clock.t += ms; steady.t += ms; };
+  try {
+    const p = await t.card('short1', true);
+    const is = () => [t.svc.shortCard(cardId(p)), t.svc.isShort(p)];
+    pass(4 * MIN - 1); t.env.store.openPermissions();
+    assert.deepEqual(is(), [true, true]);
+    pass(1);
+    assert.deepEqual(is(), [false, false], 'nobody said what became of it');
+    // The clock set back: the time that passed is what counts. Set ahead: over at once.
+    const back = await t.card('short2', true);
+    t.env.clock.t -= 3 * 60 * MIN;
+    assert.equal(t.svc.isShort(back), true);
+    pass(4 * MIN);
+    assert.equal(t.svc.isShort(back), false);
+    const ahead = await t.card('short3', true);
+    t.env.clock.t += 60 * MIN;
+    assert.equal(t.svc.isShort(ahead), false);
+    assert.equal(t.svc.isShort({ requestId: 'none', relayedAt: 1 }), false);
+  } finally { await t.close(); }
+});
+
+test('a short card the channel never spoke of again gets its reminder as any other', async () => {
+  const t = await nightEnv();
+  try {
+    const p = await t.card('short1', true), sent = [];
+    const r = createApprovalReminders({ short: id => t.svc.shortCard(id), push: async b => { sent.push(b); return { tried: 1, reached: 1, counted: 1 }; }, log: () => {} });
+    const wait = [{ key: `card:${p.requestId}`, requestId: p.requestId, since: p.relayedAt, who: 'Inventlead', run: null, own: true, tool: 'Bash' }];
+    for (let i = 0; i < 9; i++) { await t.advance(MIN); t.env.store.openPermissions(); await r.step(wait, t.env.clock.t); }
+    assert.equal(sent.length, 0, 'none is due before ten minutes');
+    await t.advance(MIN); await r.step(wait, t.env.clock.t);
+    assert.equal(sent.length, 1);
   } finally { await t.close(); }
 });
 

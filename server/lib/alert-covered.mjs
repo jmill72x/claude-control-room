@@ -17,8 +17,8 @@
 //   the same two minutes, so another prompt's card in that session is not taken for it.
 // - The card's own push reached every push-taking device (lib/chat-push.mjs,
 //   approvalReached): an open card proves nothing by itself, since its push may have failed,
-//   and a device paired since then was never told. One with the night's shorter limit (`away`,
-//   lib/night-card.mjs) needs none: it ends by itself, so it leaves no session standing.
+//   and a device paired since then was never told. One with the night's shorter limit (`short`,
+//   lib/chat-push.mjs, isShort) needs none: it ends by itself, so it leaves no session standing.
 import { cardTakesWait } from './approval-wait.mjs';
 import { WAIT_KEY_PREFIX } from './needs-you.mjs';
 
@@ -31,11 +31,11 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // `waitThread(key)`, `openCards()`, `canAllow(card)` and `threadsOf(requestId)` are
 // hasCardFor's (lib/approval-wait.mjs); `reachedSince(ms)` is the push service's
 // approvalReached. The answer takes a notifier entry (lib/push-alerts.mjs, `{ keys }`).
-export const waitsCovered = ({ waitThread, openCards, canAllow, threadsOf, reachedSince }) => entry => {
+export const waitsCovered = ({ waitThread, openCards, canAllow, threadsOf, reachedSince, short = () => false }) => entry => {
   try {
     const keys = entry?.keys;
     if (!Array.isArray(keys) || keys.length === 0 || !keys.every(k => typeof k === 'string' && k.startsWith(WAIT_KEY_PREFIX))) return false;
-    const cards = (openCards() ?? []).filter(p => isObject(p) && Number.isFinite(p.relayedAt) && canAllow(p) === true && (p.away === true || reachedSince(p.relayedAt) === true));
+    const cards = (openCards() ?? []).filter(p => isObject(p) && Number.isFinite(p.relayedAt) && canAllow(p) === true && (short(p) === true || reachedSince(p.relayedAt) === true));
     const used = new Set();
     // A card not taken yet that answers `wait`, or none.
     const take = (wait, fits = () => true) => {

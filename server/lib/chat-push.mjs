@@ -155,6 +155,10 @@ export const APPROVAL_REPEAT_MS = 15e3;
 // A card with the night's shorter limit (lib/night-card.mjs) rings a device at most this often, however
 // many come; any other card rings as if there were none.
 export const SHORT_REPEAT_MS = 3600e3;
+// How long after the time it refuses itself such a card still counts as short. If no word of the refusal has
+// come by then, none may come (the channel died, say), and its prompt may still wait: it is a card like
+// any other from there on, with its reminders.
+export const SHORT_OVER_MS = 120e3;
 // The longest an approval push ever waits for a card's exact text, whatever `cardWords.wait` says.
 export const CARD_TEXT_MAX_MS = 2000;
 // How many cards `cardLanded` remembers; far more than can be open at once.
@@ -378,9 +382,11 @@ export function createPushService({
   // not on file: until an hour after a start none of them rings.
   const running = mono ?? (() => performance.now());
   const startedRunning = running();
-  const shortCards = new Map();       // card id -> Set of device ids
+  const shortCards = new Map();       // card id -> { missed: Set of device ids, over, overMono }: until when, on both clocks
+  // Over as soon as either clock says so: one that is set back, or a machine that slept, never makes it longer.
+  const isShort = id => { const s = shortCards.get(id); return s !== undefined && now() < s.over && running() < s.overMono; };
   const lastShortRing = new Map();    // device id -> when
-  const rings = (id, card) => !shortCards.has(card) || running() - (lastShortRing.get(id) ?? startedRunning) >= SHORT_REPEAT_MS;
+  const rings = (id, card) => !isShort(card) || running() - (lastShortRing.get(id) ?? startedRunning) >= SHORT_REPEAT_MS;
   const queued = [];                  // { target, kind, done } waiting for a free send
   const approvalLanded = new Map();   // device id -> when the last approval push it took was queued
   const landedCards = new Set();      // the cards whose approval push a counted device took, newest last
@@ -662,7 +668,7 @@ export function createPushService({
       // is one push).
       const cards = openIds();
       // One that tells of a short card starts that card's hour; one that never landed does not.
-      const rang = cards.some(card => shortCards.has(card)) ? running() : null, before = lastShortRing.get(target.id);
+      const rang = cards.some(isShort) ? running() : null, before = lastShortRing.get(target.id);
       if (rang !== null) {
         lastShortRing.set(target.id, rang);
         sent.then(r => { if (r?.outcome === 'sent' || lastShortRing.get(target.id) !== rang) return; if (before === undefined) lastShortRing.delete(target.id); else lastShortRing.set(target.id, before); });
@@ -731,11 +737,15 @@ export function createPushService({
   function noteShort(event) {
     const p = event.request, id = cardId(p);
     if (p.away === true && (p.state === 'open' || p.state === 'expired')) {
-      if (!shortCards.has(id)) shortCards.set(id, new Set());
+      // Set once, as the card comes. (It is seconds old then; never more than its whole time from here.)
+      if (!shortCards.has(id)) {
+        const ms = p.refuses + SHORT_OVER_MS, over = p.relayedAt + ms;
+        shortCards.set(id, { missed: new Set(), over, overMono: running() + Math.min(ms, over - now()) });
+      }
       while (shortCards.size > LANDED_MAX) shortCards.delete(shortCards.keys().next().value);
       return null;
     }
-    const missed = shortCards.get(id) ?? null;
+    const missed = shortCards.get(id)?.missed ?? null;
     shortCards.delete(id);
     return missed;
   }
@@ -755,7 +765,7 @@ export function createPushService({
       const go = () => {
         const all = devices.pushTargets(), targets = all.filter(t => rings(t.id, id));
         if (targets.length < all.length) {
-          for (const t of all) if (!targets.includes(t)) shortCards.get(id)?.add(t.id);
+          for (const t of all) if (!targets.includes(t)) shortCards.get(id)?.missed.add(t.id);
           log(`push: a card with the night's shorter limit rang ${targets.length} of ${all.length} devices; the others had one within the hour, or the server only just started`);
         }
         const later = p.restored === true ? NOBODY : whoWaits({ cards: [id], since: p.relayedAt, targets, send: lateApproval });
@@ -826,7 +836,8 @@ export function createPushService({
     approvalReminder,
     approvalReached,
     cardLanded,
-    shortCard: id => shortCards.has(id),
+    shortCard: isShort,
+    isShort: p => isShort(cardId(p)),
     resend,
     sendOwed,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
