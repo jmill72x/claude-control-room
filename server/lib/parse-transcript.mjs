@@ -123,6 +123,18 @@ export function isInterruption(message) {
   return Array.isArray(content) && content.some(c => c?.type === 'text' && typeof c.text === 'string' && c.text.startsWith(INTERRUPTED));
 }
 
+// Whether a tool's result is a Deny that a channel sent: Claude Code's own words for a call that was
+// not let run (a session's, a subagent's), which name the channel. A command that failed opens with
+// its exit code, so one that only prints these words is none. Words this doesn't know are no Deny:
+// what rests on it then says less, never more.
+const DENIED = /^(?:The user doesn't want to proceed with this tool use\.|Permission for this tool use was denied\.)/;
+export function isChannelDeny(result) {
+  if (result?.is_error !== true) return false;
+  const c = result.content;
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('\n') : '';
+  return DENIED.test(text) && text.includes('Denied via channel ');
+}
+
 // One transcript's parser, fed a line at a time, so that no transcript has to be
 // held whole. A long session's file outgrows what one string can hold: Node stops
 // at about 512 MiB, and Jarvis's transcript was 145 MB after 31 hours on
@@ -163,6 +175,10 @@ export function createTranscriptParser(surface) {
   // so lib/card-watch.mjs can carry on from where this read ended (`endOffset` below).
   const openUses = new Map();
   let openResponse = null, openCut = false;
+  // The tool uses whose result is a Deny that came through a channel, the newest last, as
+  // openUses has them: what an approval card that refused itself was refused by
+  // (lib/answered-elsewhere.mjs, judgeRefused).
+  const deniedUses = [];
   // The run's background children still running as far as the transcript says (see
   // noticeEnds above), for the live agents list: by task id, { kind: 'bash' | 'monitor',
   // at (when it went to the background), until (a monitor's own end, else null) }. A
@@ -274,7 +290,7 @@ export function createTranscriptParser(surface) {
       }
       const openTools = [...openUses].map(([id, u]) => ({ id, ...u }));
       const backgroundOpen = [...background.values()].map(b => ({ ...b }));
-      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, apiFailed, openTools, openResponse, openCut, background: backgroundOpen, behind: refused ? [...behind.values()].map(b => ({ ...b })) : [], woken, closed, answeredOn };
+      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, apiFailed, openTools, openResponse, openCut, deniedTools: deniedUses.map(u => ({ ...u })), background: backgroundOpen, behind: refused ? [...behind.values()].map(b => ({ ...b })) : [], woken, closed, answeredOn };
     }
   };
 
@@ -316,7 +332,12 @@ export function createTranscriptParser(surface) {
   }
   function noteToolResults(message) {
     if (!Array.isArray(message.content)) return;
-    for (const c of message.content) if (c?.type === 'tool_result' && typeof c.tool_use_id === 'string') openUses.delete(c.tool_use_id);
+    for (const c of message.content) {
+      if (c?.type !== 'tool_result' || typeof c.tool_use_id !== 'string') continue;
+      const use = openUses.get(c.tool_use_id);
+      if (use !== undefined && isChannelDeny(c)) { deniedUses.push(use); if (deniedUses.length > OPEN_TOOLS_MAX) deniedUses.shift(); }
+      openUses.delete(c.tool_use_id);
+    }
   }
 }
 // At most this many open tool uses a thread (one response's parallel calls), each name cut here.

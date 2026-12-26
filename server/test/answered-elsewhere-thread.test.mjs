@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseTranscript, OPEN_TOOLS_MAX, OPEN_TOOL_NAME_MAX } from '../lib/parse-transcript.mjs';
-import { threadTimes, cardThreads, threadPast, CARD_NEAR_MS, CARD_SKEW_MS } from '../lib/approval-wait.mjs';
+import { threadTimes, cardThreads, threadPast, deniedByChannel, CARD_NEAR_MS, CARD_SKEW_MS } from '../lib/approval-wait.mjs';
 import { agentKey } from '../lib/needs-you.mjs';
 import { createAnsweredElsewhere, PASS_FRESH_MS, LATE_WRITE_GRACE_MS } from '../lib/answered-elsewhere.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
@@ -55,6 +55,47 @@ test('openTools: the newest response\'s tool uses that have no result yet, each 
   assert.deepEqual(odd.openTools, []);
   // A result for another id, or no content, leaves them.
   assert.deepEqual(parse(use(T0, 'm1', [['u1', 'Bash']]), result(T0 + 1e3, 'u7'), JSON.stringify({ type: 'user', timestamp: iso(T0 + 2e3), message: { role: 'user', content: 'a typed line' } })).openTools.length, 1);
+});
+
+// A call's result as Claude Code writes a Deny that came through a channel, in a session and in an
+// agent's run (seen in transcripts of 2.1.322 to 2.1.354, 2026-12-25).
+const DENY = {
+  session: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nDenied via channel plugin:invent-channel:invent\n\nNote: The user's next message may contain a correction or preference.",
+  agent: 'Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). The user said:\nDenied via channel plugin:invent-channel:invent'
+};
+const ended = (ts, id, content, is_error = true) => JSON.stringify({ type: 'user', timestamp: iso(ts), sessionId: LEAD, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error, content }] } });
+
+test('deniedTools: the calls that a channel\'s Deny ended, and no other result', () => {
+  const after = (...more) => parse(use(T0, 'm1', [['u1', 'Bash']]), ...more).deniedTools;
+  assert.deepEqual(after(), []);
+  for (const [who, text] of Object.entries(DENY)) {
+    assert.deepEqual(after(ended(T0 + 5e3, 'u1', text)), [{ name: 'Bash', at: T0 }], who);
+    assert.deepEqual(after(ended(T0 + 5e3, 'u1', [{ type: 'text', text }])), [{ name: 'Bash', at: T0 }], `${who}, in a block`);
+    assert.deepEqual(after(ended(T0 + 5e3, 'u1', text, false)), [], 'a call that ran and prints it');
+    assert.deepEqual(after(ended(T0 + 5e3, 'u1', `Exit code 1\n${text}`)), [], 'one that failed and prints it');
+    assert.deepEqual(after(ended(T0 + 5e3, 'u7', text)), [], 'a call that was not open');
+  }
+  // Refused at the terminal, in his own words or in none: not by the channel.
+  assert.deepEqual(after(ended(T0 + 5e3, 'u1', "The user doesn't want to proceed with this tool use. The tool use was rejected.")), []);
+  for (const odd of [undefined, null, 7, [null, { type: 'image' }], {}]) assert.deepEqual(after(ended(T0 + 5e3, 'u1', odd)), []);
+  // It stands when the run goes on, only so many of them, the newest.
+  assert.equal(after(ended(T0 + 5e3, 'u1', DENY.session), use(T0 + 9e3, 'm2', [['u2', 'Edit']])).length, 1);
+  const many = Array.from({ length: OPEN_TOOLS_MAX + 3 }, (_, i) => [use(T0 + i, `m${i}`, [[`v${i}`, 'Bash']]), ended(T0 + i, `v${i}`, DENY.agent)]).flat();
+  const kept = parse(...many).deniedTools;
+  assert.deepEqual([kept.length, kept[0].at, kept.at(-1).at], [OPEN_TOOLS_MAX, T0 + 3, T0 + OPEN_TOOLS_MAX + 2]);
+});
+
+test('deniedByChannel: that thread, tool, time and command, and nothing near it', () => {
+  const lead = { sessionId: LEAD, subagent: false, filePath: `/p/${LEAD}.jsonl`, records: [{ ts: T0 }], openTools: [], deniedTools: [{ name: 'Bash', at: T0, key: 'k1' }, null, { name: 3, at: 1 }] };
+  const sub = { sessionId: LEAD, subagent: true, filePath: `/p/${LEAD}/subagents/agent-${AGENT}.jsonl`, records: [{ ts: T0 }], openTools: [], deniedTools: [{ name: 'Edit', at: T0 }] };
+  const threads = threadTimes([lead, sub]);
+  const ref = { sessionId: LEAD, agent: null, name: 'Bash', toolAt: T0, key: 'k1' };
+  assert.equal(deniedByChannel(threads, ref), true);
+  assert.equal(deniedByChannel(threads, { ...ref, key: undefined }), true, 'a card with no command to match');
+  assert.equal(deniedByChannel(threads, { ...ref, agent: KEY, name: 'Edit', key: undefined }), true);
+  for (const x of [{ sessionId: OTHER }, { agent: KEY }, { name: 'Edit' }, { toolAt: T0 + 1 }, { key: 'k2' }]) assert.equal(deniedByChannel(threads, { ...ref, ...x }), false, JSON.stringify(x));
+  for (const none of [null, undefined, {}, new Map()]) assert.equal(deniedByChannel(none, ref), false);
+  assert.equal('denied' in threadTimes([{ ...lead, deniedTools: [] }]).get(LEAD), false);
 });
 
 test('openTools: bounded, and a long name is cut', () => {

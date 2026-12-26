@@ -1,5 +1,6 @@
 import { useId } from 'react';
-import { shownPieces, WORDS_MAX, LOOK_AGAIN, GO_IF_FITS, SHOW_CHANGE } from '../lib/orbit/findings.js';
+import { shownPieces, LOOK_AGAIN, GO_IF_FITS, SHOW_CHANGE } from '../lib/orbit/findings.js';
+import { REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 
 // What Jarvis found, in the open card of a failed job or a service that is down
@@ -41,7 +42,7 @@ export function Finding({ view, alertKey, title, findings, top, onShowWords }) {
       {view.box && (
         <>
           <label className="o-mono o-wcard-h" htmlFor={boxId}>Tell Jarvis</label>
-          <textarea id={boxId} className="o-answer-text" rows={2} maxLength={WORDS_MAX} dir="auto" autoCapitalize="sentences"
+          <textarea id={boxId} className="o-answer-text" rows={2} maxLength={REF_TEXT_MAX} dir="auto" autoCapitalize="sentences"
             placeholder="Type, or dictate with the keyboard's mic" value={view.draft} disabled={view.busy}
             onChange={e => findings.setDraft(alertKey, e.target.value, title)} />
           {view.reworded && (

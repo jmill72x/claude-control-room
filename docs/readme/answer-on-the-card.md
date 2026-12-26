@@ -1,5 +1,8 @@
 ### Answer on the card (board 06cc2ce3; built 2026-12-21, on whenever the chat is)
 
+The box takes 5,900 characters (`REF_TEXT_MAX`), and so does the one on a failure's card: the lead gets 8,000 at most,
+the server's own lines among them, and the end of a longer answer would have been cut without a word.
+
 A Needs you card for a board item that asks the owner something takes the answer where it is
 read, on a paired device. The answer is a chat message and nothing more: it counts the same as
 typing it in the Chat tab (the owner's call), and it is never a tool approval. One limit comes

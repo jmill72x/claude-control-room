@@ -136,7 +136,8 @@ test('its row in Switches: off until he turns it on, what it does in one line, a
   const off = view({ value: 'off' }).rows[0];
   assert.deepEqual([off.id, off.name, off.state, off.source, off.choices.map(c => choiceLabel(off, c))], ['day', 'Updates go in by themselves, 7 AM to 11 PM', 'off', DAY_ABOUT, ['Turn it on']]);
   assert.match(DAY_ABOUT, /^Off until you turn it on here\. While it is on, a JarvisOS update that has landed goes in by itself between 7 AM and 11 PM, at a quiet moment, with no tap on Update now\./);
-  assert.match(DAY_ABOUT, /The first trouble stops it until you turn it back on\. At night the card waits for you as before\.$/);
+  assert.match(DAY_ABOUT, /The first trouble stops it until you turn it back on\. At night the card waits for you as before, unless you let updates in for the night\.$/);
+  assert.match(DAY_ON_ABOUT, / At night the card waits for you as before, unless you let updates in for the night\.$/);
   const on = view({ value: 'on', at: at(22, 9, 5) }).rows[0];
   assert.deepEqual([on.state, on.choices.map(c => choiceLabel(on, c))], ['on', ['Turn it off']]);
   assert.match(on.source, /^Turned on with Face ID, .*9:05 AM\. It stays on until you turn it off, here or on the Overview's line, or until the first trouble stops it\./);

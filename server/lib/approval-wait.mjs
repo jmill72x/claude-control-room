@@ -84,7 +84,11 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // forged line could close a card nobody answered. Such a line is passed over; the
 // thread's time is its newest line that is not ahead.
 const AGENT_FILE = /(?:^|\/)agent-([^/]+)\.jsonl$/;
-const openOf = t => (Array.isArray(t.openTools) ? t.openTools.filter(u => isObject(u) && typeof u.name === 'string' && Number.isFinite(u.at)) : []);
+const usesOf = list => (Array.isArray(list) ? list.filter(u => isObject(u) && typeof u.name === 'string' && Number.isFinite(u.at)) : []);
+const openOf = t => usesOf(t.openTools);
+// The calls a channel's Deny ended (parse-transcript.mjs, deniedTools), on the session's entry
+// under `denied` with their thread; an entry with none has no such field.
+const noteDenied = (e, agent, t) => { for (const u of usesOf(t.deniedTools)) (e.denied ??= []).push({ agent, ...u }); };
 export function threadTimes(transcripts, now = Date.now()) {
   const out = new Map();
   const until = now + FUTURE_MAX_MS;
@@ -101,10 +105,12 @@ export function threadTimes(transcripts, now = Date.now()) {
       const id = typeof t.filePath === 'string' ? AGENT_FILE.exec(t.filePath)?.[1] : null;
       if (!id) continue;
       const key = agentKey(id);
+      noteDenied(e, key, t);
       if (!(e.agents.get(key) > last)) e.agentsOpen.set(key, openOf(t));
       e.agents.set(key, Math.max(e.agents.get(key) ?? -Infinity, last));
       if (typeof t.meta?.agentType === 'string') e.types.set(key, t.meta.agentType);
     } else {
+      noteDenied(e, null, t);
       if (!(e.main > last)) e.mainOpen = openOf(t);
       e.main = Math.max(e.main ?? -Infinity, last);
     }
@@ -196,6 +202,11 @@ export function threadPast(threads, ref, stopped = null) {
   if (!Array.isArray(open)) return null;
   return !open.some(u => u.name === ref.name && (typeof ref.key !== 'string' || typeof u.key !== 'string' || u.key === ref.key));
 }
+
+// Whether that very call of a thread (`ref`, as cardThreads gives it) was ended by a Deny that came
+// through a channel, by the transcripts of this pass.
+export const deniedByChannel = (threads, ref) => (threads instanceof Map ? threads.get(ref?.sessionId)?.denied ?? [] : [])
+  .some(u => u.agent === ref.agent && u.name === ref.name && u.at === ref.toolAt && (typeof ref.key !== 'string' || u.key === ref.key));
 
 // Whether an open card in the chat can take the answer for a permission wait, so the
 // reminder may send the owner there (board 88c1d4ec, Ultron's L4; it was any open card of

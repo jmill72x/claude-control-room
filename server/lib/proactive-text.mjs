@@ -350,8 +350,8 @@ export function clockWords(at) {
 
 // The wake-up's words: facts in a fixed order, numbers only; null for fields that fail. An item whose
 // question the owner dropped has no ask either, and the count can't tell it from the others: only
-// the lead's line on the item does (DROP_IS, lib/answers.mjs).
-export const DROPPED_NOTE = 'One that says its question was dropped is not workable.';
+// the lead's line on the item does (dropIs, lib/answers.mjs).
+export const DROPPED_NOTE = 'One that says its question was dropped is not workable while it says so.';
 export function idleText(fields) {
   const f = checkIdle(fields);
   if (!f) return null;

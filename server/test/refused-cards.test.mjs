@@ -56,7 +56,7 @@ async function world({ dir = null, clock = newClock(), channel = NEW } = {}) {
   await devices.load();
   const approvals = createApprovals({ mode: 'on', rules: 'parity', killPath: join(folder, 'off'), home: '/home/owner', cards: store, isLead: () => true, now: () => clock.t });
   store.setRelayMode(() => 'allow');
-  const w = { dir: folder, clock, store, log, events, devices, open: [], marks: [], cookies: {} };
+  const w = { dir: folder, clock, store, log, events, devices, open: [], denied: [], marks: [], cookies: {} };
   let threads = new Map();
   const typeOf = (sid, key) => threads.get(sid)?.types.get(key) ?? null;
   const past = r => threadPast(threads, r) === true;
@@ -93,8 +93,8 @@ async function world({ dir = null, clock = newClock(), channel = NEW } = {}) {
     },
     // The channel's process ends and another comes.
     async newChannel(what = NEW) { assert.equal((await w.channel('/v1/bye', {})).status, 200); token = null; clock.t += 5 * SEC; return w.hello(what, { pid: 4302, startedAt: clock.t }); },
-    // The call a card is for has ended: refused, or run to its end.
-    end: requestId => { w.open = w.open.filter(o => o.id !== requestId); },
+    // The call a card is for has ended: refused by the channel's Deny (`denied`), or some other way.
+    end: (requestId, { denied = false } = {}) => { if (denied) w.denied.push(...w.open.filter(o => o.id === requestId)); w.open = w.open.filter(o => o.id !== requestId); },
     refuse: (requestId, relayedAt, extra = {}) => w.channel('/v1/permission-refused', { requestId, reason: 'unanswered', refusedAt: relayedAt + LIMIT, relayedAt, limitMs: LIMIT, restored: false, ...extra }),
     async pair(name, approver = true) {
       const st = await devices.start(name); await devices.approve(st.code, { by: 'test' });
@@ -112,9 +112,10 @@ async function world({ dir = null, clock = newClock(), channel = NEW } = {}) {
     lead: () => store.list({ after: 0, limit: 100 }).filter(m => m.from === 'jeff' && m.kind === 'chat').map(m => leadText(m, m.at)),
     hook: () => needsYou.record(checkNeedsYou({ session_id: SID, at: clock.t, hook_event_name: 'Notification', notification_type: 'permission_prompt' }).value, clock.t),
     pass() {
+      const asUse = ({ name, at, key }) => ({ name, at, ...(key ? { key } : {}) });
       const t = agent => {
         const mine = w.open.filter(o => o.agent === agent), last = mine.length ? Math.max(...mine.map(o => o.at)) : clock.t - SEC;
-        return { sessionId: SID, subagent: agent !== null, meta: agent ? { agentType: 'quill', description: 'd' } : null, agentSetting: null, agentName: agent ? null : LEAD, filePath: `/home/owner/.claude/projects/-x/${SID}${agent ? `/subagents/agent-${agent}` : ''}.jsonl`, records: [{ ts: last - 1, tokens: 1, model: 'claude-opus-5' }], lastLineTs: last, ended: false, openTools: mine.map(({ name, at, key }) => ({ name, at, ...(key ? { key } : {}) })) };
+        return { sessionId: SID, subagent: agent !== null, meta: agent ? { agentType: 'quill', description: 'd' } : null, agentSetting: null, agentName: agent ? null : LEAD, filePath: `/home/owner/.claude/projects/-x/${SID}${agent ? `/subagents/agent-${agent}` : ''}.jsonl`, records: [{ ts: last - 1, tokens: 1, model: 'claude-opus-5' }], lastLineTs: last, ended: false, openTools: mine.map(asUse), deniedTools: w.denied.filter(o => o.agent === agent).map(asUse) };
       };
       threads = threadTimes([t(null), t(AGENT)], clock.t);
       needsYou.confirm(threads, clock.t);
@@ -131,6 +132,7 @@ async function world({ dir = null, clock = newClock(), channel = NEW } = {}) {
       clock.t += ms;
       const next = await world({ dir: folder, clock, channel: null });
       next.open = w.open;
+      next.denied = w.denied;
       next.cookies = w.cookies;
       return next;
     }
@@ -576,12 +578,50 @@ for (const [name, what] of [['a command', {}], ['another tool', { tool: 'Edit' }
   assert.equal((await w.status()).refused[0].as, 'unless');
 });
 
+// The call is found over, and by no Deny of the channel's: allowed at the Mac mini in the last
+// moments, it ran, and its card was refused after it. Or the refusal is another call's.
+for (const [name, spoil] of [
+  ['it ran to its end', () => {}],
+  ['another tool was refused', o => ({ ...o, name: 'Edit' })],
+  ['another command was refused', o => ({ ...o, key: commandKey('count-things --none') })],
+  ['the same command, asked for earlier, was refused', o => ({ ...o, at: o.at - MIN })],
+  ['an agent run\'s own was refused', o => ({ ...o, agent: AGENT })]
+]) run(`over by itself, not by the refusal (${name}): the words keep their "unless", and the wait still ends`, async w => {
+  const at = await w.ask('ozbmq');
+  w.pass();
+  w.clock.t = at + LIMIT;
+  await w.refuse('ozbmq', at);
+  const other = spoil(w.open[0]);
+  if (other) w.denied.push(other);
+  w.end('ozbmq');
+  for (const ms of [REFUSED_LOOK_MS, REFUSED_RAN_MS, REFUSED_GIVE_UP_MS]) {
+    w.clock.t += ms;
+    w.pass();
+    assert.equal((await w.status()).refused[0].as, 'unless', `${ms} ms on`);
+  }
+  assert.deepEqual([w.store.refusedToJudge(), w.waits()], [[], []]);
+});
+
+run('two calls the card could be for, and one of them refused: the words keep their "unless"', async w => {
+  const at = await w.ask('ozbmq');
+  w.open.push({ ...w.open[0], agent: AGENT, id: 'other' });
+  w.pass();
+  assert.equal(w.ae.refsOf('ozbmq').length, 2);
+  w.clock.t = at + LIMIT;
+  await w.refuse('ozbmq', at);
+  w.end('other', { denied: true });
+  w.end('ozbmq');
+  w.clock.t = at + LIMIT + REFUSED_LOOK_MS;
+  w.pass();
+  assert.equal((await w.status()).refused[0].as, 'unless');
+});
+
 run('its call ended with the refusal: the words are sure', async w => {
   const at = await w.ask('ozbmq');
   w.pass();
   w.clock.t = at + LIMIT;
   await w.refuse('ozbmq', at);
-  w.end('ozbmq');
+  w.end('ozbmq', { denied: true });
   w.clock.t = at + LIMIT + REFUSED_LOOK_MS - 1;
   w.pass();
   assert.equal((await w.status()).refused[0].as, 'unless', 'too soon to say');

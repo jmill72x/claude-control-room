@@ -66,8 +66,8 @@ const ALL_ROWS = [...SWITCH_VIEW, START_VIEW];
 // "Updates go in by themselves, by day" (server/lib/updates-day.mjs): only a tap here turns it on,
 // and nothing set up on the Mac mini does.
 export const DAY_ROW = 'day';
-export const DAY_ABOUT = 'Off until you turn it on here. While it is on, a JarvisOS update that has landed goes in by itself between 7 AM and 11 PM, at a quiet moment, with no tap on Update now. It waits while a card is open, while you are sending something or have a file or voice note attached, and while Jarvis is not connected. The first trouble stops it until you turn it back on. At night the card waits for you as before.';
-export const DAY_ON_ABOUT = 'It stays on until you turn it off, here or on the Overview\'s line, or until the first trouble stops it. At night the card waits for you as before.';
+export const DAY_ABOUT = 'Off until you turn it on here. While it is on, a JarvisOS update that has landed goes in by itself between 7 AM and 11 PM, at a quiet moment, with no tap on Update now. It waits while a card is open, while you are sending something or have a file or voice note attached, and while Jarvis is not connected. The first trouble stops it until you turn it back on. At night the card waits for you as before, unless you let updates in for the night.';
+export const DAY_ON_ABOUT = 'It stays on until you turn it off, here or on the Overview\'s line, or until the first trouble stops it. At night the card waits for you as before, unless you let updates in for the night.';
 // "Answer here" (server/lib/chat-choices.mjs): on unless he turns it off here.
 export const CHOICES_ROW = 'choices';
 export const CHOICES_ABOUT = 'On until you turn it off here. When Jarvis\'s newest message lists choices as (a), (b), (c), each is a button under it. A tap waits ten seconds, with Undo, and then goes as your letter.';

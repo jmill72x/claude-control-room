@@ -3,6 +3,7 @@
 // and the requests are fakes; every key, name and word is invented. The server's side of the
 // same rules is server/test/findings.test.mjs.
 import { test } from 'node:test';
+import { REF_TEXT_MAX } from '../src/lib/orbit/ask-about.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
@@ -159,7 +160,7 @@ test('words go without the flag, and a Go ahead takes what is typed with it', as
   await e.desk.send(KEY, { kind: 'go' });
   assert.deepEqual([e.server.sent[1].text, e.server.sent[1].finding.go], ['Keep one.', true]);
   e.desk.setDraft(KEY, 'x'.repeat(WORDS_MAX + 5));
-  assert.equal(e.view().draft.length, WORDS_MAX);
+  assert.equal(e.view().draft.length, REF_TEXT_MAX, 'what reaches Jarvis whole');
 });
 
 test('two taps send once; a finding that appears or changes sends nothing until he has been shown it, and for a second after', async () => {
@@ -368,6 +369,7 @@ test('failed again with no recovery seen: his last finding stays, marked, with w
   assert.deepEqual([v.line, v.earlier], [`Jarvis answered ${at(63 * MIN)}, about an earlier outage`, `This is about an earlier outage, from ${at(70 * MIN)}. Jarvis was not told of the latest one, so there is no Go ahead.`]);
   const src = readFileSync(new URL('../src/orbit/Finding.jsx', import.meta.url), 'utf8');
   assert.match(src, /\{view\.earlier && <p className="o-answer-note o-answer-note-bad">\{view\.earlier\}<\/p>\}/);
+  assert.match(src, /<textarea id=\{boxId\}[^>]*maxLength=\{REF_TEXT_MAX\}/);
   assert.ok(src.indexOf('{view.earlier &&') < src.indexOf('{view.answered && <h3'), 'said before the finding');
 });
 

@@ -319,6 +319,16 @@ test('the line is under 1,300 characters whatever it names, which is the room th
   assert.ok(longest > 900 && longest < 1300, String(longest));
   // The channel cuts what the lead gets at 8,000 characters, the line with it.
   assert.ok(page.REF_TEXT_MAX + 1300 <= 8000);
+  // The box of a card takes as much, and nothing of a long answer is cut there either, late and with a stand-in named.
+  const print = 'a'.repeat(64), long = 'x'.repeat(page.REF_TEXT_MAX), late = { composedAt: T - 40 * 86400e3 };
+  const mid = c => `m_${c.repeat(24)}`, before = { id: mid('a'), at: T, choice: 'done', words: true };
+  const cards = [...['a', 'yes', 'done', null].map(choice => ({ about: { item: MOD, shown: print, choice, replaces: before } })), { about: { item: MOD, shown: print, choice: 'steps', replaces: null } },
+    ...[true, false].map(go => ({ finding: { job: 'a'.repeat(16), name: null, event: mid('c'), reply: mid('d'), asked: mid('e'), shown: print, go, failures: 99, earlier: true, ...(go ? { check: true } : {}), was: { since: T, exit: 1, failedRun: 7 } } }))];
+  for (const card of cards) {
+    const got = leadText({ ...m(undefined), id: mid('b'), text: long, meta: { ...late, ...card } }, T), what = JSON.stringify(card);
+    assert.match(got, card.about ? /^\[Written .*\]\n\n\[Answer on the Needs you card / : /^\[Written .*\]\n\n\[(?:Go ahead if it still fits, tapped|Words typed) on the failure card for event /, what);
+    assert.ok(got.endsWith(long) && got.length <= 8000, `${got.length}: ${what}`);
+  }
   // Also late and spoken, the most there can be beside it.
   const all = { ...m({ type: 'item', id: MOD, place: 'open', asks: 'question', changed: true }), text: 'x'.repeat(page.REF_TEXT_MAX) };
   all.meta = { ...all.meta, composedAt: T - 40 * 86400e3, voice: { seconds: 299, edited: true } };

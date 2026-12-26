@@ -1,5 +1,6 @@
 import { useId } from 'react';
-import { answerView, hiddenWords, ANSWER_MAX, STILL_ASKS } from '../lib/orbit/answers.js';
+import { answerView, hiddenWords, STILL_ASKS } from '../lib/orbit/answers.js';
+import { REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
 import { DROPPED_IS } from '../lib/orbit/drop-it.js';
 import { DropIt } from './DropIt.jsx';
 import { NotNow } from './PutOff.jsx';
@@ -76,7 +77,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
         </div>
       )}
       {hidden && <p className="o-answer-note o-answer-note-bad">{hidden}</p>}
-      <textarea id={boxId} className="o-answer-text" rows={2} maxLength={ANSWER_MAX} dir="auto" autoCapitalize="sentences"
+      <textarea id={boxId} className="o-answer-text" rows={2} maxLength={REF_TEXT_MAX} dir="auto" autoCapitalize="sentences"
         placeholder="Type, or dictate with the keyboard's mic" value={view.draft} disabled={view.busy}
         onChange={e => answers.setDraft(item, e.target.value, card.title)} />
       {view.reworded && (

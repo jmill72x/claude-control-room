@@ -3,6 +3,7 @@
 // are fakes or the real sha256; every item, id, name and word is invented. The server's side
 // of the same rules is server/test/answers.test.mjs.
 import { test } from 'node:test';
+import { REF_TEXT_MAX } from '../src/lib/orbit/ask-about.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -975,7 +976,8 @@ test('what the server lists is checked field by field, and a draft is capped at 
   for (const bad of [null, [], 'x', { ...good, item: 'plain' }, { ...good, shown: 'abc' }, { ...good, at: 'now' }, { ...good, choice: 'delete it' }, { ...good, choice: 7 }]) assert.equal(cleanAnswer(bad), null);
   const { desk } = make();
   desk.setDraft(A, 'x'.repeat(ANSWER_MAX + 50));
-  assert.equal(desk.state.drafts[A].length, ANSWER_MAX);
+  assert.equal(desk.state.drafts[A].length, REF_TEXT_MAX, 'what reaches Jarvis whole');
+  assert.equal(cleanAnswer({ ...good, text: 'y'.repeat(ANSWER_MAX) }).text.length, ANSWER_MAX, 'a longer one from before is still shown whole');
   desk.setDraft(7, 'x');
   desk.setDraft(B, null);
   assert.deepEqual(Object.keys(desk.state.drafts), [A]);
@@ -1277,7 +1279,7 @@ test('the box is text only, a button sends its token and never its label, and th
   assert.equal((box.match(/\{hidden && <p className="o-answer-note o-answer-note-bad">\{hidden\}<\/p>\}/g) ?? []).length, 2, 'asked and answered');
   assert.match(box, /const hidden = hiddenWords\(view\.hidden\);/);
   assert.equal(/useVoiceNote|MediaRecorder|getUserMedia|voice/i.test(box.replace(/keyboard's (own )?mic/g, '')), false);
-  assert.match(box, /<textarea id=\{boxId\} className="o-answer-text"[^>]*maxLength=\{ANSWER_MAX\}[^>]*dir="auto"/);
+  assert.match(box, /<textarea id=\{boxId\} className="o-answer-text"[^>]*maxLength=\{REF_TEXT_MAX\}[^>]*dir="auto"/);
   // Drawn only on a card that can take an answer, on a device that can read them.
   const waiting = read('Waiting.jsx');
   assert.match(waiting, /\{card\.answer && answers && <AnswerBox card=\{card\} answers=\{answers\} now=\{now\} onShowWords=\{\(\) => showWords\(question\)\} \/>\}/);

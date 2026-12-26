@@ -26,18 +26,43 @@ const A = 'a1'.repeat(20), B = 'b2'.repeat(20), C = 'c3'.repeat(20), D = 'd4'.re
 const EVE = new Date(2026, 11, 23, 22, 10).getTime(); // local
 const SEVEN = new Date(2026, 11, 24, 7, 0).getTime();
 
+// The only real waiting here is for files: the ledger's, the yes's and the starts'. `counted` keeps
+// how many calls to a store are still open, and settle() waits until none is and nothing follows
+// from the last one, however slow the disk or the Mac. What waits on this file's own clock (an
+// answer that never comes) opens no such call, so it is found standing.
+let openCalls = 0;
+const yeses = new Set(); // of the test that runs now
+const count = v => { if (typeof v?.then === 'function') { openCalls++; const done = () => { openCalls--; }; v.then(done, done); } return v; };
+const counted = store => Object.fromEntries(Object.entries(store).map(([k, f]) => [k, typeof f === 'function' ? (...args) => count(f(...args)) : f]));
+const turn = () => new Promise(ok => setImmediate(ok));
+const LIMIT_MS = 20_000; // a real time, for a test that waits for what never comes
+async function until(what, holds) {
+  const give = performance.now() + LIMIT_MS;
+  while (!holds()) { assert.ok(performance.now() < give, `${what}: not within ${LIMIT_MS / 1e3} s`); await turn(); }
+}
+async function settle() {
+  for (let quiet = 0; quiet < 5; quiet++) {
+    // Behind whatever each yes still writes: a witness that is none is written nowhere.
+    for (const y of yeses) await y.mark(undefined);
+    await turn();
+    if (openCalls > 0) { quiet = -1; await until('the files', () => openCalls === 0); }
+  }
+}
+
 async function world(t, { at = EVE } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'heal-timed-'));
-  t.after(async () => { await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
+  yeses.clear();
+  t.after(async () => { await settle(); await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
   const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0 };
   w.path = join(dir, YES_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }), self = {}, headFails = false } = {}) => {
     const p = { timers: [] };
-    const ledger = createHealLedger({ path: join(dir, 'data', 'heals.json'), now: () => w.clock.t });
+    const ledger = counted(createHealLedger({ path: join(dir, 'data', 'heals.json'), now: () => w.clock.t }));
     const heal = createHealRunner({ settings, ledger, launchctlPrint: async () => { throw new Error('none'); }, killed: () => w.killed, now: () => w.clock.t, log: () => {} });
     p.yes = createUpdatesYes({ path: w.path, now: () => w.clock.t, log: l => w.logs.push(l), approver: () => w.may, onChange: () => p.loop.yesChanged() });
+    yeses.add(p.yes);
     p.yes.load();
     p.ledger = ledger;
     await heal.load();
@@ -53,7 +78,7 @@ async function world(t, { at = EVE } = {}) {
       launchctlPrint: async () => { await w.onPrint?.(p); return `\tpid = ${w.pid}\n`; },
       runProgram: async () => { w.runs.push(w.head); if (w.programFails) throw w.programFails; },
       self: { label: LABEL, launchd: true, pid: PID, ...self },
-      onCommit: c => { if (w.onStarts) return w.onStarts(c); return p.noted = createStarts({ on: true, store: createSentStore(join(dir, 'data', 'starts.json')), startedAt: w.clock.t + ++w.starts, log: l => w.logs.push(l) }).note(c); },
+      onCommit: c => { if (w.onStarts) return w.onStarts(c); return p.noted = count(createStarts({ on: true, store: createSentStore(join(dir, 'data', 'starts.json')), startedAt: w.clock.t + ++w.starts, log: l => w.logs.push(l) }).note(c)); },
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
       yes: p.yes, releasing: () => { if (w.releasing === 'throws') throw new Error('x'); return w.releasing; }, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
@@ -82,7 +107,9 @@ async function world(t, { at = EVE } = {}) {
         if (!d) break;
         w.clock.t = Math.max(w.clock.t, d.at);
         d.done = true;
-        await (w.hangs ? Promise.race([d.fn(), settle()]) : d.fn()); // a wait that only this clock ends
+        const ran = d.fn();
+        if (!w.hangs) await ran; // else it may stand at a wait that only this clock ends
+        await settle();
       }
       w.clock.t = end;
     };
@@ -101,7 +128,6 @@ async function world(t, { at = EVE } = {}) {
   w.kinds = () => w.told.map(l => l.kind);
   return w;
 }
-const settle = () => new Promise(r => setTimeout(r, 15));
 // A restart somebody tapped for, begun now and not closed.
 const tappedLine = (w, expected, x = {}) => ({ at: w.clock.t, class: CLASS, action: RESTART, tier: 'T2', target: 'control-room', outcome: 'verifying', why: 'tapped', ref: 'f'.repeat(16), from: D, expected, failing: [], ...x });
 
@@ -301,7 +327,7 @@ test('a release does not start while an update is going in, nor while the server
   // The new process: before it has read anything, then until its first pass is through.
   let passed;
   const starting = w.start({ firstPass: new Promise(ok => { passed = ok; }) });
-  for (let i = 0; i < 200 && w.last === p; i++) await new Promise(ok => setImmediate(ok));
+  await until('the new process', () => w.last !== p);
   assert.equal(w.goingAtFirst, true, 'from its first moment');
   await refused('just back');
   await settle();

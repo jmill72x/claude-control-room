@@ -36,7 +36,7 @@
 // - Drop it, on either kind, says that he won't answer and asks the lead to stop asking. It is
 //   kept as the question's one answer, so that nothing asks again and Answer again can take it
 //   back, but the lead's line says that it answers nothing: no yes, no no, and nothing is done
-//   (DROP_IS). It goes with no words and replaces no answer, and nothing here touches the board:
+//   (dropIs). It goes with no words and replaces no answer, and nothing here touches the board:
 //   the lead clears the ask and keeps the item. A page draws it only for a server that says it
 //   knows it (`drop` in list()); a server from before it refuses the token.
 // - One answer per question: a second device, or a second tap, gets 409 with the answer
@@ -193,7 +193,10 @@ const tapOf = (choice, who) => (!choice ? null : `${who} tapped ${Object.hasOwn(
 const DONE_IS = 'That is his report that he did this step himself: not checked by anything, and not an OK for any other step, the item\'s next one included.';
 const STEPS_IS = 'That is not an answer: he has not done it, and the question stays open on his card with its Done button. Reply in Chat with the steps, numbered, short and in the order he does them, with where each is done. Leave the item\'s ask as it is; if the steps show it was wrong, rewrite it.';
 // A drop ends the asking and nothing else.
-const DROP_IS = 'That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item\'s ask and keep the item. Write on the item, in one line, that he dropped this question and when: it is no go-ahead, and it is not to be asked again. Do not ask him this again, in these words or others, unless he brings it up. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.';
+// It gives the line to write on the item word for word, so that it is whole wherever it is read.
+const two = n => String(n).padStart(2, '0');
+const dayOf = at => { const d = new Date(at); return Number.isNaN(d.getTime()) ? 'an unknown day' : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+const dropIs = at => `That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. If it is on the ready list, take it off there. Write this line on the item, in these words: "Jeff dropped this question on ${dayOf(at)}: no go-ahead, and don't ask again unless he brings it up." Do not ask him this again, in these words or others, unless he brings it up; when he does, take that line off the item. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.`;
 
 // The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
 // for any other message. Server-made words and the item's id in its said form; the owner's
@@ -212,7 +215,7 @@ export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) 
   const print = a.shown;
   const which = said === a.item ? `board item ${said}` : `the board item whose id starts ${said}`;
   const back = isMessageId(m.id) ? ` (reply_to ${m.id})` : '';
-  if (a.choice === DROP) return `[Answer on the Needs you card for ${which}, question print ${print}. ${tapOf(DROP, 'Jeff')}. ${DROP_IS} ${NOT_AN_OK} Check the question with bin/ask-print ${said} ${print} before you clear it: if the print differs, it is another question, so leave that one. No reply is needed unless there is such a fact to tell: then reply to this message${back}.]`;
+  if (a.choice === DROP) return `[Answer on the Needs you card for ${which}, question print ${print}. ${tapOf(DROP, 'Jeff')}. ${dropIs(m.at)} ${NOT_AN_OK} Check the question with bin/ask-print ${said} ${print} before you clear it: if the print differs, it is another question, so leave that one. No reply is needed unless there is such a fact to tell: then reply to this message${back}.]`;
   const words = typeof m.text === 'string' && m.text.trim() !== '';
   const tap = a.choice && a.choice.length === 1 ? `${tapOf(a.choice, 'Jeff')} of the item's ask` : tapOf(a.choice, 'Jeff');
   const meant = a.choice === 'done' ? ` ${DONE_IS}` : a.choice === STEPS ? ` ${STEPS_IS}` : '';

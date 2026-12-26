@@ -34,12 +34,15 @@ test('his own words after it close it; a tap elsewhere, and what he wrote before
   assert.equal(openAsk([ask, ME('Blue.'), done]), null);
   assert.equal(openAsk([ask, done, ME('Blue.', { seq: undefined })]), null, 'one still on its way too');
   for (const meta of [{ voice: true }, { ref: { type: 'item', id: 'x' } }, { ref: { type: 'choice' } }]) assert.equal(openAsk([ask, ME('Blue.', { meta }), done]), null, JSON.stringify(meta));
-  for (const meta of [{ about: { item: 'x' } }, { finding: { go: true } }, { ref: { type: 'refused' } }, { ref: { type: 'story' } }, { shortcut: { key: 'k', via: 'share' } }]) {
+  for (const meta of [{ about: { item: 'x' } }, { finding: { go: true } }, { ref: { type: 'refused' } }, { ref: { type: 'story' } }, { shortcut: { key: 'k', via: 'share' } }, { ref: { type: 'item', id: 'x' }, plain: true, tappedAt: NOW }, { ref: { type: 'item', id: 'x' }, plain: { again: 'm_kite0001' } }]) {
     assert.equal(idOf([ask, ME('Here now.', { meta }), done]), ask.id, JSON.stringify(meta));
     assert.equal(idOf([ask, ME('Here now.', { meta })]), ask.id, 'last or not');
   }
   assert.equal(idOf([ask, ME('Hello', { meta: { composedAt: ask.at - 1 } }), done]), ask.id, 'written before it, and late');
   assert.equal(openAsk([ask, ME('Blue.', { meta: { composedAt: ask.at } }), done]), null, 'late, and written after it');
+  assert.equal(idOf([ask, ME('Hello', { meta: { tappedAt: ask.at - 1 } })]), ask.id, 'sent before it and stored after: they crossed');
+  assert.equal(openAsk([ask, ME('Blue.', { meta: { tappedAt: ask.at } }), done]), null);
+  assert.equal(idOf([ask, ME('Hello', { meta: { tappedAt: ask.at - 1 } }), ME('Blue.'), done]), null, 'and one after it');
   assert.equal(idOf([ME('Paint?'), ask, done]), ask.id);
   assert.equal(idOf([ask, say('jeff', 'allow', { kind: 'verdict' }), done]), ask.id, 'a tap on a card');
 });
@@ -47,13 +50,18 @@ test('his own words after it close it; a tap elsewhere, and what he wrote before
 test('one rule says what asks, for the last message and for the one it leads to', () => {
   const next = J('One.');
   const yes = ['Shall I paint it red?', 'Paint it？', '**Paint both sheds today? "Both" covers it.**', '1. Shall I paint the shed?\n2. Shall I clean the pond?', 'Red or blue?\n\n(a) Red\n(b) Blue', 'Shall I land it now?\n\nIt takes a minute.', 'Was it cold? It was.'];
-  const no = ['Done.', '', 'It works.\n\n> Shall I?', '```\nwhy?\n```', 'Run `count ? all` first.', 'See https://example.com/?', 'Pick one:\n\n(a) Red\n(b) Blue'];
+  const no = ['Done.', '', 'It works.\n\n> Shall I?', '```\nwhy?\n```', 'Run `count ? all` first.', 'See https://example.com/?'];
   for (const text of [...yes, ...no]) {
     const m = J(text);
     assert.equal(asksHim([m], NOW), yes.includes(text), text);
     assert.equal(idOf([m, next]), yes.includes(text) ? m.id : null, text);
     assert.equal(idOf([m]), null);
   }
+  // Choices with buttons ask without a mark too. As the last message they have their own turn.
+  const pick = J('Pick one:\n\n(a) Red\n(b) Blue');
+  assert.equal(idOf([J('Shall I paint it?'), pick, next]), pick.id);
+  assert.equal(idOf([J('Shall I paint it?'), pick]), null);
+  assert.equal(asksHim([pick], NOW), false);
   // The newest that asks, wherever it does: never an older one instead.
   const old = J('Shall I delete the old list?'), late = J('Shall I land it now?\n\nIt takes a minute.');
   assert.equal(idOf([old, late, next]), late.id);

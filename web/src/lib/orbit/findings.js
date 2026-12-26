@@ -9,12 +9,13 @@
 // in, checked by web/test/orbit-findings.test.js; useFindings.js and Finding.jsx only wire and
 // draw. The server's copies of findingText and proposalLines are held to these by
 // server/test/findings.test.mjs.
+import { REF_TEXT_MAX } from './ask-about.js';
 import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
 import { HIDDEN_CHAR } from './markdown.js';
 
 export const FINDINGS_POLL_MS = 30_000;
 export const FINDINGS_TIMEOUT_MS = 15_000;
-// The chat's own cap on a message from the page (server MAX_PAGE_TEXT).
+// The most that is read back, the chat's own cap (server MAX_PAGE_TEXT); the box takes REF_TEXT_MAX (answers.js).
 export const WORDS_MAX = 8000;
 export const FINDING_CHANGED = 'What Jarvis found changed. Read it again.';
 // What an open card says above its buttons once something a tap would act on has changed
@@ -420,7 +421,7 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
 
   function setDraft(key, text, title = null) {
     if (typeof key !== 'string' || typeof text !== 'string') return;
-    set({ drafts: { ...state.drafts, [key]: text.slice(0, WORDS_MAX) }, titles: typeof title === 'string' ? { ...state.titles, [key]: title } : state.titles });
+    set({ drafts: { ...state.drafts, [key]: text.slice(0, REF_TEXT_MAX) }, titles: typeof title === 'string' ? { ...state.titles, [key]: title } : state.titles });
   }
 
   function discard(key) {

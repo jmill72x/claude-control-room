@@ -304,6 +304,7 @@ export function createRestartLoop({
 
   let startCommit = null;   // the commit this process runs, read at start
   let started = false;      // start() has read it (or failed to)
+  let yesesRead = false;    // start() has ended the yeses that this start ends: only then are they told of
   let checked = false;      // start() has dealt with any restart to check
   let passed = false;       // this process has ended its first collector pass
   let firstFailed = null;   // the names that failed in it, null while that isn't known
@@ -607,6 +608,7 @@ export function createRestartLoop({
     if (['made', 'known', 'refused'].includes(r?.status)) told.add(key);
   }
   async function tellYes() {
+    if (!yesesRead) return; // the start may still end one of them, and what is said of one names the other
     await tellOne(yes);
     if (day !== null) await tellOne(day);
   }
@@ -1067,6 +1069,8 @@ export function createRestartLoop({
       const before = Promise.resolve().then(() => onCommit(startCommit)).catch(err => log(`starts: this start was not noted (${err?.code ?? err?.name ?? 'error'})`));
       // Nothing goes in by the yes before `checked` is set below.
       if (stands()) yesAtSecondStart(await before);
+      yesesRead = true;
+      tellYes().catch(() => {});
       try { await resume(); } finally { checked = true; }
       const t = target();
       if (t && settings?.enabled === true && !catalogProblem) {

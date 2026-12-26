@@ -53,7 +53,7 @@ test('the words: the build count, then the card', () => {
   const f = { workable: 3, p0: 0, p1: 1, doing: 0, session: 12, week: 40, unanswered: 1, builds: 0, reviews: 0, others: 0 };
   assert.match(idleText(f), /^Builds below 2: 0 build runs live\. 3 open/);
   const said = idleText({ ...f, waitWho: 'Inventlead', waitRun: 'Inventrun', waitTool: 'Edit', waitMin: 40 });
-  assert.equal(said, 'Builds below 2: 0 build runs live. Waiting on an approval card: Inventrun\'s card (Edit) in Inventlead\'s session has waited 40 minutes unanswered. 3 open board items have no ask (1 P1). One that says its question was dropped is not workable. Session at 12%; weekly (all models) at 40%. 1 idle event since the last run.');
+  assert.equal(said, 'Builds below 2: 0 build runs live. Waiting on an approval card: Inventrun\'s card (Edit) in Inventlead\'s session has waited 40 minutes unanswered. 3 open board items have no ask (1 P1). One that says its question was dropped is not workable while it says so. Session at 12%; weekly (all models) at 40%. 1 idle event since the last run.');
   assert.equal(idleText({ ...f, waitWho: 'Inventlead', waitMin: 1 }).split('. ')[1], 'Waiting on an approval card: Inventlead\'s card has waited 1 minute unanswered');
   // A review live beside the card (board 1defcada): said in the count.
   assert.match(idleText({ ...f, builds: 1, reviews: 1, waitWho: 'Inventlead', waitMin: 1 }), /^Builds below 2: 1 build run live \(1 review\)\. Waiting on an approval card: /);

@@ -24,6 +24,7 @@
 // board 0e9c1b7d) and shows on the card. It is words to read and no more: it never settles a
 // question, and nothing on the card is sent because of it. What came of the last week's answers
 // is outcomes.js's.
+import { REF_TEXT_MAX } from './ask-about.js';
 import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
 import { cleanAway } from './put-off.js';
 import { DROP, DROP_ON, DROPPED_SAID, DROPPING, UNDO_MS } from './drop-it.js';
@@ -37,7 +38,8 @@ export const QUESTION_CHANGED = 'This question changed. Read it again.';
 export const ANSWERS_POLL_MS = 30_000;
 // A read with no answer by then counts as failed.
 export const ANSWERS_TIMEOUT_MS = 15_000;
-// The chat's own cap on a message from the page (server MAX_PAGE_TEXT).
+// The most of an answer that is read back: the chat's own cap on a message from the page (server
+// MAX_PAGE_TEXT). The box takes REF_TEXT_MAX: past that the end of his words would not reach Jarvis.
 export const ANSWER_MAX = 8000;
 // A board id the server will name to the lead (server/lib/opaque-id.mjs): a UUID, or the
 // mod's 13-digit time and short random part. Any other item keeps "Open on the board" only.
@@ -482,7 +484,7 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
 
   function setDraft(item, text, title = null) {
     if (typeof item !== 'string' || typeof text !== 'string') return;
-    set({ drafts: { ...state.drafts, [item]: text.slice(0, ANSWER_MAX) }, titles: typeof title === 'string' ? { ...state.titles, [item]: title } : state.titles });
+    set({ drafts: { ...state.drafts, [item]: text.slice(0, REF_TEXT_MAX) }, titles: typeof title === 'string' ? { ...state.titles, [item]: title } : state.titles });
   }
 
   function discard(item) {

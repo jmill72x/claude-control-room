@@ -50,7 +50,7 @@ test('one call is one event: source proactive, type idle, the fixed words, no al
   const [m] = s.eventsOf();
   assert.equal(s.eventsOf().length, 1);
   assert.equal(m.from, 'system');
-  assert.equal(m.text, 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 12%; weekly (all models) at 40%.');
+  assert.equal(m.text, 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable while it says so. Session at 12%; weekly (all models) at 40%.');
   assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'idle', count: 1, keys: [], live: false });
   assert.ok(s.events.deliverable(m), 'it may go to the channel');
   const line = toInbound(m, { eventOk: () => true });
@@ -96,7 +96,7 @@ test('the event says where the session is heading and the count it gives: number
   const s = await setup(t);
   assert.deepEqual(await s.events.idle({ ...FIELDS, session: 82, builds: 3, heading: 58, floor: 9, headingWords: HOSTILE }), { status: 'made' });
   const [m] = s.eventsOf();
-  assert.equal(m.text, 'Builds below 4: 3 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 82%; weekly (all models) at 40%. '
+  assert.equal(m.text, 'Builds below 4: 3 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable while it says so. Session at 82%; weekly (all models) at 40%. '
     + 'At the last hour\'s pace the session is heading for 58% by its reset, so the build count is 4, not 2.');
   assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'idle', count: 1, keys: [], live: false });
 });
@@ -110,7 +110,7 @@ test('the event names the builds that are ready to start: an id, a repo, a workt
   const s = await setup(t);
   assert.deepEqual(await s.events.idle({ ...FIELDS, ready: [ready(1), ready(2, { repo: 'notes-site', worktree: null, tree: false }), ready(3, { repo: 'shed-plans', id: '1763452800000-approvenowxx', waited: true }), ready(4, { repo: 'bird-box' })] }), { status: 'made' });
   const [m] = s.eventsOf();
-  assert.equal(m.text, 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 12%; weekly (all models) at 40%. '
+  assert.equal(m.text, 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable while it says so. Session at 12%; weekly (all models) at 40%. '
     + 'Ready to start, by the ready list (3): item aa46aa46-0000-4000-8000-000000000001, repo garden-app, worktree shed-1, design plan-1.md; '
     + 'item aa46aa46-0000-4000-8000-000000000002, repo notes-site, no worktree yet, design plan-2.md; '
     + `item 1763452800000, repo shed-plans, worktree shed-3, design plan-3.md (it had waited on the owner's yes). ${READY_TAIL}`);
@@ -124,7 +124,7 @@ test('the event names the builds that are ready to start: an id, a repo, a workt
 
 test('an entry that fails its shape is not said, and the wake-up goes without it: no title, no text, no path', async t => {
   const s = await setup(t);
-  const plain = 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 12%; weekly (all models) at 40%.';
+  const plain = 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable while it says so. Session at 12%; weekly (all models) at 40%.';
   const bad = [{ id: HOSTILE }, { repo: HOSTILE }, { repo: '../garden' }, { worktree: HOSTILE }, { worktree: 'a/b' }, { worktree: '..' }, { design: HOSTILE }, { design: '/etc/plan.md' }, { design: 'plan [approved].md' }, { tree: 'yes' }, { tree: undefined }, { tree: false }, { worktree: null }, { tree: 'yes', worktree: null }, { tree: undefined, worktree: null }, { waited: 'yes' }, { waited: undefined }];
   for (const [i, over] of bad.entries()) {
     s.clock.t += IDLE_GAP_MS;

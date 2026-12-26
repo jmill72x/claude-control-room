@@ -165,8 +165,8 @@ test('the line: the spec\'s words when it is sure, and what it can\'t know when 
 test('the request\'s own row in the thread: that it refused itself and when, as sure as it is; a row without the field reads as it always did', () => {
   const row = (refused, extra = {}) => ({ seq: 4, id: 'm_request01', at: T0, from: 'jarvis', kind: 'permission', text: 'Count the invented things', meta: { tool: 'Bash' }, ...(refused === undefined ? {} : { refused }), ...extra });
   assert.equal(rowRefused(row({ at: OVER, as: 'sure' })), 'Refused itself at 2:13 AM. Nothing in it ran.');
-  assert.equal(rowRefused(row({ at: OVER, as: 'unless' })), 'Refused itself at 2:13 AM. Nothing in it ran, unless you had already answered it at the Mac mini.');
-  assert.equal(rowRefused(row({ at: OVER, as: 'other' })), "Refused by Jarvis's channel at 2:13 AM, which didn't say why. Nothing in it ran, unless you had already answered it at the Mac mini.");
+  assert.equal(rowRefused(row({ at: OVER, as: 'unless' })), 'Refused itself at 2:13 AM. Nothing in it ran, unless it was answered at the Mac mini.');
+  assert.equal(rowRefused(row({ at: OVER, as: 'other' })), "Refused by Jarvis's channel at 2:13 AM, which didn't say why. Nothing in it ran, unless it was answered at the Mac mini.");
   // Asked on one day and refused on the next: the row's own time has no day, so this one says it.
   assert.match(rowRefused(row({ at: OVER, as: 'sure' }, { at: T0 - 3 * HOUR })), /^Refused itself at 2:13 AM on \S.*\. Nothing in it ran\.$/);
   // Never called refused: an old row, one whose call still looked open, and anything that can't be read.

@@ -1381,6 +1381,26 @@ test('a stop that no update is behind says what it was, and he gets one push of 
     await q.looks(1);
     assert.deepEqual(w.pushes, [[dayStoppedPush(why), 'default']], what);
   }
+  // Both yeses on: while launchd is still asked, nothing is said yet of the night's, which would
+  // say that updates still go in by day. Once it has answered, both are said at once.
+  {
+    const w = await world(t, { at: at(22, 20) });
+    const p = await w.start();
+    const y = await p.turnOn(), n = await p.allow();
+    await settle();
+    w.startWas = 'reboot';
+    let answer;
+    w.print = () => new Promise(ok => { answer = ok; });
+    w.clock.t += 5 * MIN;
+    const before = w.told.length, starting = w.start();
+    await settle();
+    assert.deepEqual([typeof answer, w.last.yes.look(), w.told.length], ['function', 'off', before], 'over, and not yet said');
+    w.print = null;
+    answer(`\truns = 1\n\tpid = ${w.pid}\n`);
+    await starting;
+    await settle();
+    assert.deepEqual(w.told.slice(before).map(l => [l.ref, l.kind, l.why, 'byDay' in l, 'night' in l]), [[n.id, 'shut', 'trouble', false, false], [y.id, 'shut', 'reboot', false, false]]);
+  }
   // A fire drill's return and a plain start are said as they were, whatever launchd counts.
   for (const was of ['drill', 'start']) {
     const w = await world(t);
@@ -1551,7 +1571,7 @@ test('the lead\'s lines by day: fixed words that say the hours and what to do, a
   const open = restartText({ kind: 'open', ref, at: NOON, day: true }, t);
   assert.match(open, /^JarvisOS updates: at \d\d:\d\d the owner turned on, with Face ID, updates that go in by themselves by day, with no tap on each: from 7 AM to 11 PM every day, until he turns it off or the first trouble stops it\. /);
   assert.match(open, / So land only server code whose start you have rehearsed; land nothing in this repo between a line that says the server goes down and the line that says it is back; and start the server by no command of your own while this is on, at any hour, since a start that no update of the card or of this kind explains turns it off until the owner turns it back on\. /);
-  assert.match(open, / Outside those hours an update waits for the owner's tap\. On each line that says the server goes down by this yes, wait until its "by" time and look for the line that says it is back\. /);
+  assert.match(open, / Outside those hours an update waits for the owner's tap, unless he lets updates in for the night\. On each line that says the server goes down by this yes, wait until its "by" time and look for the line that says it is back\. /);
   assert.match(open, / It approves no commit, push or landing: the usual rules stand\.$/);
   assert.deepEqual(checkRestart({ kind: 'open', ref, at: NOON, day: true }, t), { kind: 'open', ref, at: NOON, day: true, from: null, to: null });
   for (const why of Object.keys(DAY_END_WHY)) {

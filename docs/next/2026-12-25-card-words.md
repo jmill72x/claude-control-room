@@ -18,4 +18,13 @@ Three places said something that was not quite true. No rule changes: what a car
 - **5,900 characters, not 6,000, fit beside a thing attached** (`REF_TEXT_MAX`): the line grew by 67, and with every note there can be the end of his words would have been cut.
 - **The words on the cards themselves** ("He still asks you before he commits, …") are as they were.
 
+**After its review** (2026-12-25; a web build and a server restart)
+
+- **"Nothing in it ran", with no "unless", needs the refusal itself:** the call's own result is the Deny from the channel. Before, a call found over within 15 seconds counted as refused, also one allowed at the Mac mini at the last moment that ran to its end. The words are Claude Code's own, in one form for a session and one for an agent's run, as transcripts of 2.1.322 to 2.1.354 have them.
+- **The row in the thread** says "unless it was answered at the Mac mini": it stands for good, so "already" had no moment to count from. The card and the line keep their words.
+- **The three texts on updates by day** name the night's exception too.
+- **The boxes on a card take 5,900 characters** like the message box with a thing attached. A longer answer from before is still shown whole.
+- **What a yes for updates is, or that it is over, is told to the lead only once the start has ended what it ends,** and then at once. Between the two, the night's line could have said that updates still go in by day.
+- **`heal-timed.test.mjs` waits for its files, not for 15 ms.** It counts the calls to its stores that are still open. With every file call made up to 12 ms slower the old one failed 6 of 6 runs and the new one passed 12 of 12; `helpers/day-world.mjs` still waits a fixed 60 ms.
+
 **If this has to come out:** revert the commit, build the page and start the server. The `refused` lines stay in the messages log and are read by nothing.

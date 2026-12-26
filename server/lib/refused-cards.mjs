@@ -9,8 +9,8 @@
 // - The channel can't know of an answer given at the terminal, so it reports those cards too. One
 //   this server had closed as answered elsewhere gets no line (`closed`, kept on file while the
 //   rule is on, so a restart knows it too). For any other the line says "unless you had already
-//   answered it" until the transcripts bear the word out (`sure`; lib/answered-elsewhere.mjs,
-//   judgeRefused). When they show the call still open a while later (`open`: it was allowed there and
+//   answered it" until the transcripts bear the word out (`sure`: the call's own result is the
+//   channel's Deny; lib/answered-elsewhere.mjs, judgeRefused). When they show the call still open a while later (`open`: it was allowed there and
 //   runs, or the Deny never reached it and it waits), the line goes and the wait is back in its place.
 // - The channel says a thing again until it is taken, for up to 12 hours: a repeat changes nothing,
 //   also after the line was answered. So a finished record stays KEEP_MS.

@@ -18,9 +18,13 @@ export const DROPPING = 'Dropped. Jarvis is told in a few seconds';
 
 // Words of a sign-in, or of something with an end. Only a hint: a line more to read, never a refusal.
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b';
-const DAY = `(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|tonight|${MONTH}|[0-9]`;
-const DATE = `[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4}|${MONTH}\\.? [0-9]{1,2}(?![0-9])|[0-9]{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}`;
-const ENDS = new RegExp(`\\b(?:expir|run(?:s|ning)? out|ran out|laps(?:e|ing)|renew|deadline|overdue|sign(?:s|ed|ing)?[ -]?in\\b|log(?:ged)?[ -]?in\\b|password|passcode|token|certificate|security|(?:by|before|until|closes|ends)(?: on)? (?:${DAY})|on (?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|${MONTH})|${DATE})`, 'i');
+const WEEKDAY = '(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\\b)';
+const NTH = 'the [0-9]{1,2}(?:st|nd|rd|th)\\b';
+// A month and a day, 12/30: no fraction of a rule or a drill, and none with its unit behind it.
+const SLASH = '(?<![0-9/])(?:1[0-2]/(?:[1-9]|1[0-57-9]|2[0-9]|3[01])|[1-9]/(?:1[1-57-9]|2[0-9]|3[01]))(?![0-9/]|[ -]?(?:in\\b|inch|["\u2033]))';
+const DAY = `${WEEKDAY}|${NTH}|today|tomorrow|tonight|${MONTH}|[0-9]`;
+const DATE = `[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4}|${MONTH}\\.? (?:[0-9]{1,2}|20[0-9]{2})(?![0-9])|[0-9]{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}`;
+const ENDS = new RegExp(`\\b(?:expir|run(?:s|ning)? out|ran out|laps(?:e|ing)|renew|deadline|overdue|sign(?:s|ed|ing)?[ -]?in\\b|log(?:ged)?[ -]?in\\b|password|passcode|token|certificate|security|(?:by|before|until|closes|ends)(?: on)? (?:${DAY})|on (?:${WEEKDAY}|${MONTH})|in ${MONTH}|${NTH}|${SLASH}|${DATE})`, 'i');
 export const ENDS_ANYWAY = 'It may name a date, a sign-in or a security matter. Dropping it takes care of none of them: what runs out still runs out.';
 // A P0, or one due today or overdue, has its own, whatever its words: Not now refuses those (put-off.js).
 export const URGENT_ANYWAY = 'It is urgent: a P0, or due by today. Dropping it takes care of nothing, and nobody asks you again.';

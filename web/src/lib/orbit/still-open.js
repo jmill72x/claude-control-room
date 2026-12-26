@@ -3,7 +3,7 @@
 // functions, no React and no DOM; checked by web/test/orbit-still-open.test.js. Drawn by orbit/StillOpen.jsx.
 //
 // - What asks: a message of Jarvis's, not a routine's, with a sentence that ends in a question mark (`asks` in chat-turn.js,
-//   which also says whether his last message does). A status with one in it counts too: the cross is for that.
+//   which also says whether his last message does), or with choices that get answer buttons. A status with one in it counts too: the cross is for that.
 // - The row never shows words of the message. He answers what he reads there, and a short row can leave out who said it, or
 //   what else was asked.
 // - It is open while he has written nothing in Chat since. A tap elsewhere that comes into the thread as
@@ -11,6 +11,7 @@
 // - The line only goes there: nothing here answers, sends or readies words.
 import { CHOICE_AGE_MS, newestSaid } from './chat-choices.js';
 import { asks } from './chat-turn.js';
+import { choicesOf } from './choice-rule.js';
 import { FROM_CHAT, dayOf } from './new-here.js';
 import { readState } from './awake.js';
 import { clock } from './page.js';
@@ -26,8 +27,11 @@ export const HOLDS_MS = 2 * 60 * 60e3;
 // ---- which message ----
 
 // Whether he wrote it in Chat, for Jarvis: typed, spoken, or a tap on a choice. What a button elsewhere
-// put into the thread is none, nor is what a Shortcut sent (a shared photo): he may not have seen the question.
-const wrote = m => (m.meta?.shortcut ?? null) === null && (m.meta?.about ?? null) === null && (m.meta?.finding ?? null) === null && ((m.meta?.ref ?? null) === null || FROM_CHAT.has(m.meta.ref.type));
+// put into the thread is none (`plain`: In plain words on a board item), nor is what a Shortcut sent (a shared photo): he may not have seen the question.
+const wrote = m => (m.meta?.shortcut ?? null) === null && (m.meta?.plain ?? null) === null && (m.meta?.about ?? null) === null && (m.meta?.finding ?? null) === null && ((m.meta?.ref ?? null) === null || FROM_CHAT.has(m.meta.ref.type));
+
+// When he tapped Send: a question that crossed with it came after. With no time known, after all that is there.
+const sentAt = ({ meta }) => [meta?.composedAt, meta?.tappedAt].find(Number.isFinite) ?? Infinity;
 
 // The newest question he has written nothing since: { id, at }, or null for none. Null too when it is what
 // either of them said last: then it stands at the end of the thread, with its buttons if it has some.
@@ -36,10 +40,10 @@ export function openAsk(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.kind !== 'chat') continue;
-    if (m.from === 'jeff') { if (wrote(m)) since = Math.max(since, Number.isFinite(m.meta?.composedAt) ? m.meta.composedAt : Infinity); continue; }
+    if (m.from === 'jeff') { if (wrote(m)) since = Math.max(since, sentAt(m)); continue; }
     if (m.from !== 'jarvis' || (m.meta?.routine ?? null) !== null) continue;
     if (since >= m.at) return null;
-    if (asks(m.text)) return newestSaid(messages) === m ? null : { id: m.id, at: m.at };
+    if (asks(m.text) || choicesOf(m.text).length > 0) return newestSaid(messages) === m ? null : { id: m.id, at: m.at };
   }
   return null;
 }

@@ -71,7 +71,7 @@
 // The test is the
 // one that keeps a card open here: an open call is needed for a prompt to wait, though a
 // long-running allowed call looks the same (see "What this can't do" above).
-import { cardThreads, threadPast, STUCK_AFTER_MS } from './approval-wait.mjs';
+import { cardThreads, deniedByChannel, threadPast, STUCK_AFTER_MS } from './approval-wait.mjs';
 
 export const MOVED_EVENTS = Object.freeze(['UserPromptSubmit', 'Stop', 'SessionEnd']);
 // The lead's own thread moving on: closes only his own thread's cards.
@@ -273,8 +273,9 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
 
   // The refused cards that no pass has judged yet (NEXT §180). The channel says "refused" for any
   // card it never saw an answer to, and an answer given at the terminal is one. The Deny reaches the
-  // call at once, so its thread is past it at the next pass: `sure`. A call that a pass saw open
-  // after that was not ended by the Deny, so it is never `sure` later (`seen`). One found by its own
+  // call at once, so its thread is past it at the next pass, and the call's own result is that Deny:
+  // `sure`. One that ended any other way may have been allowed there and have run: not known. A call
+  // that a pass saw open after that was not ended by the Deny, so it is never `sure` later (`seen`). One found by its own
   // command that is still open well after the refusal is running, since it had been allowed, or it
   // still waits, since the Deny never reached it: `open`, and the store has its wait back.
   // None is said of a card whose thread was never found.
@@ -288,7 +289,7 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
       const open = states.some(s => s === false);
       if (open && p.seenOpen !== true) store.judgeRefused(p.requestId, p.relayedAt, 'seen');
       let what;
-      if (known.length > 0 && states.every(s => s === true)) what = p.seenOpen === true ? null : 'sure';
+      if (known.length > 0 && states.every(s => s === true)) what = p.seenOpen !== true && known.every(r => deniedByChannel(threads, r)) ? 'sure' : null;
       else if (known.length === 1 && typeof known[0].key === 'string' && open && p.refusedAt + REFUSED_RAN_MS <= before) what = 'open';
       else if (known.length === 0 || p.refusedAt + REFUSED_GIVE_UP_MS <= before) what = null;
       if (what === undefined) continue;
