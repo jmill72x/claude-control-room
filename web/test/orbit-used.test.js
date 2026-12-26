@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { USED_NAMES, SCREENS, PANEL_MARKS, PART_MARKS, LATER_NAMES, PANEL_SELECTOR, SEND_MAX, SEND_EVERY_MS, screenOf, panelOf, partOf, createTally } from '../src/lib/orbit/used.js';
+import { USED_NAMES, SCREENS, PANEL_MARKS, PART_MARKS, TAP_MARKS, LATER_NAMES, PANEL_SELECTOR, SEND_MAX, SEND_EVERY_MS, screenOf, panelOf, partOf, tapsOf, createTally } from '../src/lib/orbit/used.js';
 import { USED_NAMES as SERVER_NAMES, SEND_MAX as SERVER_MAX, cleanCounts } from '../../server/lib/used.mjs';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
@@ -67,7 +67,7 @@ test('each panel\'s mark is the one its component draws', () => {
 });
 
 test('a part is counted beside the panel around it, by a mark its component draws', () => {
-  assert.deepEqual(USED_NAMES, [...SCREENS, ...PANEL_MARKS.map(([n]) => n), ...PART_MARKS.map(([n]) => n), ...LATER_NAMES]);
+  assert.deepEqual(USED_NAMES, [...SCREENS, ...PANEL_MARKS.map(([n]) => n), ...PART_MARKS.map(([n]) => n), ...LATER_NAMES, ...TAP_MARKS.map(([n]) => n)]);
   assert.ok(Object.isFrozen(PART_MARKS) && PART_MARKS.every(Object.isFrozen));
   for (const [name, marks] of PART_MARKS) for (const mark of marks.split(', ')) assert.equal(partOf(el(['button'], el([mark]))), name);
   const inNeeds = el(['button'], el(['dialog.o-picks'], el(['section[aria-labelledby="o-wait"]'])));
@@ -85,10 +85,66 @@ test('a part is counted beside the panel around it, by a mark its component draw
   assert.equal(PART_MARKS.find(([n]) => n === 'paper')[1], 'dialog.o-papersheet');
 });
 
-const rig = ({ fail = null } = {}) => {
-  const w = { sent: [], fail, quiet: false, gate: null };
+// The names a server from before TAP_MARKS takes. Fixed here: an older page and an older server know just these.
+const OLD_NAMES = ['overview', 'chat', 'feed', 'files', 'board', 'desk', 'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches',
+  'boardanswer', 'sheetanswer', 'story', 'find', 'picks', 'onebyone', 'listen', 'bell', 'paper', 'moved'];
+const TAPS = TAP_MARKS.map(([n]) => n);
+
+test('what was built since: each has a mark its component draws, and a tap counts for every one it is in', () => {
+  assert.deepEqual(TAPS, ['beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit', 'stillopen', 'chatrun']);
+  assert.deepEqual(USED_NAMES, [...OLD_NAMES, ...TAPS]);
+  assert.ok(Object.isFrozen(TAP_MARKS) && TAP_MARKS.every(Object.isFrozen));
+  for (const [name, marks] of TAP_MARKS) for (const mark of marks.split(', ')) {
+    // (The stand-in element knows whole marks, so each is asked for by itself.)
+    const inside = { closest: sel => (sel.split(', ').includes(mark) ? {} : null) };
+    assert.deepEqual(tapsOf(inside), [name], mark);
+  }
+  const onDesk = { closest: sel => (sel.includes('main.o-stand') || sel.includes('o-refused-buttons') ? {} : null) };
+  assert.deepEqual(tapsOf(onDesk), ['onthedesk', 'askagain'], 'Ask me again, on the desk, is both');
+  for (const none of [null, undefined, 'x', {}, { closest: 'x' }, el(['main'])]) assert.deepEqual(tapsOf(none), []);
+  // The parts and panels around one count as they did.
+  assert.equal(partOf(el(['button.o-askjarvis'], el(['dialog.o-picks']))), 'picks');
+
+  const drawn = {
+    beforebed: [['BeforeBed.jsx', /<Strip label="Before bed" /]],
+    steppingout: [['SteppingOut.jsx', /<button ref=\{button\} id="o-out" [^\n]*onClick=\{\(\) => setOpen\(true\)\}>/]],
+    since: [['Since.jsx', /<Strip label="Since you were last here" /]],
+    without: [['Without.jsx', /<section className="o-without" /]],
+    outside: [['Outside.jsx', /<section [^\n]*aria-labelledby="o-desk-says">/]],
+    onthedesk: [['Stand.jsx', /<a className="o-stand-open" /], ['Stand.jsx', /<main className=\{`o-chat o-stand\$/]],
+    takemethere: [['GoThere.jsx', /<button type="button" className="o-cbtn o-go" /]],
+    chatanswer: [['Choices.jsx', /<button [^\n]*className="o-cbtn o-choice" /]],
+    askjarvis: [['AskAbout.jsx', /<button type="button" className=\{`\$\{className\} o-askjarvis`\} /]],
+    askagain: [['RefusedCards.jsx', /className="o-refused-buttons">\s*<button type="button" className="o-btn o-btn-solid" [^\n]*'Ask me again'\}<\/button>\s*<button type="button" className="o-btn o-btn-quiet" [^\n]*>Leave it</]],
+    notnow: [['PutOff.jsx', /<div className="o-later o-later-open" role="group" aria-label="Put this off">/]],
+    dropit: [['DropIt.jsx', /<div className="o-later o-later-open" role="group" aria-label="Drop this question">/]],
+    stillopen: [['StillOpen.jsx', /<section className="o-stillopen" /]],
+    chatrun: [['GoThrough.jsx', /<div className="o-main o-through">\s*<QuestionRun /]]
+  };
+  assert.deepEqual(Object.keys(drawn), TAPS);
+  for (const [name, all] of Object.entries(drawn)) {
+    assert.equal(all.length, TAP_MARKS.find(([n]) => n === name)[1].split(', ').length, name);
+    for (const [file, mark] of all) assert.match(src(`orbit/${file}`), mark, name);
+    // Every class, id and label the mark names is a whole one in that component.
+    const words = [...TAP_MARKS.find(([n]) => n === name)[1].matchAll(/[.#]([\w-]+)|="([^"]+)"/g)].map(m => m[1] ?? m[2]);
+    assert.ok(words.length > 0, name);
+    for (const word of words) assert.match(src(`orbit/${all[0][0]}`) + (name === 'chatrun' ? src('orbit/QuestionRun.jsx') : ''), new RegExp(`(?<![\\w-])${word}(?![\\w-])`), `${name}: ${word}`);
+  }
+  // The same screen has two names, by where it was opened, and no tap has both: Needs you draws it outside the Chat's wrapper.
+  assert.equal(PART_MARKS.find(([n]) => n === 'onebyone')[1], 'dialog.o-run:not(.o-picks):not(.o-through *)');
+  assert.equal(TAP_MARKS.find(([n]) => n === 'chatrun')[1], '.o-through dialog.o-run');
+  assert.match(src('orbit/Waiting.jsx'), /\{running && <QuestionRun /);
+  assert.doesNotMatch(src('orbit/Waiting.jsx') + src('orbit/Picks.jsx'), /o-through/);
+  // Both ways in GoThere have the mark, and the strip draws its label.
+  assert.equal(src('orbit/GoThere.jsx').match(/<button /g).length, src('orbit/GoThere.jsx').match(/className="o-cbtn o-go"/g).length);
+  assert.match(src('orbit/Strip.jsx'), /<section className="o-since" aria-label=\{label\}>/);
+});
+
+const rig = ({ fail = null, server = USED_NAMES } = {}) => {
+  const w = { sent: [], fail, quiet: false, gate: null, server, asked: 0, wait: null };
   const t = createTally({
     send: async (body, opts) => { w.sent.push([body, opts]); if (w.gate) await w.gate; if (w.fail) throw Object.assign(new Error('no'), w.fail); },
+    takes: async () => { w.asked++; if (w.wait) await w.wait; if (w.server instanceof Error) throw w.server; return w.server; },
     quiet: () => w.quiet
   });
   return Object.assign(w, { t });
@@ -209,13 +265,130 @@ test('a name never goes past what the server takes in one send', async () => {
   assert.ok(w.sent.every(([body]) => cleanCounts(body.counts) !== null));
 });
 
+const settle = () => new Promise(r => { setTimeout(r, 0); });
+
+test('a new page with an old server: the old names go as ever, a new one never does', async () => {
+  const w = rig({ server: OLD_NAMES });
+  w.t.open('#overview', { again: true });
+  for (const name of ['needs', 'bell', 'moved']) w.t.tapped(name);
+  assert.equal(w.asked, 0, 'nothing is asked for the old names');
+  for (const name of TAPS) w.t.tapped(name);
+  // Put away before the answer: what is known to be taken goes, and the rest waits for it.
+  assert.equal(await w.t.flush({ last: true }), true);
+  assert.deepEqual(w.sent, [[{ counts: { overview: 1, needs: 1, bell: 1, moved: 1 } }, { last: true }]]);
+  await settle();
+  assert.equal(w.asked, 1, 'asked once for all of them');
+  assert.deepEqual(w.t.pending(), {}, 'a name it does not take is let go, not kept for another day');
+  assert.equal(await w.t.flush(), false);
+  // Updated meanwhile: the next tap finds out, with the same page.
+  w.server = [...USED_NAMES];
+  w.t.open('#chat');
+  w.t.tapped('chatanswer');
+  await settle();
+  assert.equal(await w.t.flush(), true);
+  assert.deepEqual(w.sent[1][0], { counts: { chat: 1, chatanswer: 1 } });
+  assert.equal(w.t.over(), false);
+});
+
+test('a new page with a new server: a new name is asked about once, at its first tap, and then sent', async () => {
+  const w = rig();
+  w.t.open('#overview', { again: true });
+  w.t.tapped('beforebed');
+  w.t.tapped('beforebed');
+  await settle();
+  assert.equal(await w.t.flush({ last: true }), true);
+  assert.deepEqual(w.sent, [[{ counts: { overview: 1, beforebed: 1 } }, { last: true }]]);
+  assert.notEqual(cleanCounts(w.sent[0][0].counts), null);
+  w.t.open('#chat');
+  for (const name of TAPS) w.t.tapped(name);
+  assert.equal(await w.t.flush({ last: true }), true, 'no second answer to wait for');
+  assert.deepEqual([w.asked, w.t.pending(), Object.keys(w.sent[1][0].counts).length], [1, {}, 1 + TAPS.length]);
+});
+
+test('with no answer about the names a new one waits, and is asked about at the next look or send', async () => {
+  const w = rig({ server: new Error('no') });
+  w.t.open('#overview', { again: true });
+  w.t.tapped('since');
+  await settle();
+  assert.equal(await w.t.flush(), true);
+  assert.deepEqual(w.sent[0][0], { counts: { overview: 1 } });
+  await settle();
+  assert.deepEqual([w.t.pending(), w.asked], [{ since: 1 }, 2]);
+  assert.equal(await w.t.flush({ last: true }), false, 'nothing that may go');
+  assert.deepEqual([w.asked, w.t.pending()], [2, { since: 1 }], 'and nothing is asked as the page goes away');
+  w.server = USED_NAMES;
+  w.t.open('#overview', { again: true });
+  await settle();
+  assert.equal(w.asked, 3);
+  assert.equal(await w.t.flush(), true);
+  assert.deepEqual(w.sent[1][0], { counts: { since: 1, overview: 1 } });
+  // Something that is no list says that it knows none.
+  for (const server of [undefined, null, 'beforebed', { beforebed: 1 }]) {
+    const x = Object.assign(rig(), { server });
+    x.t.open('#chat', { again: true });
+    x.t.tapped('beforebed');
+    await settle();
+    assert.equal(await x.t.flush(), true);
+    assert.deepEqual([x.sent, x.t.pending()], [[[{ counts: { chat: 1 } }, { last: false }]], {}], String(server));
+  }
+});
+
+test('one question at a time; and a server that went back to an older one costs no old name', async () => {
+  const w = rig();
+  let go;
+  w.wait = new Promise(r => { go = r; });
+  w.t.open('#chat', { again: true });
+  w.t.tapped('askagain');
+  w.t.tapped('chatanswer');
+  await w.t.flush();
+  assert.equal(w.asked, 1);
+  go();
+  await settle();
+  w.t.open('#board');
+  // It knew them; now it refuses the send for them.
+  w.server = OLD_NAMES;
+  w.fail = { status: 400 };
+  assert.equal(await w.t.flush(), false);
+  assert.deepEqual(w.sent[1][0], { counts: { askagain: 1, chatanswer: 1, board: 1 } });
+  assert.equal(w.t.over(), false);
+  w.fail = null;
+  assert.equal(await w.t.flush(), true);
+  assert.deepEqual(w.sent[2][0], { counts: { board: 1 } });
+  await settle();
+  assert.deepEqual([w.asked, w.t.pending()], [2, {}]);
+});
+
+test('a send that fails for another reason keeps a new name, and what the server said of it', async () => {
+  const w = rig();
+  w.t.open('#chat', { again: true });
+  w.t.tapped('chatanswer');
+  await settle();
+  w.fail = { status: 500 };
+  assert.equal(await w.t.flush(), false);
+  w.fail = null;
+  assert.equal(await w.t.flush({ last: true }), true);
+  assert.deepEqual([w.sent[1][0], w.asked], [{ counts: { chat: 1, chatanswer: 1 } }, 1]);
+});
+
+test('while the device check runs a new name is neither counted nor asked about', async () => {
+  const w = rig();
+  w.quiet = true;
+  w.t.open('#overview', { again: true });
+  for (const name of TAPS) w.t.tapped(name);
+  await settle();
+  assert.equal(await w.t.flush(), false);
+  assert.deepEqual([w.asked, w.t.pending(), w.sent], [0, {}, []]);
+});
+
 test('the page ties it to the address, a tap and the page going away, and sends nothing else', () => {
   const glue = code('orbit/used.js');
   assert.match(glue, /fetch\('\/api\/used', \{ method: 'POST', cache: 'no-store', headers: \{ 'Content-Type': 'application\/json' \}, body: JSON\.stringify\(body\), \.\.\.\(last \? \{ keepalive: true \} : \{ signal: AbortSignal\.timeout\(TIMEOUT_MS\) \}\) \}\)/);
+  assert.match(glue, /fetch\('\/api\/used', \{ cache: 'no-store', signal: AbortSignal\.timeout\(TIMEOUT_MS\) \}\);\s*if \(!res\.ok\) throw new Error\(`HTTP \$\{res\.status\}`\);\s*return \(await res\.json\(\)\)\.names;/);
+  assert.equal(glue.match(/fetch\(/g).length, 2);
   assert.match(glue, /if \(!res\.ok\) throw Object\.assign\(new Error\(`HTTP \$\{res\.status\}`\), \{ status: res\.status \}\);/);
-  assert.match(glue, /createTally\(\{ send, quiet: \(\) => !\['idle', 'done'\]\.includes\(run\.get\(\)\.phase\) \}\)/);
+  assert.match(glue, /createTally\(\{ send, takes, quiet: \(\) => !\['idle', 'done'\]\.includes\(run\.get\(\)\.phase\) \}\)/);
   assert.match(glue, /const here = again => \{ if \(shown\(\)\) tally\.open\(window\.location\.hash, \{ again \}\); \};\s*here\(true\);\s*window\.addEventListener\('hashchange', \(\) => here\(false\)\);/);
-  assert.match(glue, /document\.addEventListener\('click', e => \{ if \(e\.isTrusted\) for \(const name of \[panelOf\(e\.target\), partOf\(e\.target\)\]\) tally\.tapped\(name\); \}, \{ capture: true, passive: true \}\);/);
+  assert.match(glue, /document\.addEventListener\('click', e => \{ if \(e\.isTrusted\) for \(const name of \[panelOf\(e\.target\), partOf\(e\.target\), \.\.\.tapsOf\(e\.target\)\]\) tally\.tapped\(name\); \}, \{ capture: true, passive: true \}\);/);
   assert.match(glue, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(shown\(\)\) here\(true\); else tally\.flush\(\{ last: true \}\); \}\);/);
   assert.match(glue, /window\.addEventListener\('pagehide', \(\) => \{ tally\.flush\(\{ last: true \}\); \}\);/);
   assert.match(glue, /setInterval\(\(\) => \{ if \(shown\(\)\) tally\.flush\(\); \}, SEND_EVERY_MS\);/);

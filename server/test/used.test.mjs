@@ -32,7 +32,8 @@ async function make(t, { now = at(5) } = {}) {
 
 test('the list of names is fixed, and a send is names from it with whole numbers, or nothing', () => {
   assert.deepEqual(USED_NAMES, ['overview', 'chat', 'feed', 'files', 'board', 'desk', 'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches',
-    'boardanswer', 'sheetanswer', 'story', 'find', 'picks', 'onebyone', 'listen', 'bell', 'paper', 'moved']);
+    'boardanswer', 'sheetanswer', 'story', 'find', 'picks', 'onebyone', 'listen', 'bell', 'paper', 'moved',
+    'beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit', 'stillopen', 'chatrun']);
   assert.ok(Object.isFrozen(USED_NAMES));
   assert.deepEqual([USED_DAYS, SEND_MAX, DAY_MAX], [60, 500, 99_999]);
   assert.deepEqual(cleanCounts({ chat: 2, overview: 1 }), { chat: 2, overview: 1 });
@@ -235,6 +236,20 @@ test('the route: a paired device\'s page sends its counts and reads the days; no
   assert.deepEqual(['/api/used', '/api/usedx', '/api/used/chat'].map(routes.owns), [true, false, false]);
   const off = await env(t, { devices: false, login: null });
   for (const headers of [{}, SERVE]) assert.equal((await off.call({ path: USED_PATH, headers })).status, 401);
+});
+
+test('the route: the names it takes are the ones it says, and all of them fit in one send', async t => {
+  const m = await make(t);
+  const e = await env(t, { used: m.u });
+  const { cookie } = await e.pair('Test phone');
+  const me = { ...OWNER, cookie };
+  const { names } = (await e.call({ path: USED_PATH, headers: me })).json;
+  assert.deepEqual(names, USED_NAMES);
+  const post = counts => e.call({ method: 'POST', path: USED_PATH, headers: me, body: { counts } });
+  assert.equal((await post(Object.fromEntries(names.map(n => [n, SEND_MAX])))).status, 200);
+  // An older page, which knows the first names alone, is counted as ever.
+  assert.equal((await post({ overview: 1, moved: 1 })).status, 200);
+  assert.deepEqual([m.u.view().days[0].counts.overview, m.u.view().days[0].counts.dropit], [SEND_MAX + 1, SEND_MAX]);
 });
 
 test('the route: a count that throws is a 500 in fixed words, and no device is ever handed on', async t => {

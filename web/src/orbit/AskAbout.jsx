@@ -16,7 +16,7 @@ const Bubble = () => (
 // post, which has a line of its own things already.
 export function AskButton({ about, className, short = false, name = 'Ask Jarvis' }) {
   return (
-    <button type="button" className={className} aria-label={short ? name : undefined} onClick={() => askAbout(about)}>
+    <button type="button" className={`${className} o-askjarvis`} aria-label={short ? name : undefined} onClick={() => askAbout(about)}>
       <Bubble />{short ? 'Ask' : 'Ask Jarvis'}
     </button>
   );

@@ -9,7 +9,20 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
   element is, never what it says.
 - **Nine parts** (2026-12-25) are counted beside the panel around them, by a tap inside: `boardanswer` and `sheetanswer` (the answer box on the Board's card and in a name's
   sheet), `story`, `find`, `picks`, `onebyone`, `listen`, `bell` and `paper` (a file opened by its name). `moved` is a tap on **Show them** on the Board ([what moved on the Board](what-moved-on-the-board.md)). A tap in the box is not
-  yet an answer. **A new name needs the server first:** it refuses a send with a name it does not know, whole, so restart before the page build.
+  yet an answer.
+- **`onebyone` is "Answer one at a time" opened from Needs you,** also on a desk. Opened from Chat it is `chatrun`. Up to the page build that brought `chatrun`, `onebyone` counted both,
+  so its older numbers can't be split.
+- **Fourteen more** (the same day) are for what was built since 2026-12-20 and leaves no trace of its own. A tap may be in more than one of them, and counts for each, once a look:
+  - `beforebed`, `since`, `without`: the lines Before bed, Since you were last here and What went without you, whatever is tapped in one, its Close too.
+  - `steppingout`: the Stepping out button. `onthedesk`: the On the desk button, or the screen itself.
+  - `outside`: a tap in "In its own words" on a desk. The same words under a desk's chip have nothing to tap, so a line that is only read can't be told.
+  - `takemethere`: a button that a message of Jarvis's opens a place with, the one for "Go through them" included. `chatanswer`: a choice under his newest message.
+  - `askjarvis`: Ask Jarvis on a card, a post, a file or a pick. `askagain`: Ask me again, not Leave it, in Needs you, in Chat or on the desk.
+  - `notnow`, `dropit`: a tap in what Not now and Drop it open: a day or the second Drop it, and also Cancel or Keep it. The tap that only opens them is not counted.
+  - `stillopen`: a tap in the row about a question that is still open, over the message box, its cross too. `chatrun`: a tap in "Go through them", the questions one at a time over the Chat.
+- **A new name goes in `TAP_MARKS` and in the server's list, in any order of page build and restart.** A server refuses a send whole for one name it does not know, so the page
+  sends a name of `TAP_MARKS` only once the server has listed it (`names` in `GET /api/used`), which it asks at the first tap that has one. A server that does not list it
+  loses that count alone, and is asked again at the next such tap; with no answer the count waits. The older names are sent without asking, so nothing may be added to their lists.
 - **A look** is one screen until the owner goes to another or comes back to the page. A screen counts once a look, and so does each panel tapped in it, however often.
 - **The page sends** its counts once an hour while it is on screen and once more as it is put away (`POST /api/used`, `{ "counts": { "chat": 2 } }`). A send that fails is kept
   for the next; a page closed without warning loses what it had not sent. A send the server refuses (a device that is not paired, a server without the route) ends the counting for
