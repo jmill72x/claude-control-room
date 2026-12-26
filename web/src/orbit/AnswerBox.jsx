@@ -116,7 +116,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
       {!view.replacing && (
         <div className="o-later-two">
           <NotNow card={card} view={view} answers={answers} />
-          <DropIt key={card.answer.question} card={card} view={view} answers={answers} />
+          <DropIt key={card.answer.question} card={card} view={view} answers={answers} now={now} />
         </div>
       )}
       <JarvisReply reply={view.reply} />

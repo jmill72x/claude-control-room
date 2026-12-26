@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DROP, DROP_ON, UNDO_MS, DROPPING, ENDS_ANYWAY, dropWarning } from '../src/lib/orbit/drop-it.js';
+import { DROP, DROP_ON, UNDO_MS, DROPPING, DROP_DOES, DROPPED_SAID, ENDS_ANYWAY, URGENT_ANYWAY, dropWarning as warn } from '../src/lib/orbit/drop-it.js';
 import { createAnswerDesk, questionsOf, questionText, answerView, answerFor, answerMark, cleanAnswer, isDropped, keptDrafts, unsentItems, QUESTION_CHANGED, QUESTION_HOLD_MS, DROPPED_BEFORE_CHANGE, ANSWERED_BEFORE } from '../src/lib/orbit/answers.js';
 import { sha256Hex } from '../src/lib/orbit/chat.js';
 import { cardWords } from '../src/lib/orbit/build.js';
@@ -225,7 +225,8 @@ test('the page put away or closed: what is held goes at once, in the very turn, 
   p.desk.flushDrops();
   assert.equal(p.server.sent.length, 2);
   const hook = readFileSync(new URL('../src/orbit/useAnswers.js', import.meta.url), 'utf8');
-  assert.match(hook, /useEffect\(\(\) => \{ if \(!visible\) desk\.flushDrops\(\); \}, \[desk, visible\]\);/);
+  assert.match(hook, /const hidden = \(\) => \{ if \(document\.visibilityState === 'hidden'\) desk\.flushDrops\(\); \};\s*document\.addEventListener\('visibilitychange', hidden\);/, 'from the event, not from a redraw');
+  assert.match(DROP_DOES, /undo it for ten seconds, or until you leave the page\.$/);
   assert.match(hook, /window\.addEventListener\('pagehide', desk\.flushDrops\);/);
   assert.match(readFileSync(new URL('../src/orbit/answersApi.js', import.meta.url), 'utf8'), /keepalive: body\.about\?\.choice === 'drop'/);
   // Nor does a new build take the page away under it.
@@ -287,17 +288,24 @@ test('in the run it stays with its Undo until he moves on, and the end says so, 
 });
 
 test('no line of the page calls it an answer', async () => {
+  const two = await page([1, 2].map(n => q(n, { what: 'Which? (a) oak (my pick), (b) pine' })));
+  const both = openPicks(null, picksList(two.cards(), { answers: two.desk.state, now: two.now }));
+  two.drop(1);
+  await two.desk.send(answerFor(two.item(2)), { choice: 'a' });
+  assert.equal(picksView(both, two.cards(), { answers: two.desk.state, now: two.now }).count, '2 decisions, 1 answered, 1 dropped');
   const p = await page([q(1, { what: 'Which? (a) oak (my pick), (b) pine' }), q(2)]);
   const rows = openPicks(null, picksList(p.cards(), { answers: p.desk.state, now: p.now }));
   p.drop(1);
   const row = () => picksView(rows, p.cards(), { answers: p.desk.state, now: p.now }).rows[0];
   assert.deepEqual([row().act, row().say], [null, [`${DROPPING}.`]]);
+  const count = () => picksView(rows, p.cards(), { answers: p.desk.state, now: p.now }).count;
+  assert.equal(count(), '1 decision, 1 dropped');
   await p.pass(UNDO_MS);
   assert.deepEqual(row().say, ['Dropped 3:10 PM, waiting for Jarvis.']);
   assert.equal(askMarks(p.items, p.desk.state, p.now).get(ID(1)), DROPPED);
   assert.equal(askHere(p.desk.state, ID(1), p.item(1), p.now).mode, 'answered');
   const m = about => ({ from: 'jeff', kind: 'chat', meta: { about: { item: ID(1), shown: 'a'.repeat(64), ...about } } });
-  assert.deepEqual(answerMark(m({ choice: DROP })), { tap: 'Drop it', again: false, asked: true });
+  assert.deepEqual(answerMark(m({ choice: DROP })), { tap: 'Question dropped, no answer', again: false, asked: true });
   assert.equal(answerMark(m({ choice: 'yes' })).asked, false);
   // With a reply of his.
   const a = cleanAnswer({ ...p.server.answers[0], reply: { id: 'm_reply0001', seq: 9, at: NOW + 60e3, text: 'The offer ends Friday.' } });
@@ -313,7 +321,14 @@ test('"Your answers" says how to get the question back, wherever it stands now',
   const base = p.server.answers[0];
   const row = (over, todos = p.items) => outcomesView({ ...p.desk.state, outcomes: { days: 7, count: 1, list: [{ ...base, on: 'board', ...over }] } }, todos, [], p.now).rows[0];
   const waits = row({ status: 'waiting' });
-  assert.deepEqual([waits.said, waits.when], ['Drop it', 'Dropped 3:10 PM']);
+  assert.deepEqual([waits.said, waits.tap, waits.when], [DROPPED_SAID, null, 'Dropped 3:10 PM']);
+  const yes = { ...base, id: 'm_yes00001', choice: 'yes', status: 'off', on: 'board' }, drop = { ...base, status: 'off', on: 'board' };
+  const line = outcomes => outcomesView({ ...p.desk.state, outcomes: { days: 7, ...outcomes } }, p.items, [], p.now).line;
+  assert.equal(line({ count: 2, dropped: 1, list: [yes, drop] }), 'Your answers · 1 this week · 1 dropped');
+  assert.equal(line({ count: 60, dropped: 4, list: [yes, drop] }), 'Your answers · 56 this week · 4 dropped');
+  assert.equal(line({ count: 2, list: [yes, drop] }), 'Your answers · 1 this week · 1 dropped', 'a server that does not count them');
+  assert.equal(line({ count: 1, dropped: 7, list: [drop] }), 'Questions you dropped · 1 this week');
+  assert.equal(line({ count: 1, list: [yes] }), 'Your answers · 1 this week');
   assert.match(waits.note, /To answer it after all, use the button on the card\.$/);
   assert.equal(row({ status: 'off' }).note, 'The item is still open on the board. To get the question back, tell Jarvis in the Chat tab to ask it again.');
   assert.equal(row({ status: 'off', on: null }, []).note, 'The item is no longer on the board.');
@@ -333,13 +348,17 @@ test('answered after all: the button of Answer again, and the new answer names t
   assert.deepEqual([p.server.sent[1].about.replaces, p.view(1).dropped, p.view(1).tap], [p.server.answers.length === 1 ? 'm_sent0001' : null, false, 'Yes']);
 });
 
-test('one line more where it names a sign-in or an end, and none elsewhere', () => {
+test('one line more where it names a sign-in or an end, always on an urgent one, and none elsewhere', () => {
+  const dropWarning = card => warn(card, NOW);
   const card = (what, over = {}) => ({ title: 'Shelf', what, why: null, later: { due: null }, ...over });
-  for (const s of ['Sign in again?', 'The login is old. Log in at the mini?', 'It expires soon', 'The pass runs out', 'Renew it?', 'A new password?', 'Decide by Friday', 'Offer ends 11-30', 'before the end, by 3 March', 'The order closes Friday.', 'until tomorrow']) assert.equal(dropWarning(card(s)), ENDS_ANYWAY, s);
+  for (const s of ['Sign in again?', 'The login is old. Log in at the mini?', 'It expires soon', 'The pass runs out', 'Renew it?', 'A new password?', 'Decide by Friday', 'Offer ends 11-30', 'before the end, by 3 March', 'The order closes Friday.', 'until tomorrow', 'By Jan 14', 'By 14 Jan.', 'The gate comes on 14 January', 'On Oct 30 it closes', '2027-01-14, the gate', 'The gate, 1/14/2027', 'On Friday', 'Paint on November the third', 'A security matter', 'The token']) assert.equal(dropWarning(card(s)), ENDS_ANYWAY, s);
   assert.equal(dropWarning(card('Oak?', { why: 'The key lapses.' })), ENDS_ANYWAY);
   assert.equal(dropWarning(card('Oak?', { later: { due: '2026-10-30' } })), ENDS_ANYWAY);
-  for (const s of ['Oak or pine?', 'A bench by the pond?', 'Two signs, in blue?', 'Logs in the shed?', 'Read it before the walk?', 'You may paint it']) assert.equal(dropWarning(card(s)), null, s);
+  for (const s of ['Oak or pine?', 'A bench by the pond?', 'Two signs, in blue?', 'Logs in the shed?', 'Read it before the walk?', 'You may paint it', 'March to the pond', 'A 1/2 inch board', 'On holiday or not?', 'The janitor']) assert.equal(dropWarning(card(s)), null, s);
   assert.equal(dropWarning(null), null);
+  for (const later of [{ priority: 'P0', due: null }, { priority: 'P2', due: '2026-10-21' }, { priority: 'P2', due: '2026-10-20' }]) assert.equal(dropWarning(card('Oak or pine?', { later })), URGENT_ANYWAY);
+  assert.equal(dropWarning(card('Oak or pine?', { later: { priority: 'P1', due: null } })), null);
+  assert.match(ENDS_ANYWAY, /may name a date, a sign-in or a security matter/);
 });
 
 test('the button asks first, waits a moment, and is on no approval card', () => {
@@ -349,6 +368,7 @@ test('the button asks first, waits a moment, and is on no approval card', () => 
   assert.match(jsx, /const fresh = useHeld\(open, SETTLE_MS, \{ first: false \}\);/);
   assert.match(jsx, /disabled=\{fresh \|\| !view\.later\} onClick=\{\(\) => answers\.drop\(card\.answer\)\}>Drop it<\/button>/);
   assert.match(jsx, /onClick=\{\(\) => setOpen\(true\)\}>Drop it<\/button>/);
+  assert.match(jsx, /const warning = dropWarning\(card, now\);/);
   for (const f of ['Chat.jsx', 'HomeCard.jsx', 'Finding.jsx', 'YourWord.jsx', 'Waiting.jsx', 'MachineAsk.jsx']) assert.doesNotMatch(read(f), /DropIt|answers\.drop/, f);
   assert.match(read('AskHere.jsx'), /drop: card => place\.free\(\) && answers\.drop\(card\)/);
   assert.match(read('QuestionRun.jsx'), /const went = answers\.drop\(card\);\s*if \(went\) setRun\(run => dropIn\(run, card\.item\)\);/);

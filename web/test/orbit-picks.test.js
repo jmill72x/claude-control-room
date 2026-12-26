@@ -364,11 +364,11 @@ test('a pick that names such a step has no button, only its card; one that agree
   for (const pick of ['Delete the pond photos', 'Commit it once it is dry', 'C&P the seed list', 'C and P it', 'CNP', 'Restart the pump', 'Install the gutter', 'Uninstall it', 'Buy the oak', 'Pay the gardener', 'Publish the poem',
     'Email the shop', 'Push the barrow', 'Deploy it', 'Redeploy the ducks', 'Unpublish the poem', 'Turn it off', 'Switch them on', 'Turn the garden hose off', 'Update the seed list', 'Change the setting', 'Erase nothing',
     'Land it on the lawn', 'Ship the plums', 'Go live at noon', 'Send the plums', 'Share the recipe', 'Dry them, then share them', 'Get rid of the weeds', 'Clear the attic', 'Purge the shed', 'Reset the clock', 'Reload the feeder',
-    'Shut it down', 'Shut the old pump down', 'Stop the pump', 'Order the rake', 'Renew the plot', 'Sign up for plums', 'Cancel the plums', 'Close the gate', 'Rotate the crops', 'Enable the pump', 'Disable it', 'Unsubscribe']) assert.equal(at(`Which? (a) ${pick} (my pick), (b) wait`), true, pick);
+    'Shut it down', 'Shut the old pump down', 'Shut the pond-pump 2 down', 'Throw the no-good 2 away', 'Grant it', 'Authorize it', 'Authorise it', 'Approve it', 'Invite the shop', 'Revoke it', 'A new credential', 'Stop the pump', 'Order the rake', 'Renew the plot', 'Sign up for plums', 'Cancel the plums', 'Close the gate', 'Rotate the crops', 'Enable the pump', 'Disable it', 'Unsubscribe']) assert.equal(at(`Which? (a) ${pick} (my pick), (b) wait`), true, pick);
   for (const pick of ['Oak', 'Plums before pears', 'Hit the wall, miss the nail', '$31, $4,680 per orchard', 'Reinstate the bench', 'Compost it', 'A payphone', 'The pushchair',
     'Keep them in order', 'The clear varnish', 'A bench close by the pond', 'Both on one share', 'The island', 'A full stop']) assert.equal(at(`Which? (a) ${pick} (my pick), (b) wait`), false, pick);
   assert.equal(at('Delete the pond photos? (a) Yes (my pick), or (b) no'), true);
-  assert.equal(at('Approve the paint? (a) Yes (my pick), or (b) no, delete it'), false, 'another choice\'s words are not its');
+  assert.equal(at('Paint the gate? (a) Yes (my pick), or (b) no, delete it'), false, 'another choice\'s words are not its');
   assert.equal(at('Delete the pond photos, and which wood? (a) Oak (my pick), (b) Elm'), false, 'the question\'s words count for a bare yes alone');
   const p = await page([q(1, {}, { what: 'Pond photos? (a) Delete all of them (my pick), (b) keep' })]);
   assert.deepEqual([p.row(1).act, p.row(1).say, p.row(1).card, p.row(1).pick.text], [null, [STEP_LINE], true, 'Delete all of them']);

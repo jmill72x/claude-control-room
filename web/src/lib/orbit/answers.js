@@ -26,7 +26,7 @@
 // is outcomes.js's.
 import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
 import { cleanAway } from './put-off.js';
-import { DROP, DROP_ON, DROPPING, UNDO_MS } from './drop-it.js';
+import { DROP, DROP_ON, DROPPED_SAID, DROPPING, UNDO_MS } from './drop-it.js';
 import { cleanReply, repliedLine, replyView } from './reply.js';
 
 // The steps no tap or words on a card can settle, on this card and a failure's: the server's
@@ -189,7 +189,7 @@ export function askedLine(s, now, { online = true, here = false } = {}) {
 export function answerMark(m) {
   const a = m?.meta?.about;
   if (m?.from !== 'jeff' || m?.kind !== 'chat' || !isObject(a) || typeof a.item !== 'string' || !OPAQUE_ID.test(a.item)) return null;
-  return { tap: tapWord(a.choice ?? null), again: isObject(a.replaces), asked: a.choice === STEPS || a.choice === DROP };
+  return { tap: a.choice === DROP ? DROPPED_SAID : tapWord(a.choice ?? null), again: isObject(a.replaces), asked: a.choice === STEPS || a.choice === DROP };
 }
 
 // ---- the state ----

@@ -9,7 +9,7 @@ import './drop-it.css';
 // second one drops it, and waits a moment first, for the second tap of a double tap. The desk then
 // holds it ten seconds for Undo (AnswerBox.jsx). `view` is the card's own (answerView): with words in the
 // box, or a send that did not go, nothing is dropped, as for Not now.
-export function DropIt({ card, view, answers }) {
+export function DropIt({ card, view, answers, now }) {
   const [open, setOpen] = useState(false);
   const fresh = useHeld(open, SETTLE_MS, { first: false });
   if (!view.drop) return null;
@@ -23,7 +23,7 @@ export function DropIt({ card, view, answers }) {
       </div>
     );
   }
-  const warning = dropWarning(card);
+  const warning = dropWarning(card, now);
   return (
     <div className="o-later o-later-open" role="group" aria-label="Drop this question">
       <p className="o-answer-note o-answer-note-bad">{DROP_ASKS}</p>

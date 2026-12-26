@@ -84,7 +84,7 @@ const read = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'u
 
 test('only a board item\'s card has Not now; its days are off when the card is, and everything that counts takes the list without them', () => {
   const jsx = read('PutOff.jsx'), box = read('AnswerBox.jsx'), panel = read('Waiting.jsx');
-  assert.match(box, /\{!view\.replacing && \(\n {8}<div className="o-later-two">\n {10}<NotNow card=\{card\} view=\{view\} answers=\{answers\} \/>\n {10}<DropIt key=\{card\.answer\.question\} card=\{card\} view=\{view\} answers=\{answers\} \/>\n {8}<\/div>\n {6}\)\}\n {6}<JarvisReply reply=\{view\.reply\} \/>\n {4}<\/div>\n {2}\);\n\}/, 'on an open question, never an answered one');
+  assert.match(box, /\{!view\.replacing && \(\n {8}<div className="o-later-two">\n {10}<NotNow card=\{card\} view=\{view\} answers=\{answers\} \/>\n {10}<DropIt key=\{card\.answer\.question\} card=\{card\} view=\{view\} answers=\{answers\} now=\{now\} \/>\n {8}<\/div>\n {6}\)\}\n {6}<JarvisReply reply=\{view\.reply\} \/>\n {4}<\/div>\n {2}\);\n\}/, 'on an open question, never an answered one');
   assert.equal((box.match(/<NotNow /g) ?? []).length, 1);
   for (const f of ['HomeCard.jsx', 'Finding.jsx', 'Acks.jsx', 'MachineAsk.jsx', 'Waiting.jsx']) assert.equal(/<NotNow|notNow\(card/.test(read(f)), false, f);
   assert.equal((jsx.match(/onClick=\{\(\) => put\(/g) ?? []).length, 2);

@@ -202,8 +202,8 @@ decides what to run.
 
 - **The words** are fixed and built from whole numbers only (`checkIdle`, `idleText` in
   `lib/proactive-text.mjs`, checked again in `events.idle`): `Builds below 2: 0 build runs
-  live (1 review). 14 open board items have no ask (1 P0, 5 P1; 3 in doing). Session at
-  12%; weekly (all models) at 61%. 2 idle events since the last run.` With a heading,
+  live (1 review). 14 open board items have no ask (1 P0, 5 P1; 3 in doing). One that says
+  its question was dropped is not workable. Session at 12%; weekly (all models) at 61%. 2 idle events since the last run.` With a heading,
   one sentence follows the limits: `At the last hour's pace the session is heading for
   58% by its reset, so the build count is 4, not 2.` (the count only when the pace raised
   it, and then the first words are `Builds below 4`). The heading is one whole percent;

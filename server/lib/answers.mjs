@@ -193,7 +193,7 @@ const tapOf = (choice, who) => (!choice ? null : `${who} tapped ${Object.hasOwn(
 const DONE_IS = 'That is his report that he did this step himself: not checked by anything, and not an OK for any other step, the item\'s next one included.';
 const STEPS_IS = 'That is not an answer: he has not done it, and the question stays open on his card with its Done button. Reply in Chat with the steps, numbered, short and in the order he does them, with where each is done. Leave the item\'s ask as it is; if the steps show it was wrong, rewrite it.';
 // A drop ends the asking and nothing else.
-const DROP_IS = 'That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item\'s ask and keep the item. Do not ask him this again, in these words or others, unless he brings it up. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.';
+const DROP_IS = 'That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item\'s ask and keep the item. Write on the item, in one line, that he dropped this question and when: it is no go-ahead, and it is not to be asked again. Do not ask him this again, in these words or others, unless he brings it up. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.';
 
 // The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
 // for any other message. Server-made words and the item's id in its said form; the owner's
@@ -338,6 +338,7 @@ export function createAnswers({ store, board, archived = async () => [], online 
     const from = now() - OUTCOME_DAYS * 86400e3;
     const mine = given.filter(m => m.at > from && !replaced.has(m.id)).reverse();
     const shown = mine.slice(0, OUTCOMES_MAX);
+    const dropped = mine.filter(m => aboutOf(m).choice === DROP).length; // among the count, and no answers
     const old = new Map();
     if (shown.some(m => !all.has(aboutOf(m).item))) {
       try { for (const t of await archived()) if (isObject(t)) old.set(t.id, t); } catch { /* as above */ }
@@ -348,7 +349,7 @@ export function createAnswers({ store, board, archived = async () => [], online 
       return old.has(a.item) ? 'done' : 'off';
     };
     return {
-      days: OUTCOME_DAYS, count: mine.length,
+      days: OUTCOME_DAYS, count: mine.length, ...(dropped > 0 ? { dropped } : {}),
       list: shown.map(m => {
         const a = aboutOf(m), t = old.get(a.item), status = stands(a);
         const title = str(t?.title).trim();

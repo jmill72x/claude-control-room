@@ -173,10 +173,10 @@ test('the count follows the pace: under 3 builds with the session heading under 
 test('the wake-up says where the session is heading, and the count only when the pace raised it', () => {
   const said = (more = {}) => idleText({ ...FIELDS, unanswered: 0, ...more });
   assert.equal(said({ session: 30, builds: 3, heading: 40 }),
-    'Builds below 4: 3 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 30%; weekly (all models) at 40%. At the last hour\'s pace the session is heading for 40% by its reset, so the build count is 4, not 2.');
+    'Builds below 4: 3 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 30%; weekly (all models) at 40%. At the last hour\'s pace the session is heading for 40% by its reset, so the build count is 4, not 2.');
   assert.match(said({ builds: 2, heading: 84 }), /^Builds below 3: 2 build runs live\. .* is heading for 84% by its reset, so the build count is 3, not 2\.$/);
   assert.match(said({ builds: 1, heading: 85 }), /^Builds below 2: 1 build run live\. .* weekly \(all models\) at 40%\. At the last hour's pace the session is heading for 85% by its reset\.$/);
-  assert.equal(said(), `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 40%.`, 'no heading, no words');
+  assert.equal(said(), `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 12%; weekly (all models) at 40%.`, 'no heading, no words');
   // More builds than the heading's count is no wake-up: nothing can claim a count of its own.
   for (const f of [{ builds: 2 }, { builds: 2, heading: 85 }, { builds: 3, heading: 60 }, { builds: 4, heading: 0 }, { builds: 2, floor: 4 }, { builds: 2, heading: '40' }, { builds: 2, heading: 40.5 }, { builds: 2, heading: -1 }, { builds: 2, heading: 101 }])
     assert.equal(said(f), null, JSON.stringify(f));
@@ -408,7 +408,7 @@ test("a model's own weekly limit never holds the wake-up: it is said, highest fi
   const r = check([limits()[0], { label: WEEK, pct: 70, resetsAt: RESET_1D }, { label: FABLE, pct: 95, resetsAt: RESET_1D }]);
   assert.deepEqual(r, { state: 'idle', fields: { ...FIELDS, week: 70, models: [{ name: 'week (Fable)', pct: 95 }] } });
   assert.equal(idleText({ ...r.fields, unanswered: 0 }),
-    `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 70%. Fable weekly at 95%: runs on other models only.`);
+    `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. Session at 12%; weekly (all models) at 70%. Fable weekly at 95%: runs on other models only.`);
   // The real reading of 12-03, in the panel's own order, and the model's limit full.
   assert.equal(check([{ label: SESSION, pct: 9 }, { label: WEEK, pct: 76 }, { label: FABLE, pct: 95 }]).state, 'idle');
   assert.deepEqual(check([{ label: FABLE, pct: 100 }, ...limits({ week: 89 })]).fields.models, [{ name: 'week (Fable)', pct: 100 }], 'at 100% too, and listed first');
@@ -511,18 +511,18 @@ test('checkIdle keeps whole numbers in their ranges and nothing else', () => {
 test('the words: fixed, numbers only, no id and no title', () => {
   const tail = w => `Session at 12%; weekly (all models) at ${w}%.`;
   assert.equal(idleText({ ...FIELDS, unanswered: 0 }),
-    `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). ${tail(40)}`);
+    `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. ${tail(40)}`);
   assert.equal(idleText({ ...FIELDS, unanswered: 2 }),
-    `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). ${tail(40)} 2 idle events since the last run.`);
+    `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). One that says its question was dropped is not workable. ${tail(40)} 2 idle events since the last run.`);
   assert.equal(idleText({ workable: 1, p0: 0, p1: 0, doing: 0, session: 0, week: 7, unanswered: 1, ...KINDS }),
-    `${LEAD_WORDS} 1 open board item has no ask. Session at 0%; weekly (all models) at 7%. 1 idle event since the last run.`);
+    `${LEAD_WORDS} 1 open board item has no ask. One that says its question was dropped is not workable. Session at 0%; weekly (all models) at 7%. 1 idle event since the last run.`);
   assert.equal(idleText({ workable: 1, p0: 0, p1: 0, doing: 0, session: 0, week: null, unanswered: 1, ...KINDS }), null, 'a wake-up always says a week');
   assert.equal(idleText({ workable: 3, p0: 0, p1: 2, doing: 0, session: 5, week: 0, unanswered: 0, ...KINDS }),
-    `${LEAD_WORDS} 3 open board items have no ask (2 P1). Session at 5%; weekly (all models) at 0%.`);
+    `${LEAD_WORDS} 3 open board items have no ask (2 P1). One that says its question was dropped is not workable. Session at 5%; weekly (all models) at 0%.`);
   assert.equal(idleText({ workable: 3, p0: 1, p1: 0, doing: 0, session: 5, week: 9, unanswered: 0, ...KINDS }),
-    `${LEAD_WORDS} 3 open board items have no ask (1 P0). Session at 5%; weekly (all models) at 9%.`);
+    `${LEAD_WORDS} 3 open board items have no ask (1 P0). One that says its question was dropped is not workable. Session at 5%; weekly (all models) at 9%.`);
   assert.equal(idleText({ workable: 3, p0: 0, p1: 0, doing: 3, session: 5, week: 9, unanswered: 0, ...KINDS }),
-    `${LEAD_WORDS} 3 open board items have no ask (3 in doing). Session at 5%; weekly (all models) at 9%.`);
+    `${LEAD_WORDS} 3 open board items have no ask (3 in doing). One that says its question was dropped is not workable. Session at 5%; weekly (all models) at 9%.`);
   // The run counts (board 1defcada): one and many, reviews and others only when there are some.
   const counted = k => idleText({ ...FIELDS, unanswered: 0, ...k }).split('. ')[0];
   assert.equal(counted({ builds: 1 }), 'Builds below 2: 1 build run live');
@@ -532,7 +532,7 @@ test('the words: fixed, numbers only, no id and no title', () => {
   assert.equal(idleText({ ...FIELDS, unanswered: 0, builds: 2 }), null, 'two builds are no wake-up');
   assert.equal(idleText({ ...FIELDS, unanswered: 0, session: 97 }), null);
   assert.equal(idleText(null), null);
-  const shape = /^Builds below 2: [01] build runs? live(?: \((?:\d+ reviews?)?(?:, )?(?:\d+ other runs?)?\))?\. \d+ open board items? ha(?:s|ve) no ask(?: \([0-9P ,;a-z]+\))?\. Session at \d+%; weekly \(all models\) at \d+%\.(?: \d+ idle events? since the last run\.)?$/;
+  const shape = /^Builds below 2: [01] build runs? live(?: \((?:\d+ reviews?)?(?:, )?(?:\d+ other runs?)?\))?\. \d+ open board items? ha(?:s|ve) no ask(?: \([0-9P ,;a-z]+\))?\. One that says its question was dropped is not workable\. Session at \d+%; weekly \(all models\) at \d+%\.(?: \d+ idle events? since the last run\.)?$/;
   for (const f of [{ ...FIELDS, unanswered: 0 }, { ...FIELDS, unanswered: 7, week: 0 }, { ...FIELDS, unanswered: 1, builds: 1, reviews: 4, others: 2 }]) assert.match(idleText(f), shape);
 });
 

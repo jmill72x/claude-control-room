@@ -5,7 +5,7 @@
 // words it. Nobody stores when a question was taken off, so the page never says one. Plain
 // functions, checked by web/test/orbit-outcomes.test.js; Outcomes.jsx draws them.
 import { answeredAt, cleanAnswer, tapWord } from './answers.js';
-import { DROP } from './drop-it.js';
+import { DROP, DROPPED_SAID } from './drop-it.js';
 import { repliedLine, replyView } from './reply.js';
 import { cardTitle } from './board.js';
 import { isWord } from './your-word.js';
@@ -28,8 +28,14 @@ export function cleanOutcomes(raw) {
     if (!a || a.id === null || o.status === 'replied' || !Object.hasOwn(STATUS, o.status)) continue;
     list.push({ ...a, status: o.status, on: ON.has(o.on) ? o.on : null, since: o.since === true, was: o.was ?? null });
   }
-  return { count: Math.max(raw.count, list.length), list };
+  const count = Math.max(raw.count, list.length);
+  const here = list.filter(o => o.choice === DROP).length; // all there is to go by with an older server
+  return { count, dropped: Number.isSafeInteger(raw.dropped) && raw.dropped >= here && raw.dropped <= count ? raw.dropped : here, list };
 }
+
+// A question he dropped is in the list, and in no count of answers.
+const lineOf = ({ count, dropped }) => (dropped === count ? `Questions you dropped · ${count} this week`
+  : `Your answers · ${count - dropped} this week${dropped > 0 ? ` · ${dropped} dropped` : ''}`);
 
 // What a row says when it is open, under his own words.
 // `word`: the item now waits for his own words in the chat (your-word.js), so no card of it takes an answer.
@@ -55,18 +61,18 @@ export function outcomesView(state, todos, away, now) {
   if (got === null || got.count === 0) return null;
   const byId = new Map((Array.isArray(todos) ? todos : []).filter(Boolean).map(t => [t.id, t]));
   return {
-    line: `Your answers · ${got.count} this week`,
+    line: lineOf(got),
     more: got.count > got.list.length ? `The newest ${got.list.length} are listed.` : null,
     rows: got.list.map(o => {
       const item = byId.get(o.item) ?? null;
       const known = item ?? (o.was !== null && typeof o.was === 'object' ? o.was : null);
-      const tap = tapWord(o.choice);
+      const tap = o.choice === DROP ? null : tapWord(o.choice); // its line says "Dropped 3:10 PM"
       return {
         id: o.id, item: o.item, title: (known && cardTitle(known).text) || 'An item that left the board',
         // Not "waiting" once he has replied: the reply may be a question.
         status: o.status === 'waiting' && o.reply ? 'replied' : o.status,
         word: STATUS[o.status === 'waiting' && o.reply ? 'replied' : o.status],
-        said: [tap, o.text].filter(Boolean).join(': ') || null, tap, words: o.text,
+        said: o.choice === DROP ? DROPPED_SAID : [tap, o.text].filter(Boolean).join(': ') || null, tap, words: o.text,
         when: `${answeredAt(o, now)}${o.reply ? `. ${repliedLine(o.reply, now)}` : ''}`,
         reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item), isWord(item) && item.lane !== 'done'), open: item !== null,
         // The archive's copy has its own address (page.js, routeHash).

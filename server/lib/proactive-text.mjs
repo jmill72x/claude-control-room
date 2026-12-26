@@ -348,13 +348,16 @@ export function clockWords(at) {
   return zone ? `${hm} ${zone}` : hm;
 }
 
-// The wake-up's words: facts in a fixed order, numbers only; null for fields that fail.
+// The wake-up's words: facts in a fixed order, numbers only; null for fields that fail. An item whose
+// question the owner dropped has no ask either, and the count can't tell it from the others: only
+// the lead's line on the item does (DROP_IS, lib/answers.mjs).
+export const DROPPED_NOTE = 'One that says its question was dropped is not workable.';
 export function idleText(fields) {
   const f = checkIdle(fields);
   if (!f) return null;
   const urgent = [f.p0 > 0 ? `${f.p0} P0` : null, f.p1 > 0 ? `${f.p1} P1` : null].filter(Boolean).join(', ');
   const detail = [urgent, f.doing > 0 ? `${f.doing} in doing` : ''].filter(Boolean).join('; ');
-  return `${waitLead(f)} ${plural(f.workable, 'open board item')} ${f.workable === 1 ? 'has' : 'have'} no ask${detail ? ` (${detail})` : ''}. `
+  return `${waitLead(f)} ${plural(f.workable, 'open board item')} ${f.workable === 1 ? 'has' : 'have'} no ask${detail ? ` (${detail})` : ''}. ${DROPPED_NOTE} `
     + `Session at ${f.session}%; weekly (all models) at ${f.week}%.`
     + paceWords(f)
     + modelWords(f)

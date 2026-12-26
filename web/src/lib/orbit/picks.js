@@ -93,12 +93,12 @@ const STEPS = [
   // words that go out
   'post(?:s|ed|ing)?(?![a-z])', 'e-?mail', 'sen(?:d|t|ding)s?(?![a-z])', 'cbs(?![a-z])',
   // a restart
-  '(?:re|kick)-?(?:start|boot|launch|load)', 'reset', 'shut(?:s|ting)?(?: [a-z]+){0,3}[ -]?down', 'power(?:s|ed|ing)?[ -](?:off|down|cycl)',
+  '(?:re|kick)-?(?:start|boot|launch|load)', 'reset', 'shut(?:s|ting)?(?: [\\w-]+){0,4}[ -]?down', 'power(?:s|ed|ing)?[ -](?:off|down|cycl)',
   // an install, a setting, an account, or who may do what
   'install', 'updat(?:e|ing)', 'upgrad(?:e|ing)', 'settings?(?![a-z])', 'account(?:s)?(?![a-z])', '(?:en|dis)abl(?:e|ing)', '(?:turn|switch)(?:es|s|ed|ing)?(?: [\\w-]+){0,4} o(?:n|ff)(?![a-z])',
-  'sign(?:s|ed|ing)?[ -]?up', 'access(?!or)', 'permission', 'permit', 'allow', 'passwords?(?![a-z])', 'passcode', 'token', 'rotat(?:e|ing)',
+  'sign(?:s|ed|ing)?[ -]?up', 'access(?!or)', 'permission', 'permit', 'allow', 'grant', 'authori[sz]', 'approv', 'invit', 'revo(?:k|cation)', 'credential', 'passwords?(?![a-z])', 'passcode', 'token', 'rotat(?:e|ing)',
   // a deletion
-  'delet', 'remov', 'eras', 'wip(?:e|ing)', 'trash', 'destroy', 'overwrit', 'purg', 'prun', 'discard', 'drop(?!-?down)', 'clear(?:s|ed|ing)? (?:out|the|it|all)(?![a-z])', 'get(?:s|ting)? rid', 'thr[oe]w(?:s|n|ing)?(?: [a-z]+){0,3} (?:away|out)',
+  'delet', 'remov', 'eras', 'wip(?:e|ing)', 'trash', 'destroy', 'overwrit', 'purg', 'prun', 'discard', 'drop(?!-?down)', 'clear(?:s|ed|ing)? (?:out|the|it|all)(?![a-z])', 'get(?:s|ting)? rid', 'thr[oe]w(?:s|n|ing)?(?: [\\w-]+){0,3} (?:away|out)',
   // money
   'spen[dt]', 'pay(?!load|phone)', 'paid', 'buy', 'bought', 'purchas', '(?<!in )order', 'subscri', 'renew', 'cost', 'pric(?:e|ing)', 'fees?(?![a-z])', 'charg', 'invoic', 'dollar', 'money', 'budget'
 ];
@@ -195,12 +195,12 @@ export const goTap = ({ edges, seen, shown }) => (wasRead({ edges, seen, shown }
 // What one row says and offers. `say` are its lines, under the pick; `act` its one button: the
 // answer (`go`, with `confirmed` for a second try of a send that did not go) or the new words
 // (`show`), or null; `card` whether its card can be opened; `ask` whether Ask Jarvis is there;
-// `done` once it has an answer. `off`: the button takes no tap now (its answer is on its way, or
+// `done` once it has an answer, `dropped` when he dropped it instead. `off`: the button takes no tap now (its answer is on its way, or
 // its card's buttons are held).
 function rowView(row, cards, { answers, reminders, now }) {
   const { id } = row;
   const card = cardsOf(cards).find(c => c.itemId === id) ?? null;
-  const base = { ...row, say: [], act: null, card: card !== null, ask: false, done: false, off: false };
+  const base = { ...row, say: [], act: null, card: card !== null, ask: false, done: false, dropped: false, off: false };
   if (card === null) {
     return { ...base, done: row.id in answers.gone, say: [goneWords(id, id in answers.gone, answers.state, now, (cards.word ?? []).some(c => c.itemId === id))] };
   }
@@ -213,7 +213,7 @@ function rowView(row, cards, { answers, reminders, now }) {
   }
   const here = { ...base, ask: true };
   if (view.mode === 'answered') {
-    if (view.dropped) return { ...here, done: true, say: [`${view.line}.`] };
+    if (view.dropped) return { ...here, done: true, dropped: true, say: [`${view.line}.`] };
     const what = row.pick !== null && view.tap === tapWord(row.pick.letter) ? 'You went with this pick.' : view.tap ? `Your answer was ${view.tap}.` : 'You answered in your own words.';
     return { ...here, done: true, say: [`${what} ${view.line}.`, view.lost].filter(Boolean) };
   }
@@ -236,10 +236,11 @@ function rowView(row, cards, { answers, reminders, now }) {
 export function picksView(picks, cards, { answers, reminders = null, now }) {
   if (!picks?.open) return null;
   const rows = picks.rows.map(r => ({ ...rowView(r, cards, { answers: { state: answers, gone: picks.sent }, reminders, now }), unfolded: picks.unfolded[r.id] === true }));
-  const done = rows.filter(r => r.done).length;
+  const dropped = rows.filter(r => r.dropped).length;
+  const done = rows.filter(r => r.done).length - dropped;
   const some = rows.length === 1 ? '1 decision' : `${rows.length} decisions`;
   return {
-    rows, count: `${some}${done === 0 ? '' : done === rows.length ? ', all answered' : `, ${done} answered`}`,
+    rows, count: `${some}${done === 0 ? '' : done === rows.length ? ', all answered' : `, ${done} answered`}${dropped === 0 ? '' : `, ${dropped} dropped`}`,
     shape: JSON.stringify(rows.map(({ off: _off, ...r }) => r))
   };
 }

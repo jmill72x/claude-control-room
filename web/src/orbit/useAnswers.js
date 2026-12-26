@@ -25,9 +25,14 @@ export function useAnswers({ active, at, items, onChanged }) {
   const words = cardWords(state);
   useEffect(() => { holdReload('answers', words); return () => holdReload('answers', false); }, [words]);
 
-  // What is held for Undo goes before the page is out of sight, where its timer may never run.
-  useEffect(() => { if (!visible) desk.flushDrops(); }, [desk, visible]);
-  useEffect(() => { window.addEventListener('pagehide', desk.flushDrops); return () => window.removeEventListener('pagehide', desk.flushDrops); }, [desk]);
+  // What is held for Undo goes before the page is out of sight, where its timer may never run: straight
+  // from the event, since a phone may stop the page before React draws again.
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === 'hidden') desk.flushDrops(); };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', desk.flushDrops);
+    return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', desk.flushDrops); };
+  }, [desk]);
 
   const questions = useMemo(() => questionsOf(items), [items]);
   useEffect(() => { desk.setQuestions(questions); }, [desk, questions]);
