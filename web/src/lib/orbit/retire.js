@@ -114,6 +114,7 @@ export function cardRow(r, now) {
 // something to say.
 const SWITCH_LINES = {
   waits: 'Discord\'s own switch is made. It counts from Jarvis\'s next start.',
+  again: 'Discord\'s own switch was made again. Jarvis\'s last start had already left Discord out.',
   unsaid: 'Discord\'s switch is made and Jarvis has started since. Check that the bot shows offline.',
   kept: 'Discord\'s switch is made, but Jarvis\'s last start kept Discord on.',
   feeds: 'Jarvis started without Discord. The feeds and alerts still go there.',

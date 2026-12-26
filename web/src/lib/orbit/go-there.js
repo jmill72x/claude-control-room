@@ -15,7 +15,7 @@
 import { countTitle } from './backup-alerts.js';
 import { takesCopy } from './copy.js';
 import { withMarks } from './id-names.js';
-import { SWITCH_VIEW } from './switches.js';
+import { START_VIEW, SWITCH_VIEW } from './switches.js';
 
 // The switches: false, and every word stays as it is written; THROUGH_ON for the four of the questions alone.
 export const GO_ON = true;
@@ -30,6 +30,7 @@ export const rowDomId = id => `o-switch-${id}`;
 const row = r => ({ word: r.id, name: r.name, part: rowDomId(r.id), near: 'o-switches-title' });
 export const PLACES = Object.freeze([
   ...SWITCH_VIEW.map(row),
+  row(START_VIEW),
   { word: 'drill', name: 'Fire drill', part: 'o-drill-title', near: null },
   { word: 'backup', name: 'Backup alerts', part: 'o-backup-title', near: null },
   { word: 'count', name: 'Count this iPhone', part: 'o-count-title', near: 'o-backup-title' },

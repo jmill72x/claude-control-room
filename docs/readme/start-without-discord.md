@@ -4,22 +4,22 @@ The last row of Switches, for the day the owner leaves Discord: a tap and Face I
 
 - **The file is the row's whole state.** Not `switches.json`, not config. On is a plain file of the owner's; a link, a folder, a pipe or another user's file is not, and then Jarvis starts with Discord, the row says so, and nothing there is touched. The Discord card reads the same path.
 - **Off is never refused while the file is a plain one:** also with Jarvis away, his last start unreadable, or an older release running.
-- **On is refused,** before Face ID, again with its answer and once more at the write, when: he is not connected to JarvisOS; `channel-enabled` or `approvals-enabled` in the same folder is not a plain file of the owner's; `launch.json` can't be read; or it has no `"discord": true` or `false`. The last means that he has not started on a release that knows the switch: "Not set up on the Mac mini yet".
+- **On is refused,** before Face ID, again with its answer and once more at the write, when: he is not connected to JarvisOS; `channel-enabled` or `approvals-enabled` in the same folder is not a plain file of the owner's; the server would not take an Allow on a card now (its own answer, the one the chat's cards go by: config's mode, `approvals-off`, and what Jarvis's channel says it delivers); `launch.json` can't be read; or it has no `"discord": true` or `false`. The last means that he has not started on a release that knows the switch: "Not set up on the Mac mini yet".
 - **What is only not ready is shown and does not stop it:** backup alerts, the iPhone, the feeds and the fire drill, in the Discord card's words. What can't be read is "can't tell". What he saw goes back with the tap and into what Face ID signs; if it changed since, he is asked again.
-- **Before Face ID it says what he can lose:** one of his ways to reach Jarvis when the page is down. The Claude app and a terminal are left. The line that takes the file away and restarts Jarvis stands there with Copy, since the page may be what is down.
+- **Before Face ID it says what he can lose:** one of his ways to reach Jarvis when the page is down. The Claude app and a terminal are left. The line that takes the file away and restarts Jarvis stands there with Copy, to be copied somewhere he can reach without the page, since the page may be what is down. It also works when the file is gone already.
 - **How it stands** is the file against `launch.json`:
 
   | File | His last start | The row says |
   |---|---|---|
-  | there | without Discord | Jarvis runs without Discord. |
+  | there | without Discord | His last start left Discord out. |
   | there | with it, before the file was made | Not in effect until he restarts. |
   | there | with it, after | He has started since, and kept Discord on all the same. |
-  | gone | without Discord | Jarvis still runs without Discord until he restarts. |
+  | gone | without Discord | His last start left Discord out. His next one brings it back. |
   | gone | with it | what the switch does |
   | there | not known | can't be read right now |
 
-  When a restart from the page ends NOT OK, the row says what that leaves: turn it off again, or the next start takes it; and the other way round.
+  It says what his last start did, never that he runs: `launch.json` is written before he is up. While it is on and he is not connected, or a restart from the page since then ended NOT OK (for half an hour), the row says that and the way back: "Jarvis is not connected to JarvisOS now. To go back, turn this off and restart him." After a NOT OK the other way it says to restart him once more. The line for a terminal stands under the row all the time it is on.
 - **A file that is there is never written again.** Its time is what "has he started since" is told by.
 - **To hide it:** `START_ROW_ON = false` in `server/lib/switches.mjs` and a restart. No page draws it then and no request can name it. A file that was made stays, and counts.
-- It has no word in "Take me there" yet.
+- Its word in [Take me there](take-me-there.md) is `open:start`.
 - Code: `server/lib/start-switch.mjs`, the `start` row in `switches.mjs`, `asked` in `switches-routes.mjs`; `web/src/lib/orbit/start-switch.js`, `StartAsk.jsx`, `Switches.jsx`. Tests: `server/test/start-switch.test.mjs`, `web/test/orbit-start-switch.test.js`.

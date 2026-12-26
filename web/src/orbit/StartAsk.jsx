@@ -1,5 +1,15 @@
-import { BACK_COMMAND, startAsk } from '../lib/orbit/start-switch.js';
+import { BACK_COMMAND, BACK_ON, startAsk } from '../lib/orbit/start-switch.js';
 import { CommandLine } from './Recover.jsx';
+
+// Under the row while it is on: the way back without this page, to be copied while there is one.
+export function StartBack() {
+  return (
+    <div className="o-switches-back">
+      <p className="o-chat-sub">{BACK_ON}</p>
+      <CommandLine command={BACK_COMMAND} />
+    </div>
+  );
+}
 
 // Before "Start Jarvis without Discord" is turned on: what changes, what he can lose, what is not ready,
 // and both ways back, the one in a terminal too, since the page may be what is down. All of it before

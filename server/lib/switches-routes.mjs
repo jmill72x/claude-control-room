@@ -92,14 +92,16 @@ export function createSwitchRoutes({ switches, stepUp, devices, start = null, re
   }
 
   async function view(device) {
+    // Side by side: one that hangs is waited for once, and not after the other.
+    const [left, begin] = await Promise.all([notReady(), start !== null && rowOf(START_ROW) !== null ? start.view() : null]);
     const all = switches.read();
     return {
       store: all.store,
       approver: device.approver === true,
       passkey: stepUp.has(device.id),
       rows: SWITCH_ROWS.map(r => { const s = all.rows[r.id]; return { id: r.id, value: s.value, from: s.from, at: s.at, by: s.by, odd: s.odd !== null, can: s.can }; }),
-      notReady: await notReady(),
-      ...(start !== null && rowOf(START_ROW) !== null ? { start: await start.view() } : {})
+      notReady: left,
+      ...(begin === null ? {} : { start: begin })
     };
   }
 

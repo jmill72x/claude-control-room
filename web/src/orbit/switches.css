@@ -11,7 +11,8 @@
 .o-switches-ask { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--c-quote); }
 .o-switches-lose { font-weight: 600; }
 /* The way back in a terminal (Recover.jsx's command line), in this sheet's colours. */
-.o-switches-ask .o-recover-where { color: var(--c-sub); }
-.o-switches-ask .o-recover-code { background: transparent; border-color: var(--c-rule); color: var(--c-ink); }
-.o-switches-ask .o-recover-copy { border-color: var(--c-rule); color: var(--c-heading); min-height: 44px; }
+.o-switches-back { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:is(.o-switches-ask, .o-switches-back) .o-recover-where { color: var(--c-sub); }
+:is(.o-switches-ask, .o-switches-back) .o-recover-code { background: transparent; border-color: var(--c-rule); color: var(--c-ink); }
+:is(.o-switches-ask, .o-switches-back) .o-recover-copy { border-color: var(--c-rule); color: var(--c-heading); min-height: 44px; }
 .o-switches-not { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 1.3em; font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }

@@ -57,8 +57,7 @@ export const SWITCH_VIEW = Object.freeze([
     { value: 'on', words: 'on' }
   ] }
 ]);
-// The last row, by itself: it counts from Jarvis's next start and not at once (start-switch.js), and it has
-// no word of "Take me there" yet (go-there.js makes one of every row above).
+// The last row, by itself: it counts from Jarvis's next start and not at once (start-switch.js).
 export const START_VIEW = Object.freeze({ id: START_ROW, name: 'Start Jarvis without Discord', values: [
   { value: 'off', words: 'off' },
   { value: 'on', words: 'on' }
@@ -148,9 +147,9 @@ export function switchesView(status, { last = null, now = Date.now() } = {}) {
     if (state === null) continue;
     if (row.id === START_ROW) {
       // On can be out of reach; off never is, while the file counts.
-      const { lines, on, restart } = startLines(s, status.start, { last, now });
+      const { lines, on, restart, back = false } = startLines(s, status.start, { last, now });
       const other = s.value === 'on' ? 'off' : on ? 'on' : null;
-      rows.push({ id: row.id, name: row.name, value: s.value, state, source: null, lines, restart: may && restart, choices: may && other !== null ? [{ value: other, words: other }] : [] });
+      rows.push({ id: row.id, name: row.name, value: s.value, state, source: null, lines, restart: may && restart, back, choices: may && other !== null ? [{ value: other, words: other }] : [] });
       continue;
     }
     const stuck = s.can !== true ? NOT_SET_UP : row.id === DISCORD_ROW && s.odd ? ODD_DISCORD : null;

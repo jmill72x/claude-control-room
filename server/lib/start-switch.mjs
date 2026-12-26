@@ -27,7 +27,8 @@ export const STOPS = Object.freeze({
   launch: 'What Jarvis\'s last start wrote can\'t be read right now, so this can\'t be turned on.',
   away: 'Jarvis is not connected to JarvisOS now. Without Discord he could be out of your reach, so this can\'t be turned on until he is.',
   channel: 'His connection to JarvisOS is not switched on at the Mac mini, so without Discord he would start with no chat at all. This can\'t be turned on.',
-  approvals: 'Approval cards in JarvisOS are not switched on at the Mac mini, so without Discord none would reach you. This can\'t be turned on.'
+  approvals: 'Approval cards in JarvisOS are not switched on at the Mac mini, so without Discord none would reach you. This can\'t be turned on.',
+  allow: 'JarvisOS can\'t take your Allow on an approval card now. Without Discord you could allow one only in the Claude app or at the Mac mini, so this can\'t be turned on.'
 });
 export const START_WORDS = Object.freeze({
   odd: 'There is something at this switch\'s place on the Mac mini that is not its file, so nothing was changed, and Jarvis starts with Discord. It has to be looked at there.',
@@ -35,7 +36,7 @@ export const START_WORDS = Object.freeze({
 });
 
 // Where things stand, from the file and what the last start wrote, never from one alone:
-//   'with', 'without'          as set, and so he runs
+//   'with', 'without'          as set, and so his last start was (not: that it went well)
 //   'waits-on', 'waits-off'    set, and he has not started since: he still runs the other way
 //   'kept'                     set, and a start since kept Discord on all the same
 //   'unknown'                  can't tell
@@ -54,18 +55,22 @@ export function standOf(plugin, launch) {
 // that is not done, with why. A row that can't be read is "can't tell", never left out.
 export const knowingOf = cards => cards.filter(c => c.state !== 'done').map(c => `${c.id}:${c.state === 'open' ? c.why : 'unknown'}`);
 
-// `hears()`: whether the lead is connected through JarvisOS now, as GET /api/health reads it. `reads`: the
-// Discord card's own sources (backup, iphones, feeds, drills); any may throw, wait or be missing.
-export function createStartSwitch({ path, launchPath, channelPath, approvalsPath, hears, reads = {}, now = Date.now, uid = process.getuid(), readMs = READ_MS }) {
+// `hears()`: whether the lead is connected through JarvisOS now, as GET /api/health reads it. `allows()`:
+// whether the server would take an Allow on a card now, its own answer (approvals.status().mode), which has
+// config, the kill file, a test's cap and what his channel says it delivers in it. The two flag files are for
+// his next start, which reads them. `reads`: the Discord card's own sources (backup, iphones, feeds, drills);
+// any may throw, wait or be missing.
+export function createStartSwitch({ path, launchPath, channelPath, approvalsPath, hears, allows = () => false, reads = {}, now = Date.now, uid = process.getuid(), readMs = READ_MS }) {
   const file = () => readPluginSwitch(path, { uid });
   const launch = () => readLaunch(launchPath, { uid });
-  const connected = () => { try { return hears() === true; } catch { return false; } };
+  const plainly = fn => { try { return fn() === true; } catch { return false; } };
   const plain = flag => readDiscordSwitch(flag, { uid }).on;
   const stopsOf = last => [
     ...(last === null ? ['launch'] : last.discord === null ? ['release'] : []),
-    ...(connected() ? [] : ['away']),
+    ...(plainly(hears) ? [] : ['away']),
     ...(plain(channelPath) ? [] : ['channel']),
-    ...(plain(approvalsPath) ? [] : ['approvals'])
+    ...(plain(approvalsPath) ? [] : ['approvals']),
+    ...(plainly(allows) ? [] : ['allow'])
   ];
   const stops = async () => stopsOf(await launch());
 

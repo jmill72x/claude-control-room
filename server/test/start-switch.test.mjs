@@ -14,6 +14,7 @@ import { createChatRoutes } from '../lib/chat-routes.mjs';
 import { createSwitches, switchEventText, switchLine, rowOf, OWN_ROWS, START_ROW, START_ROW_ON, SWITCHES_FILE, SWITCH_ROWS, SET_WORDS } from '../lib/switches.mjs';
 import { createSwitchRoutes, purposeOf, SWITCH_ROUTE_WORDS } from '../lib/switches-routes.mjs';
 import { APPROVALS_FLAG_NAME, CHANNEL_FLAG_NAME, createStartSwitch, knowingOf, standOf, START_WORDS, STOPS } from '../lib/start-switch.mjs';
+import { createApprovals } from '../lib/approvals.mjs';
 import { createRetire, LAUNCH_NAME, PLUGIN_SWITCH_NAME, readLaunch, readPluginSwitch } from '../lib/retire.mjs';
 import { DISCORD_SWITCH_NAME } from '../lib/discord-switch.mjs';
 
@@ -35,8 +36,8 @@ function rig({ reads = READY, launch = { discord: true }, readMs = 60 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ccr-start-'));
   folders.push(dir);
   const f = { dir, path: join(dir, PLUGIN_SWITCH_NAME), launchPath: join(dir, LAUNCH_NAME), channelPath: join(dir, CHANNEL_FLAG_NAME), approvalsPath: join(dir, APPROVALS_FLAG_NAME) };
-  const r = { ...f, hears: true, reads: { ...reads }, logs: [] };
-  r.start = createStartSwitch({ ...f, hears: () => r.hears, reads: r.reads, now: () => NOW, readMs });
+  const r = { ...f, hears: true, allows: true, reads: { ...reads }, logs: [] };
+  r.start = createStartSwitch({ ...f, hears: () => r.hears, allows: () => r.allows, reads: r.reads, now: () => NOW, readMs });
   r.launch = (v, at = NOW - 10 * MIN) => { writeFileSync(f.launchPath, typeof v === 'string' ? v : JSON.stringify(v), { mode: 0o600 }); utimesSync(f.launchPath, at / 1e3, at / 1e3); };
   r.touch = (at = NOW - 5 * MIN) => { writeFileSync(f.path, '', { mode: 0o600 }); utimesSync(f.path, at / 1e3, at / 1e3); };
   writeFileSync(f.channelPath, ''); writeFileSync(f.approvalsPath, '');
@@ -57,7 +58,7 @@ test('one constant shows the row; it is last, off, and its file is the one his s
   for (const line of [
     'const pluginSwitchPath = join(stateDir, PLUGIN_SWITCH_NAME);',
     'path: pluginSwitchPath, launchPath: join(stateDir, LAUNCH_NAME), channelPath: join(stateDir, CHANNEL_FLAG_NAME), approvalsPath: join(stateDir, APPROVALS_FLAG_NAME),',
-    'hears: () => channelLine?.().connected === true,',
+    "hears: () => channelLine?.().connected === true, allows: () => approvals?.status().mode === 'on',",
     'plugin: () => readPluginSwitch(pluginSwitchPath),',
     'own: { day: updatesDay.row, start: startSwitch.row }',
     'switches, stepUp, devices: chatDevices, start: startSwitch,'
@@ -141,6 +142,7 @@ test('anything else in the file\'s place reads as Discord on, is left alone, and
 test('on is refused for each thing that would leave him without a way to Jarvis, and off for none of them', async () => {
   const cases = {
     away: r => { r.hears = false; },
+    allow: r => { r.allows = false; },
     channel: r => rmSync(r.channelPath),
     'channel (a link)': r => { rmSync(r.channelPath); symlinkSync(r.approvalsPath, r.channelPath); },
     approvals: r => rmSync(r.approvalsPath),
@@ -161,13 +163,31 @@ test('on is refused for each thing that would leave him without a way to Jarvis,
   }
   // A reading that throws, answers late or something else is "not connected".
   const f = rig();
-  for (const hears of [() => { throw new Error('no'); }, () => 'yes', () => null, () => 1]) assert.deepEqual(await createStartSwitch({ ...f, hears, reads: READY }).stops(), ['away']);
+  for (const doubt of [() => { throw new Error('no'); }, () => 'yes', () => null, () => 1, () => undefined]) {
+    assert.deepEqual(await createStartSwitch({ ...f, hears: doubt, allows: () => true, reads: READY }).stops(), ['away']);
+    assert.deepEqual(await createStartSwitch({ ...f, hears: () => true, allows: doubt, reads: READY }).stops(), ['allow']);
+  }
+  assert.deepEqual(await createStartSwitch({ ...f, hears: () => true, allows: undefined, reads: READY }).stops(), ['allow'], 'nobody said');
   // Everything at once: off still goes.
   const all = rig({ launch: null, reads: {} });
-  all.hears = false; rmSync(all.channelPath); rmSync(all.approvalsPath);
-  assert.deepEqual(await all.start.stops(), ['launch', 'away', 'channel', 'approvals']);
+  all.hears = all.allows = false; rmSync(all.channelPath); rmSync(all.approvalsPath);
+  assert.deepEqual(await all.start.stops(), ['launch', 'away', 'channel', 'approvals', 'allow']);
   all.touch();
   assert.equal((await all.switches.set('start', 'off', { from: 'on' })).ok, true);
+});
+
+// The server's own answer, from the real gate: config, the kill file, a test's cap and what his channel says.
+test('on goes only while the server would take an Allow, whatever takes it away', async () => {
+  const f = rig(), box = { killed: false };
+  const stops = async ({ mode = 'on', relay = 'allow', testing = false, killed = false } = {}) => {
+    box.killed = killed;
+    const gate = createApprovals({ mode, killPath: join(f.dir, 'approvals-off'), exists: () => box.killed, onEvent: () => {} });
+    if (relay !== null) gate.noteChannelRelay(relay);
+    gate.noteChannelTest(testing);
+    return createStartSwitch({ ...f, hears: () => true, allows: () => gate.status().mode === 'on', reads: READY }).stops();
+  };
+  assert.deepEqual(await stops(), []);
+  for (const o of [{ mode: 'off' }, { mode: 'deny' }, { killed: true }, { relay: 'deny' }, { relay: 'off' }, { relay: 'sideways' }, { relay: null }, { testing: true }]) assert.deepEqual(await stops(o), ['allow'], JSON.stringify(o));
 });
 
 test('how things stand comes from the file and his last start, both ways', () => {
@@ -205,9 +225,13 @@ test('the Discord card says it waits for his next start once the row is on, and 
   assert.equal(await card(), 'waits');
   r.launch({ discord: false }, Date.now() + MIN);
   assert.notEqual(await card(), 'waits');
+  r.launch({ discord: false }, Date.now() - MIN);
   await r.switches.set('start', 'off', { from: 'on' });
   assert.equal(await card(), 'none');
   assert.equal((await r.start.view()).stand, 'waits-off', 'the row says what that card can\'t');
+  // On again before he starts: the two agree that his last start left it out.
+  await r.switches.set('start', 'on', { from: 'off' });
+  assert.deepEqual([await card(), (await r.start.view()).stand], ['again', 'without']);
 });
 
 test('the Feed\'s line and the lead\'s own never say that it counts at once', () => {
@@ -298,10 +322,37 @@ scenario('on is refused before Face ID, and again when Jarvis goes away while Fa
   assert.deepEqual([looks, late.status, late.json.error, isOn(r)], [1, 409, STOPS.away, false]);
 });
 
+scenario('an Allow that JarvisOS can\'t take any more refuses it before Face ID, and while Face ID is up', async env => {
+  const { r } = env, phone = await env.device('Porch phone');
+  r.allows = false;
+  const no = await env.post('challenge', phone, ON);
+  assert.deepEqual([no.status, no.json.error], [409, STOPS.allow]);
+  r.allows = true;
+  const c = await env.post('challenge', phone, ON);
+  r.allows = false;
+  const s = await env.post('set', phone, { ...ON, ...phone.auth.get({ challenge: c.json.publicKey.challenge }) });
+  assert.deepEqual([s.status, s.json.error, isOn(r)], [409, STOPS.allow, false]);
+});
+
+test('the picture asks for both readings side by side', async () => {
+  let started = 0, release = null;
+  const wait = new Promise(ok => { release = ok; });
+  const both = async v => { started++; await wait; return v; };
+  const rows = Object.fromEntries(SWITCH_ROWS.map(r => [r.id, { value: Object.keys(r.values)[0], from: 'own', at: null, by: null, odd: null, can: true }]));
+  const routes = createSwitchRoutes({ switches: { read: () => ({ store: 'none', rows }) }, stepUp: { has: () => true }, devices: {}, ready: () => both({ backup: true, counted: true }), start: { view: () => both({ stand: 'with', stops: [], cards: [] }) } });
+  const sent = {};
+  const done = routes.handle({ method: 'GET', headers: {} }, { writeHead(status) { sent.status = status; return this; }, setHeader() {}, end(text) { sent.body = JSON.parse(text); } }, '/api/switches', { requireDevice: () => ({ id: 'd', approver: true }), requireLogin: () => {}, notifyHosts: [] });
+  await new Promise(ok => setImmediate(ok));
+  assert.equal(started, 2);
+  release();
+  await done;
+  assert.deepEqual([sent.status, sent.body.start.stand, sent.body.notReady], [200, 'with', []]);
+});
+
 scenario('off goes through with the lead away, an older release and nothing readable', async env => {
   const { r } = env, phone = await env.device('Porch phone');
   r.touch();
-  r.hears = false; r.launch({}); rmSync(r.channelPath); rmSync(r.approvalsPath);
+  r.hears = r.allows = false; r.launch({}); rmSync(r.channelPath); rmSync(r.approvalsPath);
   for (const k of Object.keys(r.reads)) delete r.reads[k];
   const c = await env.post('challenge', phone, OFF);
   assert.equal(c.status, 200, JSON.stringify(c.json));

@@ -1123,7 +1123,7 @@ let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made 
 const pluginSwitchPath = join(stateDir, PLUGIN_SWITCH_NAME);
 const startSwitch = createStartSwitch({
   path: pluginSwitchPath, launchPath: join(stateDir, LAUNCH_NAME), channelPath: join(stateDir, CHANNEL_FLAG_NAME), approvalsPath: join(stateDir, APPROVALS_FLAG_NAME),
-  hears: () => channelLine?.().connected === true,
+  hears: () => channelLine?.().connected === true, allows: () => approvals?.status().mode === 'on',
   reads: { backup: () => retireReads.backup?.(), iphones: () => retireReads.iphones?.(), feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH), drills: () => retireReads.drills?.() }
 });
 const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row, start: startSwitch.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });

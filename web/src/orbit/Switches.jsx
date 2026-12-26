@@ -7,7 +7,7 @@ import { rowDomId } from '../lib/orbit/go-there.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { deviceWord, hand, useHand } from './inHand.js';
 import { RecoverButton, useLastRestart } from './Recover.jsx';
-import { StartAsk } from './StartAsk.jsx';
+import { StartAsk, StartBack } from './StartAsk.jsx';
 import './switches.css';
 
 // Switches, in Chat's settings ("single pane" build 32; src/lib/orbit/switches.js has the
@@ -81,6 +81,7 @@ export function Switches() {
                 {row.id === FRONT_ROW && handLine(row.value, said, deviceWord) && <p className="o-switches-line">{handLine(row.value, said, deviceWord)}</p>}
                 {row.lines?.map(line => <p key={line} className="o-chat-sub">{line}</p>)}
                 {row.restart && <div className="o-switches-row"><RecoverButton className="o-cbtn o-cbtn-primary" /></div>}
+                {row.back && <StartBack />}
                 {row.id === START_ROW && asking === START_ROW && row.choices.some(c => c.value === 'on') ? (
                   <StartAsk start={status.start} busy={busy !== null} onGo={knowing => change(row, 'on', knowing)} onNot={() => setAsking(null)} />
                 ) : row.id === DISCORD_ROW && ask !== null ? (

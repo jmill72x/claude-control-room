@@ -1,4 +1,4 @@
-# Discord's last switch (built 2026-12-25 on main 6d7df17, staged, not committed; needs a restart and a web build, in either order)
+# Discord's last switch (built 2026-12-25; on main as 6046cf6, its review round staged on that; needs a restart and a web build, in either order)
 
 A row in Switches, "Start Jarvis without Discord", off: a tap and Face ID make or take away the file that Jarvis's start reads. How it works is in [the README's section](../readme/start-without-discord.md).
 
@@ -11,14 +11,21 @@ A row in Switches, "Start Jarvis without Discord", off: a tap and Face ID make o
 - **The state is worked out by the row itself,** not by the Discord card's `switchOf`: that says "none" as soon as the file is gone, also while he still runs without Discord.
 - **No reload by the clock:** the row is read when Chat's settings open, after a change and when a restart from the page ends.
 
+**The review's round** (Ultron: GO, 2 medium and 4 low; the mediums before the row is first turned on)
+
+- The row says what his last start did, not that he runs, and speaks up while he is not connected or after a restart that did not go through, with the way back.
+- On is refused while the server would not take an Allow. That is the server's own answer (`approvals.status().mode`), not another reading of flags. The two flag files are still looked at, since his next start reads them.
+- The terminal line has `rm -f` and stands under the row while it is on. A failure reads "the last restart". The Discord card says "made again" when the switch went off and on over a start that had left Discord out. The two readings behind `GET /api/switches` run side by side.
+- Its word in "Take me there" is in: `open:start`.
+
 **Left**
 
-- **Its word in "Take me there".** `START_VIEW` is kept out of `SWITCH_VIEW` for that: `go-there.js` makes a word of every row in there, and that file was in other hands. To add it: `row(START_VIEW),` after `...SWITCH_VIEW.map(row),` in its `PLACES`, the name in its import, and a line for `open:start` in the README section's table.
+- `approvals-allow` taken away since his last start is not seen: the server goes by what his channel said when it connected.
 - After a rollback to an older release `launch.json` can still say what the newer one wrote. On is then offered, and the older start does not read the file: Discord stays on, and the Discord card says so after that start.
 - Escape on a Mac's keyboard closes the restart's sheet and the settings under it together.
 
 **If this has to come out:** `START_ROW_ON = false` in `server/lib/switches.mjs` and a restart. Look first whether the file is there: it counts without the row too.
 
-**Checked.** Web suite: all 1,812 pass, 10 of them new, in New York and in Tokyo time. Server suite: the known sandbox failures of the base, by name, and no other; 18 new tests. Deliberate breakages: 56 of 57 caught (the one left takes away the first of two looks for something odd in the file's place; the second gives the same refusal). A headless Chrome over the real store, module and routes in temp folders, with a stand-in Face ID and a stand-in restart status, at 390 and 820 px, light and dark: off, the ask, refused with Jarvis away, on, the restart's sheet over the settings, NOT OK, as set, off again with nothing readable, not set up, something odd in the file's place, a device that may not approve; size, contrast, nothing sideways.
+**Checked,** both rounds. Web suite: all 1,833 pass, in New York and in Tokyo time. Server suite: the known sandbox failures of the base, by name, and no other. Deliberate breakages: 56 of 57 caught, then 27 of 27 (the one left takes away the first of two looks for something odd in the file's place; the second gives the same refusal). A headless Chrome over the real store, module and routes in temp folders, with a stand-in Face ID and a stand-in restart status, at 390 and 820 px, light and dark: off, the ask, refused with Jarvis away and with no Allow, on, the restart's sheet over the settings, NOT OK, started without Discord and gone, as set, the button of `open:start`, off again with nothing readable, not set up, something odd in the file's place, a device that may not approve; size, contrast, nothing sideways.
 
 **Not checked:** a real iPhone, iPad or Face ID; the real `server.mjs` on a scratch port (its wiring is held by source tests); a start of Jarvis that reads the file; a real restart from the sheet. Nothing was made or touched in the real state folder.

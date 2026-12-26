@@ -164,7 +164,9 @@ test('Discord is off only with its own switch, a start after it that says so, an
   assert.equal(sw({}), 'off');
   assert.equal(sw({ plugin: { on: false, why: 'missing', at: null } }), 'none');
   assert.equal(sw({ plugin: { on: false, why: 'link', at: null } }), 'odd');
-  for (const at of [1000, 999]) for (const discord of [false, true, null]) assert.equal(sw({ launch: { at, discord } }), 'waits');
+  for (const at of [1000, 999]) for (const discord of [true, null]) assert.equal(sw({ launch: { at, discord } }), 'waits');
+  // Off and on again with no start between: not off yet, and it does not wait to leave Discord out.
+  for (const at of [1000, 999]) assert.equal(sw({ launch: { at, discord: false } }), 'again');
   // A start from before the field, and one that kept Discord: never off, whatever the feeds say.
   for (const feeds of [FEEDS, null, { on: false, why: 'missing' }]) {
     for (const discord of [null, undefined, 'false', 0]) assert.equal(sw({ launch: { at: 1001, discord }, feeds }), 'unsaid');
@@ -313,7 +315,8 @@ test('a switch made after the last switch day is a new one, though nobody looked
   assert.deepEqual(await day(T + 1), ['off', [{ offAt: NOW, seen: SEEN }], 'off', 1]);
 });
 test('the switch made, and not yet counted: the rows stay, and the answer says which', async () => {
-  assert.equal((await rig({ reads: { plugin: () => FILE, launch: () => ({ at: 900, discord: false }) } }).retire.view()).switch, 'waits');
+  assert.equal((await rig({ reads: { plugin: () => FILE, launch: () => ({ at: 900, discord: true }) } }).retire.view()).switch, 'waits');
+  assert.equal((await rig({ reads: { plugin: () => FILE, launch: () => ({ at: 900, discord: false }) } }).retire.view()).switch, 'again');
   for (const [discord, word] of [[null, 'unsaid'], [true, 'kept']]) {
     const r = rig({ reads: { plugin: () => FILE, launch: () => ({ at: 1001, discord }) } });
     const v = await r.retire.view();

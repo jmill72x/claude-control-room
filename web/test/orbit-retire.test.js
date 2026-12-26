@@ -49,6 +49,7 @@ test('all done says no more than that: when to switch is his, and nothing says t
     assert.deepEqual(v.notes, steps ? [FOOT] : [NO_STEPS, FOOT]);
   }
   assert.equal(/yours to say/.test(view({}, { steps: false, switch: 'waits' }).line), false);
+  assert.equal(view({}, { switch: 'again' }).line, 'Switching Discord off: 7 of 7 done. Discord\'s own switch was made again. Jarvis\'s last start had already left Discord out.');
   const words = [src('lib/orbit/retire.js'), src('orbit/Retire.jsx')].join('\n').replace(/^\s*\/\/.*$/gm, '');
   assert.equal(/proven|condition|safe to|ready to switch|enough/i.test(words), false);
 });

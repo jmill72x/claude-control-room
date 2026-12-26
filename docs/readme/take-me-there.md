@@ -19,6 +19,7 @@ The lead writes a short word where the button should stand, best on the last lin
 | `open:ready` | Tell me when few builds are ready |
 | `open:choices` | Answer buttons in Chat |
 | `open:day` | Updates go in by themselves, 7 AM to 11 PM |
+| `open:start` | Start Jarvis without Discord |
 | `open:drill` | Fire drill |
 | `open:backup` | Backup alerts |
 | `open:count` | Count this iPhone |

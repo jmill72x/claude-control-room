@@ -194,13 +194,14 @@ export function lanesOf(board, archived) {
 // Whether Discord itself is off, from the three reads: `plugin` { on, why, at } (`at`: the file's own
 // time), `launch` { at, discord } (readLaunch), `feeds` the feeds' switch's { on, why }. 'off', a plain
 // word for what is still missing, or 'unknown'. A start that does not say that it left Discord out
-// ('unsaid', as one from before the switch does) or says that it did not ('kept') is not off.
+// ('unsaid', as one from before the switch does) or says that it did not ('kept') is not off. Nor is a
+// switch made anew over a start that had left Discord out ('again'), until he starts once more.
 export function switchOf({ plugin, launch, feeds }) {
   if (plugin?.on === false && plugin.why === 'missing') return 'none';
   if (plugin?.on === false && Object.hasOwn(SWITCH_WHY_WORDS, plugin.why ?? '')) return 'odd';
   if (plugin?.on !== true || !Number.isFinite(plugin.at)) return 'unknown';
   if (!Number.isFinite(launch?.at)) return 'unknown';
-  if (launch.at <= plugin.at) return 'waits';
+  if (launch.at <= plugin.at) return launch.discord === false ? 'again' : 'waits';
   if (launch.discord !== false) return launch.discord === true ? 'kept' : 'unsaid';
   const f = feedsRow(feeds).state;
   return f === 'done' ? 'off' : f === 'open' ? 'feeds' : 'unknown';
