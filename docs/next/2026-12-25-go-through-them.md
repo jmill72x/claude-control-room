@@ -9,14 +9,13 @@ A button in one of Jarvis's messages opens the open questions one at a time over
 - **The run is the one that was there,** drawn over the Chat and not on the Overview, so the thread, the draft and the place in it are under it all the time. Leaving the tab would have lost them, and the way back would have been guessed.
 - **No line in `Chat.jsx`.** The button is `GoThere.jsx`, as for the settings, and finds the run by a context that `OrbitApp.jsx` gives.
 - **Go with it is the picks list's own row,** made for the one card on the screen (`picksView`, `pickTap`). A rule added there holds here, and the message to Jarvis is the same.
-- **A stricter list of steps than that list has.** It reads the title, the question and the words after the choices too, not only the pick, because "yes" to a question about a push is a push. The rule of the answer buttons in Chat (`choice-rule.js`) is stricter still. It would have left Go with it on almost no question: it is made for a message that anything can stand in, and refuses on many everyday words.
+- **A stricter use of the list of steps** (one list for both since [Drop it](2026-12-25-drop-it.md)). It reads the title, the question and the words after the choices too, not only the pick, because "yes" to a question about a push is a push. The rule of the answer buttons in Chat (`choice-rule.js`) is stricter still. It would have left Go with it on almost no question: it is made for a message that anything can stand in, and refuses on many everyday words.
 - **The pick first has no switch,** and is in Needs you's run too. Two screens for the same run would have been one more thing to tell apart.
 - **Close reads Enough for now** until the end, from both ways in.
 - **Every choice comes back under the box** while words are typed or another answer did not go: the pick's letter with his words is an answer too, and Go with it sends no words.
 
 **Left**
 
-- `why` is not read for a step. A question that says only there that a yes deploys something has a Go with it. The line the lead reads with each answer still says it is an OK for no such step.
 - The word itself is what a notification's preview, search and a quote have, as with the other words.
 - One tap for all the picks, a line that always stands in Chat, and the questions in the thread itself were left out on purpose.
 - In two weeks: were there runs from the Chat, and how many answers in one? The chat's store has the answers with their times.

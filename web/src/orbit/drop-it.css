@@ -1,0 +1,4 @@
+/* Not now and Drop it side by side under an answer's box (DropIt.jsx, PutOff.jsx). The one that is
+   open takes the whole line. */
+.o-later-two { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; min-width: 0; }
+.o-later-two > .o-later-open { flex: 1 0 100%; box-sizing: border-box; }

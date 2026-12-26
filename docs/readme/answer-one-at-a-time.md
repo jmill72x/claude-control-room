@@ -37,7 +37,8 @@ screen over the Chat ([Go through them](go-through-them.md), which has the rules
   (`window.visualViewport`), so the bottom line and Skip stay above it.
 - **Send me the steps** stays on the question, since nothing is answered yet, and the card says where they come. Skip
   reads Next then: moving on is no skip, and that question comes last on the next round. **Not now** goes on
-  to the next and is no skip either. (Done, Send me the steps, and Not now, above.)
+  to the next and is no skip either. (Done, Send me the steps, and Not now, above.) A question he drops stays with its Undo until Next, and the
+  end counts it ([Drop it](drop-it.md)).
 - **The end** counts each apart, "You marked 4 done, answered 1, asked for the steps on 2, skipped 1 and put off 1.", and
   says what still waits: "3 are still open at the mini.", with those this page can't answer (an odd id)
   named as such. Its buttons are held for the same second, so a double tap on the last question starts nothing.

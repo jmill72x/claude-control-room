@@ -408,6 +408,8 @@ const inSight = c => c.urgent === true || Boolean(c.reminder) || c.word === true
 // to the whole list (`all`, null when nothing is out of sight for the place).
 // `age` is how old the two reads behind it all are (list-age.js): a zero from an old one is null
 // (`count`, and a tile's `n`), an empty list then says so (`unsure`), and cards stand under `asOf`.
+// A question he dropped (`dropped`, needs.js) stays in the list and is counted nowhere.
+const live = list => list.filter(c => c.dropped !== true).length;
 export function waitingView(cards, { filter = null, all = false, unsent = [], age = null, start = false } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
@@ -418,7 +420,7 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
   const ok = cards.openCard ?? 0;
   const holdsCard = !filter || filter === 'alerts';
   const above = holdsCard ? ok : 0;
-  const total = word.length + cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
+  const total = word.length + live(cards.due) + live(cards.decide) + cards.push.length + alertsList.length + heals.length + posts.length + ok;
   // What has a place: the asks, without a reminded item that asks nothing.
   const asks = remindedFirst([...word, ...cards.due, ...cards.decide].filter(c => c.noAsk !== true));
   const usual = [...word, ...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
@@ -439,15 +441,17 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
   // shows a dash, and its notes (pushView) say why.
   const unknown = filter === 'push' && !cards.pushKnown;
   let showing;
+  const gone = shown.length - live(shown);
   if (unknown) showing = `To push is unknown. Tap the tile again for all ${total}.`;
-  else if (place) showing = `Showing ${shown.length} ${place.showing}${elsewhere.length > 0 ? `, and ${elsewhere.length} urgent elsewhere` : ''}. Tap "${place.label}" again for all ${total}.`;
-  else if (filter) showing = `Showing ${shown.length + above}${capped ? ` of ${list.length + above}` : ''} ${TILE_WORDS[filter]}. Tap the tile again for all ${total}.`;
-  else showing = capped ? `Showing ${shown.length + above} of ${total}.` : `Showing all ${total}.`;
+  else if (place) showing = `Showing ${live(shown)} ${place.showing}${elsewhere.length > 0 ? `, and ${live(elsewhere)} urgent elsewhere` : ''}. Tap "${place.label}" again for all ${total}.`;
+  else if (filter) showing = `Showing ${live(shown) + above}${capped ? ` of ${live(list) + above}` : ''} ${TILE_WORDS[filter]}. Tap the tile again for all ${total}.`;
+  else showing = capped ? `Showing ${live(shown) + above} of ${total}.` : `Showing all ${total}.`;
+  if (gone > 0) showing += ` ${gone === 1 ? 'One more is' : `${gone} more are`} here until Jarvis takes ${gone === 1 ? 'it' : 'them'} off: you dropped ${gone === 1 ? 'it' : 'them'}.`;
   // Said of the whole list only when the board is good: it is the alerts and the repos then.
   const boardOnly = !filter && !cards.pushKnown && ageState(age, 'due') === 'ok';
   const nothing = shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : place ? place.empty : boardOnly ? EMPTY.board : EMPTY[filter ?? 'all'];
   const unsure = nothing === null || boardOnly ? null : unsureEmpty(age, filter);
-  const places = placeChips(asks, place?.id ?? null);
+  const places = placeChips(asks.filter(c => c.dropped !== true), place?.id ?? null);
   return {
     total,
     count: sureCount(total, age, null),
@@ -460,18 +464,18 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
       ...(word.length > 0 || filter === 'word' ? [{ id: 'word', label: 'Your word', n: word.length }] : []),
       ...(heals.length > 0 || filter === 'heals' ? [{ id: 'heals', label: 'Heals', n: heals.length }] : []),
       ...(posts.length > 0 || filter === 'posts' ? [{ id: 'posts', label: 'Posts', n: posts.length }] : []),
-      { id: 'due', label: 'Due soon', n: cards.due.length },
-      { id: 'decide', label: 'Decide or do', n: cards.decide.length },
+      { id: 'due', label: 'Due soon', n: live(cards.due) },
+      { id: 'decide', label: 'Decide or do', n: live(cards.decide) },
       { id: 'push', label: 'To push', n: cards.pushKnown ? cards.push.length : null },
       { id: 'alerts', label: 'Alerts', n: alertsList.length + ok, sub: ackedCount > 0 ? `${ackedCount} acked` : null }
     ].map(t => ({ ...t, n: sureCount(t.n, age, t.id) })),
     places: places.map(p => ({ ...p, filter: placeFilter(p.id) })),
     place,
-    start: started ? { line: startLine(place.id, places, shown.length, posts.length), all: total - ok > list.length + elsewhere.length ? `Show all ${total}` : null } : null,
+    start: started ? { line: startLine(place.id, places, live(shown), posts.length), all: total - ok > live(list) + live(elsewhere) ? `Show all ${total}` : null } : null,
     elsewhere,
     listed: list.length,
     shown,
-    more: capped ? list.length + above : 0,
+    more: capped ? live(list) + above : 0,
     fewer: all && (!place || started) && list.length > first.length,
     showing,
     notes,

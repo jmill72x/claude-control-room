@@ -4,9 +4,9 @@
 // question stands from the board as it is now (server/lib/answers.mjs, outcomes); this file
 // words it. Nobody stores when a question was taken off, so the page never says one. Plain
 // functions, checked by web/test/orbit-outcomes.test.js; Outcomes.jsx draws them.
-import { cleanAnswer, tapWord } from './answers.js';
+import { answeredAt, cleanAnswer, tapWord } from './answers.js';
+import { DROP } from './drop-it.js';
 import { repliedLine, replyView } from './reply.js';
-import { writtenAt } from './chat.js';
 import { cardTitle } from './board.js';
 import { isWord } from './your-word.js';
 
@@ -34,6 +34,10 @@ export function cleanOutcomes(raw) {
 // What a row says when it is open, under his own words.
 // `word`: the item now waits for his own words in the chat (your-word.js), so no card of it takes an answer.
 function noteOf(o, away, word) {
+  if (o.choice === DROP && !(word && o.status !== 'done')) {
+    if (o.status === 'waiting') return 'Its card is in Needs you until Jarvis takes the question off. To answer it after all, use the button on the card.';
+    if (o.status === 'off') return o.on === null ? 'The item is no longer on the board.' : 'The item is still open on the board. To get the question back, tell Jarvis in the Chat tab to ask it again.';
+  }
   if (word && (o.status === 'new' || o.status === 'waiting')) return `${o.reply ? '' : 'Jarvis wrote no reply to this answer. '}The item now waits for your own words, in Chat.`;
   if (o.status === 'waiting' && away) return `${o.reply ? '' : 'No reply yet. '}You put the question off, so its card comes back that morning.`;
   if (o.status === 'waiting') return o.reply ? 'The question is still on its card in Needs you. If he asks you something, reply in the Chat tab or tap Answer again on the card.' : 'No reply yet. The question is still on its card in Needs you.';
@@ -63,7 +67,7 @@ export function outcomesView(state, todos, away, now) {
         status: o.status === 'waiting' && o.reply ? 'replied' : o.status,
         word: STATUS[o.status === 'waiting' && o.reply ? 'replied' : o.status],
         said: [tap, o.text].filter(Boolean).join(': ') || null, tap, words: o.text,
-        when: `Answered ${writtenAt(o.at, now)}${o.reply ? `. ${repliedLine(o.reply, now)}` : ''}`,
+        when: `${answeredAt(o, now)}${o.reply ? `. ${repliedLine(o.reply, now)}` : ''}`,
         reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item), isWord(item) && item.lane !== 'done'), open: item !== null,
         // The archive's copy has its own address (page.js, routeHash).
         archived: item === null && o.on === 'archive'

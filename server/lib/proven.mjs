@@ -48,7 +48,7 @@ const ENDS = new Map(Object.entries({
   'POST /api/ready': b => (['yes', 'no', 'plan'].includes(b.do) ? 'ready' : null),
   'POST /api/chat/choice': b => (b.do === 'tap' ? 'choice' : null),
   'POST /api/chat/messages': b => {
-    if (isObject(b.about)) return b.about.choice === 'steps' ? null : 'answer';
+    if (isObject(b.about)) return ['steps', 'drop'].includes(b.about.choice) ? null : 'answer';
     if (!isObject(b.ref)) return null;
     if (b.ref.type === 'story') return b.ref.swap === true ? null : 'story';
     if ((b.plain ?? null) !== null) return 'plain';

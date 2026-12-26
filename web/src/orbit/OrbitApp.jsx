@@ -327,7 +327,7 @@ export function OrbitApp() {
     go({ tab: 'overview' });
   } });
   // "Go through them": the open questions one at a time over the Chat, from a button in a message.
-  const through = useGoThrough({ on: isChat, board, answers: answers.state, reminders: reminders.state, roster, since, now, onNeeds: filter => {
+  const through = useGoThrough({ on: isChat, messages: chat.messages, board, answers: answers.state, reminders: reminders.state, roster, since, now, onNeeds: filter => {
     if (filter !== null) setWaiting(s => ({ ...s, start: null, filter, open: null, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) }));
     goTry('needs');
   } });

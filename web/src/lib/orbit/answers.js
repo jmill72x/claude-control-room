@@ -16,12 +16,17 @@
 // the card keeps its Done. Not now (put-off.js) goes through this desk too, so a card has one
 // thing on its way at a time and one place for what came of it; it is no message to anyone.
 //
+// Drop it (drop-it.js) ends a question without an answer. The desk holds it UNDO_MS before it goes, so
+// Undo there has nothing to take back; after that it stands like an answer, and can be answered after
+// all the way any answer is given again.
+//
 // What Jarvis replies to an answer, or to a request for the steps, comes with it (reply.js;
 // board 0e9c1b7d) and shows on the card. It is words to read and no more: it never settles a
 // question, and nothing on the card is sent because of it. What came of the last week's answers
 // is outcomes.js's.
 import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
 import { cleanAway } from './put-off.js';
+import { DROP, DROP_ON, DROPPING, UNDO_MS } from './drop-it.js';
 import { cleanReply, repliedLine, replyView } from './reply.js';
 
 // The steps no tap or words on a card can settle, on this card and a failure's: the server's
@@ -39,7 +44,7 @@ export const ANSWER_MAX = 8000;
 export const OPAQUE_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]{13}-[a-z0-9]{6,12})$/;
 export const CHOICE_LETTERS = 'abcdef';
 export const CHOICE_LABEL_MAX = 60;
-const CHOICE = /^(?:yes|no|[a-f]|done|steps)$/;
+const CHOICE = /^(?:yes|no|[a-f]|done|steps|drop)$/;
 export const STEPS = 'steps';
 const PRINT = /^[a-f0-9]{64}$/;
 const MESSAGE_ID = /^m_[a-z0-9]{6,24}$/;
@@ -156,17 +161,19 @@ export function answerBody({ item, shown, clientId, at, text, choice = null, rep
 // ---- the words ----
 
 // "Yes", "No", "Done", "(b)" for a token; null for none.
-const TAPS = { yes: 'Yes', no: 'No', done: 'Done', steps: 'Send me the steps' };
+const TAPS = { yes: 'Yes', no: 'No', done: 'Done', steps: 'Send me the steps', drop: 'Drop it' };
 export const tapWord = choice => (typeof choice !== 'string' || !CHOICE.test(choice) ? null : TAPS[choice] ?? `(${choice})`);
 
 // The card's line once answered. Queued is said only while the lead is offline: a send is
 // "queued" for a moment on its way to him even when he is there. Once he has replied nothing
 // says who waits for whom: his reply may be the result, or a question.
 export function answeredLine(a, now, { online = true } = {}) {
-  const at = writtenAt(a.at, now);
-  if (a.reply) return `Answered ${at}. ${repliedLine(a.reply, now)}`;
-  return a.state === 'queued' && !online ? `Answered ${at}, queued until Jarvis is back` : `Answered ${at}, waiting for Jarvis`;
+  const said = answeredAt(a, now);
+  if (a.reply) return `${said}. ${repliedLine(a.reply, now)}`;
+  return a.state === 'queued' && !online ? `${said}, queued until Jarvis is back` : `${said}, waiting for Jarvis`;
 }
+// "Answered 3:10 PM", and "Dropped 3:10 PM" for one that is no answer.
+export const answeredAt = (a, now) => `${a.choice === DROP ? 'Dropped' : 'Answered'} ${writtenAt(a.at, now)}`;
 
 // The card's line once he asked for the steps, which come as a chat message, and with a server
 // that joins the replies (`here`) at the end of the card too.
@@ -178,11 +185,11 @@ export function askedLine(s, now, { online = true, here = false } = {}) {
 
 // A chat bubble that is an answer from a card (the server's `meta.about` on one of the
 // owner's messages): its tap, for the bubble of a tap that carried no words, and whether it
-// asked for the steps and answered nothing. Null otherwise.
+// asked for something and answered nothing: the steps, or that he stops asking. Null otherwise.
 export function answerMark(m) {
   const a = m?.meta?.about;
   if (m?.from !== 'jeff' || m?.kind !== 'chat' || !isObject(a) || typeof a.item !== 'string' || !OPAQUE_ID.test(a.item)) return null;
-  return { tap: tapWord(a.choice ?? null), again: isObject(a.replaces), asked: a.choice === STEPS };
+  return { tap: tapWord(a.choice ?? null), again: isObject(a.replaces), asked: a.choice === STEPS || a.choice === DROP };
 }
 
 // ---- the state ----
@@ -201,18 +208,21 @@ export function answerMark(m) {
 // `again` the answer each "Answer again" is replacing, by item id;
 // `steps` each request for the steps by item id, and `away` what is put off (put-off.js,
 // cleanAway): null, both, with a server from before them, whose cards say so;
+// `drop` whether this server takes Drop it; `dropping` each question he dropped that has not gone
+// yet, by item id ({ card, at, sending });
 // `awayNote` why a Bring back did not go;
 // `outcomes` what came of the last week's answers as the server sent it (outcomes.js checks
 // it), null with a server from before it.
-export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, reworded: {}, again: {}, steps: null, away: null, awayNote: null, outcomes: null });
+export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, reworded: {}, again: {}, steps: null, away: null, awayNote: null, drop: false, dropping: {}, outcomes: null });
 
 // Said on a card whose question changed while an answer to its earlier words was on its
 // way, and went through.
 export const SENT_BEFORE_CHANGE = 'This question changed after you answered it. Your answer went to the earlier words. Read it again.';
+export const DROPPED_BEFORE_CHANGE = 'This question changed after you dropped it, so it asks again. Read it again.';
 export const STEPS_BEFORE_CHANGE = 'This question changed after you asked for the steps. Your request was about the earlier words. Read it again.';
 
 // Whether a card (answerFor's) draws the button for this token.
-const offered = (card, choice) => (choice === 'yes' || choice === 'no' ? card.yesNo === true
+const offered = (card, choice) => (choice === DROP ? true : choice === 'yes' || choice === 'no' ? card.yesNo === true
   : choice === 'done' || choice === STEPS ? card.task === true : (card.choices ?? []).some(c => c.letter === choice));
 
 // What a tap that did not go is called: "Your Yes was not sent.", or null for no tap.
@@ -232,6 +242,8 @@ export const ANSWERED_BEFORE = 'This was answered before these words were sent:'
 // something and it did not go, which the closed card says too. `done` and `steps`: the two
 // buttons of a step to take; `asked`: he asked for the steps, so there is one. `later`: whether
 // Not now takes a tap: with words in the box or a send that did not go it would hide them.
+// `drop`: whether Drop it is drawn; it takes a tap when Not now does. `dropped` on an answered card: he
+// dropped the question, and `undo` while that has not gone.
 // `reply`: what Jarvis replied to the answer, or to the request for the steps (replyView).
 export function answerView(state, card, now) {
   if (!card || state?.can !== true) return null;
@@ -244,13 +256,17 @@ export function answerView(state, card, now) {
   const replacing = answered && a.id !== null && state.again?.[card.item] === a.id;
   if (answered && !replacing) {
     return {
-      mode: 'answered', line: answeredLine(a, now, { online: state.online }), queued: a.state === 'queued' && !state.online,
+      mode: 'answered', dropped: a.choice === DROP, undo: false, line: answeredLine(a, now, { online: state.online }), queued: a.state === 'queued' && !state.online,
       tap: tapWord(a.choice), words: a.text, hidden, again: a.again === true, canAgain: a.id !== null, reply: replyView(a.reply, now),
       // A tap made here that did not go, because another answer was there first.
       lost: note?.kind === 'answered' ? note.tap ?? null : null,
       // Words typed here that did not go, because another device answered first.
       kept: draft.trim() !== '' ? { text: draft, note: note?.kind === 'answered' ? note.text : ANSWERED_BEFORE } : null
     };
+  }
+  const drop = state.dropping?.[card.item] ?? null;
+  if (drop !== null && drop.card.question === card.question) {
+    return { mode: 'answered', dropped: true, undo: !drop.sending, line: DROPPING, queued: false, tap: null, words: null, hidden, again: false, canAgain: false, reply: null, lost: null, kept: null };
   }
   const busy = state.busy[card.item] === true;
   const changed = state.reworded?.[card.item] === true;
@@ -262,7 +278,7 @@ export function answerView(state, card, now) {
     mode: 'ask', draft, busy, hold, hidden, yesNo: card.yesNo === true, choices: card.choices ?? [],
     canSend: !busy && !hold && draft.trim() !== '',
     done: task, steps: task && asked === null && !replacing, asked, reply: asked !== null ? replyView(s.reply, now) : null,
-    later: !busy && !hold && !replacing && draft.trim() === '' && note?.unsent !== true, typed: draft.trim() !== '' || note?.unsent === true,
+    later: !busy && !hold && !replacing && draft.trim() === '' && note?.unsent !== true, typed: draft.trim() !== '' || note?.unsent === true, drop: DROP_ON && state.drop === true && !replacing,
     reworded: !changed ? null : note?.kind === 'changed' ? note.text : QUESTION_CHANGED,
     unsent: note?.unsent === true,
     replacing: replacing ? { line: `Your next answer replaces the one of ${writtenAt(a.at, now)}${tapWord(a.choice) ? ` (${tapWord(a.choice)})` : ''}. Jarvis is told which.` } : null,
@@ -270,6 +286,9 @@ export function answerView(state, card, now) {
     note: note ? { text: note.kind === 'answered' && note.tap && draft.trim() === '' ? note.tap : note.text, action: note.action ?? null } : null
   };
 }
+
+// Whether he dropped this card's question, sent or still to go: it is in no count then.
+export const isDropped = (state, card, now) => answerView(state, card, now)?.dropped === true;
 
 // The items whose last send did not go: their cards never wait behind "Show all" (waitingView).
 // None where no card draws a box to say so in.
@@ -330,7 +349,8 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   // left to its own outcome (send() says what became of it); one held for a retry is dropped.
   function moved(item) {
     const flying = state.busy[item] === true;
-    const had = flying ? null : pending.get(item) ?? null;
+    const drop = flying ? null : state.dropping[item] ?? null;
+    const had = flying ? null : pending.get(item) ?? (drop && { choice: DROP });
     if (!flying) pending.delete(item);
     startHold(item);
     const typed = (state.drafts[item] ?? '').trim() !== '';
@@ -339,8 +359,9 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
       held: { ...state.held, [item]: true },
       reworded: { ...state.reworded, [item]: true },
       again: without(state.again, item),
+      ...(drop ? { dropping: without(state.dropping, item) } : {}), // it was the earlier words he dropped
       // Kept when something of his was held or is in the box; a tap that was held is named.
-      notes: !flying && (had || (typed && !said)) ? { ...state.notes, [item]: changedNote(had?.choice ?? null, state.notes[item]?.unsent === true) } : state.notes
+      notes: !flying && (had || (typed && !said)) ? { ...state.notes, [item]: changedNote(had?.choice ?? null, drop !== null || state.notes[item]?.unsent === true) } : state.notes
     });
   }
   // Take a card's question as the one it shows now; true when that is a change.
@@ -413,12 +434,12 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         // An Answer again whose answer is no longer the newest (another device answered
         // again) is let go: the card shows the newest.
         const again = Object.fromEntries(Object.entries(state.again).filter(([item, id]) => answers[item]?.id === id));
-        set({ can: true, failed: false, online: body?.online !== false, answers, steps, away: cleanAway(body?.putOff), hidden: cleanHidden(body?.hidden), again, outcomes: isObject(body?.outcomes) ? body.outcomes : null });
+        set({ can: true, failed: false, online: body?.online !== false, answers, steps, drop: body?.drop === true, away: cleanAway(body?.putOff), hidden: cleanHidden(body?.hidden), again, outcomes: isObject(body?.outcomes) ? body.outcomes : null });
         break;
       }
       await wanted();
     } catch (err) {
-      if ([401, 403, 404].includes(err?.status)) set({ can: false, failed: false, answers: {}, hidden: {}, again: {}, steps: null, away: null, outcomes: null });
+      if ([401, 403, 404].includes(err?.status)) set({ can: false, failed: false, answers: {}, hidden: {}, again: {}, steps: null, away: null, drop: false, outcomes: null });
       else set({ failed: true });
     } finally {
       loading = false;
@@ -475,12 +496,16 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   // Resolves to { choice } once it went through for the question the card still shows, to
   // nothing otherwise: "Answer one at a time" (question-run.js) goes on to the next then. A
   // request for the steps answers nothing, so it resolves to nothing and the card stays.
-  async function send(card, { choice = null, confirmed = false } = {}) {
+  const send = (card, how) => deliver(card, how);
+  // `drop` is the held Drop it whose time has come (goDrop): the only way that token goes out the first
+  // time, and nothing else of the card goes while one is held.
+  async function deliver(card, { choice = null, confirmed = false } = {}, drop = null) {
     const item = card?.item;
     if (typeof item !== 'string' || typeof card.question !== 'string' || state.busy[item] === true) return;
+    if ((choice === DROP) !== (drop !== null) || (state.dropping[item] ?? null) !== drop) return;
     // The card shows another question than a moment ago: nothing goes, and it is held.
     if (showing(item, card.question)) return;
-    if (holds.has(item) || state.reworded[item] === true) return;
+    if (drop === null && (holds.has(item) || state.reworded[item] === true)) return;
     // Only a button this card draws: a letter its ask lists, or Yes and No when it lists none.
     if (choice !== null && !offered(card, choice)) return;
     const had = pending.get(item) ?? null;
@@ -495,9 +520,9 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
     }
     const tap = choice ?? (confirmed ? had.choice : null);
     const steps = tap === STEPS;
-    const text = steps ? '' : state.drafts[item] ?? '';
+    const text = steps || tap === DROP ? '' : state.drafts[item] ?? '';
     if (tap === null && text.trim() === '') return;
-    const at = clock();
+    const at = drop?.at ?? clock();
     const replaces = state.again[item] ?? null;
     const same = had && had.text === text && had.choice === tap && had.question === card.question && had.replaces === replaces;
     const p = same ? had : { clientId: newId(at), at, text, choice: tap, question: card.question, replaces };
@@ -505,7 +530,8 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
     set({ busy: { ...state.busy, [item]: true }, notes: without(state.notes, item) });
     let note = null;
     try {
-      const shown = await hash(p.question);
+      // Known already, it goes in this very turn: a page that is being closed has no other.
+      const shown = state.prints[p.question] ?? await hash(p.question);
       const res = await api.send(answerBody({ item, shown, clientId: p.clientId, at: p.at, text: p.text, choice: p.choice, replaces: p.replaces }, { confirmed }));
       pending.delete(item);
       sends += 1;
@@ -522,14 +548,17 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         return;
       }
       set({
-        busy: without(state.busy, item), drafts: without(state.drafts, item), titles: without(state.titles, item), again: without(state.again, item),
-        notes: since ? { ...state.notes, [item]: { kind: 'changed', text: SENT_BEFORE_CHANGE } } : state.notes,
+        busy: without(state.busy, item), again: without(state.again, item),
+        // Words typed beside a Drop it went nowhere: they stay.
+        ...(tap === DROP ? {} : { drafts: without(state.drafts, item), titles: without(state.titles, item) }),
+        notes: since ? { ...state.notes, [item]: { kind: 'changed', text: tap === DROP ? DROPPED_BEFORE_CHANGE : SENT_BEFORE_CHANGE } } : state.notes,
         answers: { ...state.answers, [item]: { id, item, shown, at: p.at, choice: p.choice, text: p.text.trim() ? p.text : null, state: 'queued', device: null, again: p.replaces !== null, reply: null } }
       });
       load();
       return since ? undefined : { choice: p.choice };
     } catch (err) {
       const body = err?.body;
+      const notSent = tap === DROP ? 'Not dropped' : 'Not sent';
       if (err?.status === 409 && body?.changed === true) {
         pending.delete(item);
         note = changedNote(p.choice);
@@ -540,6 +569,14 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         const s = cleanAnswer(body.steps, true);
         sends += 1;
         set({ busy: without(state.busy, item), ...(s ? { steps: { ...state.steps, [item]: s } } : {}) });
+        await load();
+        return;
+      } else if (err?.status === 409 && body?.answered === true && tap === DROP && body.answer?.choice === DROP) {
+        // Dropped on another device as well: that is what he wanted.
+        pending.delete(item);
+        const a = cleanAnswer(body.answer);
+        sends += 1;
+        set({ busy: without(state.busy, item), ...(a ? { answers: { ...state.answers, [item]: a } } : {}) });
         await load();
         return;
       } else if (err?.status === 409 && body?.answered === true) {
@@ -555,16 +592,50 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         note = { kind: 'stale', text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now', unsent: true, tap: lostTap(p.choice) };
       } else if (err?.status === 401) {
         pending.delete(item);
-        note = { kind: 'failed', text: 'Not sent: this device is not paired any more.', unsent: true, tap: lostTap(p.choice) };
+        note = { kind: 'failed', text: `${notSent}: this device is not paired any more.`, unsent: true, tap: lostTap(p.choice) };
       } else if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 500) {
         pending.delete(item);
-        note = { kind: 'failed', text: `Not sent: ${err.message}.`, unsent: true, tap: lostTap(p.choice) };
+        note = { kind: 'failed', text: `${notSent}: ${err.message}.`, unsent: true, tap: lostTap(p.choice) };
       } else {
-        note = { kind: 'failed', text: 'Not sent: the server did not answer.', action: 'Try again', unsent: true, tap: lostTap(p.choice) };
+        note = { kind: 'failed', text: `${notSent}: the server did not answer.`, action: 'Try again', unsent: true, tap: lostTap(p.choice) };
       }
     }
     set({ busy: without(state.busy, item), notes: { ...state.notes, [item]: note } });
     wanted(); // a read may have brought the answer while this was on its way
+  }
+
+  // Drop it, confirmed on the card: held UNDO_MS, then sent. Under the rules of Not now, since what is
+  // in the box would be left behind. True once it is held. A question reworded meanwhile is not dropped
+  // (moved()), and one that was answered on another device keeps that answer.
+  function drop(card) {
+    const item = card?.item;
+    if (typeof item !== 'string' || typeof card.question !== 'string' || state.busy[item] === true || state.dropping[item]) return false;
+    if (showing(item, card.question)) return false;
+    const view = answerView(state, card, clock());
+    if (view?.mode !== 'ask' || view.drop !== true || view.later !== true || holds.has(item)) return false;
+    const held = { card, at: clock(), sending: false };
+    pending.delete(item);
+    set({ dropping: { ...state.dropping, [item]: held }, notes: without(state.notes, item) });
+    if (!state.prints[card.question]) Promise.resolve(hash(card.question)).then(p => set({ prints: { ...state.prints, [card.question]: p } }), () => {});
+    setTimer(() => { if (state.dropping[item] === held) goDrop(item); }, UNDO_MS);
+    return true;
+  }
+  // Its card reads "Dropped" until the server has said what became of it.
+  async function goDrop(item) {
+    const held = { ...state.dropping[item], sending: true };
+    set({ dropping: { ...state.dropping, [item]: held } });
+    await deliver(held.card, { choice: DROP }, held);
+    if (state.dropping[item] === held) set({ dropping: without(state.dropping, item) });
+  }
+  // Nothing has gone, so nothing is told. The buttons come back where Undo was, and wait.
+  function undoDrop(item) {
+    if (!state.dropping[item] || state.dropping[item].sending) return;
+    startHold(item);
+    set({ dropping: without(state.dropping, item), held: { ...state.held, [item]: true } });
+  }
+  // The page is put away or closed: a phone may never run the timer then, so what is held goes now.
+  function flushDrops() {
+    for (const [item, d] of Object.entries(state.dropping)) if (!d.sending) goDrop(item);
   }
 
   // What the server says is put off now, taken as a read is.
@@ -611,5 +682,5 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
     load();
   }
 
-  return { load, send, setDraft, discard, setQuestions, hold, again, keepAnswer, notNow, bringBack, get state() { return state; } };
+  return { load, send, setDraft, discard, setQuestions, hold, again, keepAnswer, notNow, bringBack, drop, undoDrop, flushDrops, get state() { return state; } };
 }

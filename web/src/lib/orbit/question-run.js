@@ -77,6 +77,7 @@ export const runName = (place, only = null) => (only !== null ? `${TODAY}, one a
 // question, title }, as he was first shown it), null at the end; `seen` the ones passed by
 // in this run, with the words they had; `passed`, `sent` (`done` of them with Done), `asked` (left
 // with its steps asked for), `skips` and `away` (put off) its counts;
+// `drops` the ids he dropped here, which count while they are not open again (Undo, or one that did not go);
 // `last` the newest answer sent ({ id, title, choice }) and `back` whether he is looking at that one;
 // `skipped` the ids skipped since the page was loaded, the oldest first: they come last,
 // also when he closes this and starts again;
@@ -92,7 +93,7 @@ const pick = (run, open) => {
 };
 
 export function startRun(was, open, only = null) {
-  return pick({ open: true, only, current: null, seen: {}, passed: 0, sent: 0, done: 0, asked: 0, skips: 0, away: 0, last: null, back: false, skipped: was?.skipped ?? [] }, open);
+  return pick({ open: true, only, current: null, seen: {}, passed: 0, sent: 0, done: 0, asked: 0, skips: 0, away: 0, drops: [], last: null, back: false, skipped: was?.skipped ?? [] }, open);
 }
 // The ids of a run that is on the screen. One that was closed is over: the panel's own button
 // starts one of every question again. From the end's button, another round is of the same ones.
@@ -121,11 +122,14 @@ export function moveOn(run, open, question, asked = false) {
 // screen moves on; one sent from elsewhere, or after he moved, changes nothing here.
 export function sentFrom(run, open, item, question, choice) {
   if (!run?.open) return run;
+  if (run.drops.includes(item)) run = { ...run, drops: run.drops.filter(id => id !== item) }; // answered after all
   const one = c => (c === 'done' ? 1 : 0);
   if (run.back && run.last?.id === item) return { ...run, done: run.done + one(choice) - one(run.last.choice), last: { ...run.last, choice } };
   if (run.back || run.current?.id !== item) return run;
   return pick({ ...passed(run, question), sent: run.sent + 1, done: run.done + one(choice), last: { id: item, title: run.current.title, choice } }, open);
 }
+// He dropped `item`. Its question stays on the screen with its Undo until he moves on.
+export const dropIn = (run, item) => (run?.open ? { ...run, drops: [...run.drops.filter(id => id !== item), item] } : run);
 // A Not now went through for `item`: the question on the screen, passed under its words.
 export function putAway(run, open, item, question) {
   if (!run?.open || run.back || run.current?.id !== item) return run;
@@ -141,7 +145,7 @@ const sentWords = ({ choice }) => (tapWord(choice) ? `Sent ${tapWord(choice)}` :
 // "You marked 4 done, asked for the steps on 2 and skipped 1."; null for nothing done.
 function didWords(run) {
   const did = [[run.done, `marked ${run.done} done`], [run.sent - run.done, `answered ${run.sent - run.done}`], [run.asked, `asked for the steps on ${run.asked}`],
-    [run.skips, `skipped ${run.skips}`], [run.away, `put off ${run.away}`]].filter(([n]) => n > 0).map(([, words]) => words);
+    [run.skips, `skipped ${run.skips}`], [run.away, `put off ${run.away}`], [run.dropped, `dropped ${run.dropped}`]].filter(([n]) => n > 0).map(([, words]) => words);
   const last = did.pop();
   return last === undefined ? null : `You ${did.length > 0 ? `${did.join(', ')} and ` : ''}${last}.`;
 }
@@ -194,7 +198,7 @@ export function runView(run, cards, { open, boxless = 0, words = 0, place = null
   const base = { name: runName(place, only), place, where: list ? `${list} · ${spot}` : spot, back: run.back, after: end || run.back ? null : rest === 0 ? 'The last one' : `${rest} more after this`, sent, card: null, gone: null, changed: false, question: null, asked: false };
   if (end) {
     return { ...base, phase: 'end', id: null, title: 'That was the last one', go: null, wait: answers.held[END] === true,
-      left: open.length, did: didWords(run), still: only !== null ? onlyWords(open.length, others, unsure) : stillWords(open.length, boxless, place, words, unsure), next };
+      left: open.length, did: didWords({ ...run, dropped: run.drops.filter(id => !open.some(c => c.itemId === id)).length }), still: only !== null ? onlyWords(open.length, others, unsure) : stillWords(open.length, boxless, place, words, unsure), next };
   }
   const at = run.back ? run.last : run.current;
   // Among all the asks, not only the picked place's: a new label does not take it away.

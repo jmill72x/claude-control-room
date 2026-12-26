@@ -3,8 +3,8 @@ import { AnswerBox } from './AnswerBox.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
 import { useSettled } from './useSettled.js';
-import { pickFirst, withoutPick } from '../lib/orbit/go-through.js';
-import { END, moveOn, sentFrom, putAway, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
+import { pickFirst, pickLast } from '../lib/orbit/go-through.js';
+import { END, moveOn, sentFrom, putAway, dropIn, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
 import './question-run.css';
 import './go-through.css';
 
@@ -26,7 +26,7 @@ import './go-through.css';
 // A decision with a pick of Jarvis's that can be agreed with here (go-through.js) shows that first, under
 // the question's own words, with Go with it, and the other choices under it. Its button waits its own
 // moment too, from the draw in which the question or its words are new (useSettled). `leave` is
-// what the way out is called at the end.
+// what the way out is called at the end, and `fresh` the line that a message came in behind it.
 function First({ pick, links, onGo }) {
   const { row, held, free } = useSettled(`${pick.letter} ${pick.lead} ${pick.text}`);
   return (
@@ -39,7 +39,7 @@ function First({ pick, links, onGo }) {
   );
 }
 
-export function QuestionRun({ view, open, setRun, answers, reminders = null, now, approvals, leave = 'Close', onClose, onApprovals, onPlace }) {
+export function QuestionRun({ view, open, setRun, answers, reminders = null, now, approvals, fresh = null, leave = 'Close', onClose, onApprovals, onPlace }) {
   const dialog = useRef(null);
   const title = useRef(null);
   const body = useRef(null);
@@ -88,10 +88,26 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
       const went = await answers.notNow(card, until);
       if (went) setRun(run => putAway(run, openRef.current, card.item, card.question));
       return went;
+    },
+    drop: card => {
+      const went = answers.drop(card);
+      if (went) setRun(run => dropIn(run, card.item));
+      return went;
     }
   };
   const { card } = view;
   const pick = phase === 'ask' ? pickFirst(card, { answers: answers.state, reminders, now }) : null;
+  // The pick's letter comes back among the buttons, or leaves them: they wait their moment then. After a
+  // send that did not go, the second tap would otherwise land on whatever stands there now.
+  const alone = pick === null ? null : pick.alone;
+  useLayoutEffect(() => { if (id !== null) hold(id); }, [alone, id, hold]);
+  // Why it matters is read before Go with it, not after.
+  const why = card?.why && (
+    <div className="o-wcard-col">
+      <h3 className="o-mono o-wcard-h">Why it matters</h3>
+      <p><Linked text={card.why} links={card.links} /></p>
+    </div>
+  );
   return (
     <dialog ref={dialog} className="o-run" aria-modal="true" aria-label={view.name} onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose}>
       <div className="o-run-top">
@@ -115,6 +131,7 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
                 <h3 className="o-mono o-wcard-h">{card.answer.task ? 'What you do' : 'The question'}</h3>
                 <p><Linked text={pick ? pick.lead : card.what} links={card.links} /></p>
               </div>
+              {pick && why}
               {pick && <First key={card.answer.question} pick={pick} links={card.links} onGo={tap => box.send(tap.card, tap.how)} />}
               {pick && (
                 <div className="o-wcard-col">
@@ -122,15 +139,10 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
                   <ul className="o-first-rest">{pick.rest.map(c => <li key={c.letter} dir="auto"><b>({c.letter})</b> <Linked text={c.text} links={card.links} /></li>)}</ul>
                 </div>
               )}
-              {card.why && (
-                <div className="o-wcard-col">
-                  <h3 className="o-mono o-wcard-h">Why it matters</h3>
-                  <p><Linked text={card.why} links={card.links} /></p>
-                </div>
-              )}
+              {!pick && why}
             </div>
           )}
-          {card && <AnswerBox card={pick?.alone ? withoutPick(card, pick.letter) : card} answers={box} now={now} />}
+          {card && <AnswerBox card={pick ? pickLast(card, pick) : card} answers={box} now={now} />}
           {phase === 'off' && <p className="o-answer-note o-answer-note-bad" role="alert">This device can&apos;t send answers right now.</p>}
           {phase === 'gone' && <p className="o-run-words" role="alert">{view.gone}</p>}
           {phase === 'end' && (
@@ -150,6 +162,7 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
             <button type="button" className="o-btn o-btn-accent" onClick={onApprovals}>Show it</button>
           </div>
         )}
+        {fresh && <p className="o-run-fresh" role="status">{fresh}</p>}
         <div className="o-run-go">
           <button type="button" className="o-btn" onClick={onClose}>{phase === 'end' ? leave : 'Enough for now'}</button>
           {view.go && <button type="button" className="o-btn o-btn-solid" disabled={view.wait} onClick={() => setRun(run => moveOn(run, openRef.current, view.question, view.asked))}>{view.go}</button>}

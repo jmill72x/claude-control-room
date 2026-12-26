@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import { answerView, hiddenWords, ANSWER_MAX, STILL_ASKS } from '../lib/orbit/answers.js';
+import { DROPPED_IS } from '../lib/orbit/drop-it.js';
+import { DropIt } from './DropIt.jsx';
 import { NotNow } from './PutOff.jsx';
 import { JarvisReply } from './Outcomes.jsx';
 
@@ -7,7 +9,8 @@ import { JarvisReply } from './Outcomes.jsx';
 // or dictate in (the keyboard's own mic), Send, and on a decision a button for each choice
 // its ask lists, or Yes and No when it lists none; on a step to take, Done and Send me the
 // steps (which leaves the box as it is). A button sends at once, with anything typed. Not now
-// (PutOff.jsx) puts the card away until a morning and sends nothing. Once answered the card
+// (PutOff.jsx) puts the card away until a morning and sends nothing. Drop it (DropIt.jsx) tells
+// Jarvis to stop asking, after ten seconds of Undo. Once answered the card
 // says so, with what was sent, until the lead clears the ask; Answer again brings the box
 // back, and the next send says which answer it replaces.
 // Everything here is drawn as text: the choices' labels are the board's words, shown and
@@ -34,7 +37,9 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
     return (
       <div className="o-answer o-answer-done">
         <p className="o-answer-line" role="status"><Check />{view.line}</p>
-        {(view.tap || view.words) && (
+        {view.undo && <div className="o-answer-buttons"><button type="button" className="o-btn o-answer-plain" onClick={() => answers.undoDrop(item)}>Undo</button></div>}
+        {view.dropped && !view.reply && <p className="o-answer-note">{DROPPED_IS}</p>}
+        {!view.dropped && (view.tap || view.words) && (
           <div className="o-answer-said">
             {view.tap && <span className="o-mono o-answer-tap">You tapped {view.tap}</span>}
             {view.words && <div className="o-answer-words" dir="auto">{view.words}</div>}
@@ -51,7 +56,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
         {hidden && <p className="o-answer-note o-answer-note-bad">{hidden}</p>}
         {view.canAgain && (
           <div className="o-answer-buttons">
-            <button type="button" className="o-btn o-answer-plain" onClick={() => answers.again(item)}>Answer again</button>
+            <button type="button" className="o-btn o-answer-plain" onClick={() => answers.again(item)}>{view.dropped ? 'Answer it after all' : 'Answer again'}</button>
           </div>
         )}
         <JarvisReply reply={view.reply} />
@@ -108,7 +113,12 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
       {!note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message. {STILL_ASKS}</p>}
       {!note && view.done && <p className="o-answer-note">Done tells Jarvis you did this, with anything you typed. He checks before he closes it. {view.steps && 'Send me the steps answers nothing, so Done stays here. '}{STILL_ASKS}</p>}
       {!note && !view.done && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
-      {!view.replacing && <NotNow card={card} view={view} answers={answers} />}
+      {!view.replacing && (
+        <div className="o-later-two">
+          <NotNow card={card} view={view} answers={answers} />
+          <DropIt key={card.answer.question} card={card} view={view} answers={answers} />
+        </div>
+      )}
       <JarvisReply reply={view.reply} />
     </div>
   );

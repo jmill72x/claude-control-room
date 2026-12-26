@@ -7,7 +7,7 @@ import { localToday } from '../due.js';
 import { homeCard, besideCard, stillOpen } from './home-card.js';
 import { dueReminders } from './reminders.js';
 import { splitAway } from './put-off.js';
-import { questionText } from './answers.js';
+import { isDropped, questionText } from './answers.js';
 import { waitingCards } from './waiting.js';
 import { listAge } from './list-age.js';
 
@@ -25,6 +25,8 @@ export function needsOf({ board, payload, payloadAt = null, since = 0, roster, n
     items: here, reminded, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
     alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
   });
+  // A question he dropped keeps its card until Jarvis takes it off, and is in no count (waiting.js).
+  for (const k of ['due', 'decide']) cards[k] = cards[k].map(c => (isDropped(answers?.state, c.answer, now) ? { ...c, dropped: true } : c));
   const loading = !board.loaded;
   // An old list is said to be one, and never reads as an empty one (list-age.js; NEXT §166).
   const age = loading ? null : listAge({ boardAt: board.readAt, dashAt: payloadAt, since, now });

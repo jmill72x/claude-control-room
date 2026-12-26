@@ -128,7 +128,7 @@ test('before the first read, and on a device that can\'t read answers, a card ha
   server.listFail = null;
   await desk.load();
   assert.deepEqual([desk.state.can, desk.state.failed], [true, false]);
-  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, done: false, steps: false, asked: null, reply: null, later: true, typed: false, reworded: null, unsent: false, replacing: null, note: null });
+  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, done: false, steps: false, asked: null, reply: null, later: true, typed: false, drop: false, reworded: null, unsent: false, replacing: null, note: null });
   // A read that fails once the box is there leaves the box, and what was read, alone.
   server.listFail = refusal(502);
   await desk.load();
@@ -1271,7 +1271,7 @@ test('the box is text only, a button sends its token and never its label, and th
   for (const token of ['c.letter', "'yes'", "'no'", "'done'", "'steps'"]) assert.ok(box.includes(`disabled={off}\n              onClick={() => answers.send(card.answer, { choice: ${token} })}`) || box.includes(`disabled={off} onClick={() => answers.send(card.answer, { choice: ${token} })}`), token);
   assert.match(box, /disabled=\{off\} onClick=\{\(\) => answers\.send\(card\.answer, \{ confirmed: true \}\)\}/);
   // Answer again and its way back; the lost tap and the hidden-character count are drawn.
-  assert.match(box, /\{view\.canAgain && \(\s*<div className="o-answer-buttons">\s*<button type="button" className="o-btn o-answer-plain" onClick=\{\(\) => answers\.again\(item\)\}>Answer again<\/button>/);
+  assert.match(box, /\{view\.canAgain && \(\s*<div className="o-answer-buttons">\s*<button type="button" className="o-btn o-answer-plain" onClick=\{\(\) => answers\.again\(item\)\}>\{view\.dropped \? 'Answer it after all' : 'Answer again'\}<\/button>/);
   assert.match(box, /onClick=\{\(\) => answers\.keepAnswer\(item\)\}>Keep that answer<\/button>/);
   assert.match(box, /\{view\.lost && <p className="o-answer-note o-answer-note-bad" role="alert">\{view\.lost\}<\/p>\}/);
   assert.equal((box.match(/\{hidden && <p className="o-answer-note o-answer-note-bad">\{hidden\}<\/p>\}/g) ?? []).length, 2, 'asked and answered');
@@ -1310,7 +1310,7 @@ test('the page reads answers on their own route, sends them as chat messages, an
   const chat = read('Chat.jsx');
   assert.match(chat, /\{!m\.text && onCard\?\.tap && <div className="o-chat-text">\{onCard\.tap\}<\/div>\}/);
   assert.match(chat, /\{onCard\.asked \? 'asked from a card' : onCard\.again \? 'answered a card again' : 'answered a card'\}/);
-  assert.match(hook, /again: desk\.again, keepAnswer: desk\.keepAnswer, notNow: desk\.notNow, bringBack: desk\.bringBack \}\), \[desk, state\]\);/);
+  assert.match(hook, /again: desk\.again, keepAnswer: desk\.keepAnswer, notNow: desk\.notNow, bringBack: desk\.bringBack, drop: desk\.drop, undoDrop: desk\.undoDrop \}\), \[desk, state\]\);/);
   // The answers never ride on the dashboard's payload.
   for (const f of ['../hooks/useDashboard.js', 'Waiting.jsx', 'useAnswers.js']) assert.equal(/payload\??\.answers/.test(read(f)), false, f);
 });

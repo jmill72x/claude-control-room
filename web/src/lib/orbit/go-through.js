@@ -7,12 +7,13 @@
 //   The number on the button and the run's own count are both `throughList`'s.
 // - Go with it is the button of Jarvis's picks (picks.js): the same row, the same refusals and the same
 //   tap, for the one question on the screen. What that list gives no button has none here either.
-// - And none where the title, the question or the pick names a commit, a push, a release, a restart, a deletion
-//   or money (`namesAStep`). Those are answered by the question's own buttons, which are all there then. It goes
+// - And none where the title, the question, why it matters or the pick names a commit, a push, a release, a post,
+//   an email, an install, a setting, who may do what, a restart, a deletion or money (`namesAStep`; the
+//   words are picks.js's own). Those are answered by the question's own buttons, which are all there then. It goes
 //   by a list of words, and errs to no button; the line the lead reads with every answer says it
 //   is an OK for none of them (server/lib/answers.mjs, NOT_AN_OK).
 import { joinless } from './answers.js';
-import { GO, LEFT_THERE, TYPED_THERE, openPicks, picksView, pickTap, pieces } from './picks.js';
+import { GO, LEFT_THERE, TYPED_THERE, folded, names, openPicks, picksView, pickTap, pieces } from './picks.js';
 import { PLACES, placeFilter } from './places.js';
 import { RUN_MIN, runList } from './question-run.js';
 
@@ -31,29 +32,12 @@ export function throughLabel(place, n) {
 
 // ---- Jarvis's pick, first ----
 
-const STEPS = [
-  // a commit or a push
-  'commit', 'c ?(?:&|\\+|and|n) ?p(?![a-z])', 'push', 'merg(?:e|ing)', 'land(?:s|ed|ing)?(?![a-z])',
-  // a release
-  'releas', 'deploy', 'publish', 'ship(?:s|ped|ping)?(?![a-z])', 'go(?:es|ing)? live', 'roll(?:s|ed|ing)?[ -]?(?:out|back)',
-  // a restart
-  '(?:re|kick)-?(?:start|boot|launch|load)', 'reset', 'shut(?:s|ting)?(?: [a-z]+){0,3}[ -]?down', 'power(?:s|ed|ing)?[ -](?:off|down|cycl)',
-  // a deletion
-  'delet', 'remov', 'eras', 'wip(?:e|ing)', 'trash', 'destroy', 'overwrit', 'purg', 'prun', 'discard', 'drop(?!-?down)', 'clear(?:s|ed|ing)? (?:out|the|it|all)(?![a-z])', 'get(?:s|ting)? rid', 'thr[oe]w(?:s|n|ing)?(?: [a-z]+){0,3} (?:away|out)',
-  // money
-  'spen[dt]', 'pay(?!load)', 'paid', 'buy', 'bought', 'purchas', '(?<!in )order', 'subscri', 'renew', 'cost', 'pric(?:e|ing)', 'fees?(?![a-z])', 'charg', 'invoic', 'dollar', 'money', 'budget'
-];
-const STEP = new RegExp(`(?<![a-z])(?:(?:un|re|de|auto|pre)-?)?(?:${STEPS.join('|')})|[$\u20ac\u00a3\u00a5] ?[0-9]|[0-9] ?(?:usd|eur|bucks)(?![a-z])`);
-// Small letters without accents and without Markdown's marks, one space between words.
-const folded = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ');
-
 // Whether agreeing with the pick could be agreeing to one of those steps. What is asked can stand before
-// the choices, in the title, or after the last one's first sentence.
-export function namesAStep({ title, lead, pick, what }) {
-  const last = pieces(what).at(-1)?.text ?? '';
-  const after = last.split(/(?<=[.!?;:]) /).slice(1).join(' ');
-  return [title, lead, pick.text, after].some(s => STEP.test(folded(s)));
-}
+// the choices, in the title, in why it matters, or behind the last choice, whose own words can't be told
+// from what follows them: so that whole piece is read, the pick or not. An amount of money counts here too; in
+// the list of picks, where many are compared by their prices, it does not.
+const AMOUNT = /[$€£¥] ?[0-9]|[0-9] ?(?:usd|eur|bucks)(?![a-z])/;
+export const namesAStep = ({ title, lead, why, pick, what }) => [title, lead, why, pick.text, pieces(what).at(-1)?.text].some(s => names(s) || AMOUNT.test(folded(s)));
 
 // What is drawn of a question whose pick can be agreed with, or null: its card is then as it always
 // was, with every choice under it. `lead` is the question's own words, `text` the pick's, whole,
@@ -67,7 +51,7 @@ export function pickFirst(card, { answers, reminders = null, now }) {
   if (!card?.answer) return null;
   const cards = { due: [], decide: [card], word: [] };
   const row = picksView(openPicks(null, [card]), cards, { answers, reminders, now }).rows[0];
-  if (row.pick === null || namesAStep({ title: card.title, lead: row.lead, pick: row.pick, what: row.what })) return null;
+  if (row.pick === null || namesAStep({ title: card.title, lead: row.lead, why: card.why, pick: row.pick, what: row.what })) return null;
   const go = row.act?.kind === 'go';
   const held = go ? null : { [TYPED_THERE]: TYPED_HERE, [LEFT_THERE]: LEFT_HERE }[row.say[0]] ?? null;
   if (!go && held === null) return null;
@@ -77,5 +61,18 @@ export function pickFirst(card, { answers, reminders = null, now }) {
     label: go ? row.act.label : GO, off: !go || row.off, line: held ?? row.say[0] ?? `One tap sends (${letter}) to Jarvis, for this question alone.`, tap: go ? pickTap(row, cards) : null, alone: go
   };
 }
-// The card with the buttons of its other choices alone, for the box under the pick.
-export const withoutPick = (card, letter) => ({ ...card, answer: { ...card.answer, choices: card.answer.choices.filter(c => c.letter !== letter) } });
+// The card for the box under the pick: without the pick's letter while Go with it sends that, and else with
+// it as the last one. When it comes back no other choice moves: he may be tapping one again.
+export function pickLast(card, { letter, alone }) {
+  const { choices } = card.answer;
+  const others = choices.filter(c => c.letter !== letter);
+  return { ...card, answer: { ...card.answer, choices: alone ? others : [...others, ...choices.filter(c => c.letter === letter)] } };
+}
+
+// ---- what came into Chat behind the run ----
+
+// The line for Jarvis's messages that came after `since`, the last one when the run opened; null for none.
+export function freshLine(messages, since) {
+  const n = messages.filter(m => m?.from === 'jarvis' && m.kind === 'chat' && m.seq > since).length;
+  return n === 0 ? null : n === 1 ? '1 new message from Jarvis in Chat' : `${n} new messages from Jarvis in Chat`;
+}

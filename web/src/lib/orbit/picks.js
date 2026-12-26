@@ -83,18 +83,32 @@ export function leadOf(what) {
 
 // ---- a pick that is itself one of the steps ----
 
-// These name one wherever they stand.
-const STEP = new RegExp(`\\b(?:${[
-  'commit(?:s|ted|ting)?', 'c ?(?:&|n|and) ?p', 'push(?:es|ed|ing)?', 'merg(?:e|es|ed|ing)', '(?:re-?)?deploy(?:s|ed|ing)?', '(?:un)?publish(?:es|ed|ing)?', 'release[sd]?', 'post(?:s|ed|ing)?',
-  'e-?mail(?:s|ed|ing)?', 'delet(?:e|es|ed|ing)', 'remov(?:e|es|ed|ing)', 'eras(?:e|es|ed|ing)', 'wip(?:e|es|ed|ing)', 'prun(?:e|es|ed|ing)', 'purg(?:e|es|ed|ing)', 'get(?:s|ting)? rid',
-  'restart(?:s|ed|ing)?', 'reboot(?:s|ed|ing)?', 'reload(?:s|ed|ing)?', 'reset(?:s|ting)?', 'shut(?:s|ting)?(?: [\\w-]+){0,4} down', 'go(?:es|ing)? live', '(?:re|un)?-?install(?:s|ed|ing)?', 'updat(?:e|es|ed|ing)', 'upgrad(?:e|es|ed|ing)',
-  'buy(?:s|ing)?', 'purchas(?:e|es|ed|ing)', 'pay(?:s|ing)?', 'spend(?:s|ing)?', '(?:un)?subscrib(?:e|es|ed|ing)', 'renew(?:s|ed|ing)?', 'sign(?:s|ed|ing)? up',
-  'cbs', 'settings?', 'passwords?', 'rotat(?:e|es|ed|ing)', '(?:en|dis)abl(?:e|es|ed|ing)', '(?:turn|switch)(?:es|s|ed|ing)?(?: [\\w-]+){0,4} o(?:n|ff)'
-].join('|')})\\b`, 'i');
-// These are everyday words too ("in order", "close to the door"), so they name one only where they
-// begin the pick, or what follows a comma, "and", "then", "or" or "to".
-const STEP_FIRST = /(?:^|[,;.:] |\b(?:and|then|or|to) )(?:land|ship|send|share|clear|stop|kill|order|cancel|close)\b/i;
-const names = s => STEP.test(s) || STEP_FIRST.test(s);
+// The one list of them, for this and for Go with it (go-through.js). These name one wherever they stand,
+// also with un-, re-, auto- and the like before them, and mostly with any ending.
+const STEPS = [
+  // a commit or a push
+  'commit', 'c ?(?:&|\\+|and|n) ?p(?![a-z])', 'push(?!chair)', 'merg(?:e|ing)', 'land(?:s|ed|ing)?(?![a-z])',
+  // a release
+  'releas', 'deploy', 'publish', 'ship(?:s|ped|ping)?(?![a-z])', 'go(?:es|ing)? live', 'roll(?:s|ed|ing)?[ -]?(?:out|back)',
+  // words that go out
+  'post(?:s|ed|ing)?(?![a-z])', 'e-?mail', 'sen(?:d|t|ding)s?(?![a-z])', 'cbs(?![a-z])',
+  // a restart
+  '(?:re|kick)-?(?:start|boot|launch|load)', 'reset', 'shut(?:s|ting)?(?: [a-z]+){0,3}[ -]?down', 'power(?:s|ed|ing)?[ -](?:off|down|cycl)',
+  // an install, a setting, an account, or who may do what
+  'install', 'updat(?:e|ing)', 'upgrad(?:e|ing)', 'settings?(?![a-z])', 'account(?:s)?(?![a-z])', '(?:en|dis)abl(?:e|ing)', '(?:turn|switch)(?:es|s|ed|ing)?(?: [\\w-]+){0,4} o(?:n|ff)(?![a-z])',
+  'sign(?:s|ed|ing)?[ -]?up', 'access(?!or)', 'permission', 'permit', 'allow', 'passwords?(?![a-z])', 'passcode', 'token', 'rotat(?:e|ing)',
+  // a deletion
+  'delet', 'remov', 'eras', 'wip(?:e|ing)', 'trash', 'destroy', 'overwrit', 'purg', 'prun', 'discard', 'drop(?!-?down)', 'clear(?:s|ed|ing)? (?:out|the|it|all)(?![a-z])', 'get(?:s|ting)? rid', 'thr[oe]w(?:s|n|ing)?(?: [a-z]+){0,3} (?:away|out)',
+  // money
+  'spen[dt]', 'pay(?!load|phone)', 'paid', 'buy', 'bought', 'purchas', '(?<!in )order', 'subscri', 'renew', 'cost', 'pric(?:e|ing)', 'fees?(?![a-z])', 'charg', 'invoic', 'dollar', 'money', 'budget'
+];
+const STEP = new RegExp(`(?<![a-z])(?:(?:un|re|de|auto|pre|dis)-?)?(?:${STEPS.join('|')})`);
+// These are everyday words too ("close to the door"), so they name one only where they
+// begin the words, or what follows a comma, "and", "then", "or" or "to".
+const STEP_FIRST = /(?:^|[,;.:] |\b(?:and|then|or|to) )(?:share|clear|stop|kill|cancel|close)\b/;
+// Small letters without accents and without Markdown's marks, one space between words.
+export const folded = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ');
+export const names = s => { const f = folded(s).trim(); return STEP.test(f) || STEP_FIRST.test(f); };
 // "Yes" and its like say nothing by themselves: what they agree to is in the words before (a).
 const AGREES = /^(?:yes|ok(?:ay)?|sure|approve[ds]?|agree[ds]?|allow|go(?: ahead)?|do (?:it|this|that|so))\b/i;
 export function isStep(what, pick) {
@@ -199,6 +213,7 @@ function rowView(row, cards, { answers, reminders, now }) {
   }
   const here = { ...base, ask: true };
   if (view.mode === 'answered') {
+    if (view.dropped) return { ...here, done: true, say: [`${view.line}.`] };
     const what = row.pick !== null && view.tap === tapWord(row.pick.letter) ? 'You went with this pick.' : view.tap ? `Your answer was ${view.tap}.` : 'You answered in your own words.';
     return { ...here, done: true, say: [`${what} ${view.line}.`, view.lost].filter(Boolean) };
   }

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { throughList, throughLabel, pickFirst, namesAStep, withoutPick, TYPED_HERE, LEFT_HERE } from '../src/lib/orbit/go-through.js';
+import { throughList, throughLabel, pickFirst, namesAStep, pickLast, freshLine, TYPED_HERE, LEFT_HERE } from '../src/lib/orbit/go-through.js';
 import { PLACES, placeOf } from '../src/lib/orbit/go-there.js';
 import { PLACES as WHERE } from '../src/lib/orbit/places.js';
 import { runView, startRun, moveOn, sentFrom, lookBack } from '../src/lib/orbit/question-run.js';
@@ -104,7 +104,7 @@ test('the pick first, whole, and the other choices under it', async () => {
   p.start();
   const pick = p.pick();
   assert.deepEqual({ ...pick, tap: null }, { letter: 'b', text: 'pine', of: 3, lead: 'Which wood for the shelf?', rest: [{ letter: 'a', text: 'oak' }, { letter: 'c', text: 'none' }], label: GO, off: false, line: 'One tap sends (b) to Jarvis, for this question alone.', tap: null, alone: true });
-  const rest = withoutPick(p.view().card, 'b');
+  const rest = pickLast(p.view().card, pick);
   assert.deepEqual(answerView(p.desk.state, rest.answer, p.now).choices.map(c => c.letter), ['a', 'c'], 'each letter has one button');
   assert.equal(p.view().card.answer.choices.length, 3, 'the card itself is as it was');
 });
@@ -221,6 +221,45 @@ test('words typed below, or another answer that did not go: the button is off, s
   assert.deepEqual(o.server.sent.map(s => s.about.choice), ['b', 'b']);
 });
 
+// The buttons the box draws, in their order, as QuestionRun.jsx hands them over.
+const buttons = p => { const { card } = p.view(), pick = p.pick(); return answerView(p.desk.state, (pick ? pickLast(card, pick) : card).answer, p.now).choices.map(c => c.letter); };
+
+test('after a send that did not go no other choice has moved: the pick comes back as the last button, and a second tap there sends the same letter', async () => {
+  for (const [what, mine, others] of [
+    ['Which? (a) oak (my pick), (b) pine, or (c) none', 'a', ['b', 'c']],
+    ['Which? (a) oak, (b) pine (my pick), or (c) none', 'b', ['a', 'c']],
+    ['Which? (a) oak, (b) pine, or (c) none (my pick)', 'c', ['a', 'b']]
+  ]) for (const [at, letter] of others.entries()) for (const status of [503, 409, 400]) {
+    const p = await page([q(1, { what }), q(2)]);
+    p.start();
+    assert.deepEqual(buttons(p), others);
+    p.server.next = Object.assign(new Error('refused'), { status, body: status === 409 ? { stale: true, composedAt: p.now } : {} });
+    await p.send({ card: p.view().card.answer, how: { choice: buttons(p)[at] } });
+    assert.equal(p.view().id, ID(1));
+    assert.deepEqual(buttons(p), [...others, mine], `pick (${mine}), (${letter}) failed with ${status}`);
+    assert.equal(buttons(p)[at], letter);
+    // Typed words bring it back the same way, and Discard takes it out again.
+    p.desk.discard(ID(1));
+    assert.deepEqual(buttons(p), others);
+    p.desk.setDraft(ID(1), 'Cherry');
+    assert.deepEqual(buttons(p), [...others, mine]);
+  }
+});
+
+test('a message of his that came in behind the run is one quiet line; his own, events and what was there are not', () => {
+  const m = (seq, over = {}) => ({ seq, from: 'jarvis', kind: 'chat', text: 'x', ...over });
+  assert.equal(freshLine([m(1), m(2)], 2), null);
+  assert.equal(freshLine([m(1), m(2), m(3)], 2), '1 new message from Jarvis in Chat');
+  assert.equal(freshLine([m(3), m(4)], 2), '2 new messages from Jarvis in Chat');
+  assert.equal(freshLine([m(3, { from: 'jeff' }), m(4, { kind: 'event' }), null], 2), null);
+  assert.equal(freshLine([], 0), null);
+  const hook = src('useGoThrough.js');
+  assert.match(hook, /since: lastSeq\(messages\) \}\);/);
+  assert.match(src('GoThrough.jsx'), /fresh=\{freshLine\(through\.messages, at\.since\)\}/);
+  assert.match(src('GoThrough.jsx'), /onPlace=\{to => setAt\(a => \(a === null \? a : \{ \.\.\.a, place: to\.id, run:/, 'the next place keeps the count');
+  assert.match(src('QuestionRun.jsx'), /\{fresh && <p className="o-run-fresh" role="status">\{fresh\}<\/p>\}\s*<div className="o-run-go">/, 'in the foot, where no answer button moves');
+});
+
 // ---- never a Go with it ----
 
 const STEPS = {
@@ -229,6 +268,10 @@ const STEPS = {
   release: ['release it', 'cut the release', 'deploy it', 'publish the page', 'ship it', 'go live', 'roll it out now, roll out'],
   restart: ['restart it', 're-start it', 'Reboot the box', 'reload the page', 'reset it', 'shut the box down', 'power off'],
   deletion: ['delete it', 'de**le**te it', 'remove both', 'erase the list', 'wipe it', 'trash it', 'destroy it', 'purge it', 'prune them', 'get rid of it', 'throw the old one away', 'overwrite it', 'clear it out, clear out'],
+  telling: ['post it', 'repost the list', 'Email the shop', 'e-mail both', 'send it'],
+  install: ['install it', 'uninstall both', 'update the box', 'upgrade it'],
+  settings: ['change the setting', 'open settings', 'use the other account', 'turn the guard off', 'turn off the guard', 'switch it on', 'disable it', 'enable it'],
+  access: ['give it access', 'give it permission', 'permit it', 'allow it', 'disallow it', 'a new password', 'a new passcode', 'make a token'],
   spending: ['spend it', 'buy two', 'pay for it', 'pre-paid', 'purchase it', 'P\u00dcRCHASE it', 'order one', 'subscribe', 'renew it', 'the one that costs less', 'the lower price', 'a small fee', '$5 more', '\u20ac 12', '30 dollars', '5 USD']
 };
 
@@ -236,12 +279,12 @@ test('a commit, a push, a release, a restart, a deletion or spending is never a 
   for (const [step, phrases] of Object.entries(STEPS)) for (const s of phrases) {
     const p = await page([
       q(1, { what: `Which one? (a) wait, (b) ${s} (my pick)` }), q(2, { what: `Shall Jarvis ${s}? (a) yes (my pick), (b) no` }),
-      q(3, { what: 'Shall he? (a) yes (my pick), (b) no' }, { title: `Now: ${s}` }), q(4, { what: `Shall he? (a) yes (my pick), (b) no. With yes he will ${s}` }), q(5)
+      q(3, { what: 'Shall he? (a) yes (my pick), (b) no' }, { title: `Now: ${s}` }), q(6, { what: 'Shall he? (a) yes (my pick), (b) no', why: `The shelf can wait. Later, ${s}` }), q(7, { what: `Which? (a) oak (my pick), (b) pine — either way, ${s}` }), q(4, { what: `Shall he? (a) yes (my pick), (b) no. With yes he will ${s}` }), q(5)
     ]);
     const went = {};
     for (p.start(); p.view().phase !== 'end'; p.skip()) went[p.view().id] = p.pick()?.tap ?? null;
-    assert.deepEqual(Object.keys(went).length, 5, 'they are all in the run, with their own buttons');
-    for (const n of [1, 2, 3, 4]) assert.equal(went[ID(n)], null, `${step}: "${s}" in ${['the pick', 'the question', 'the title', 'the words after'][n - 1]}`);
+    assert.deepEqual(Object.keys(went).length, 7, 'they are all in the run, with their own buttons');
+    for (const n of [1, 2, 3, 4, 6, 7]) assert.equal(went[ID(n)], null, `${step}: "${s}" in ${['the pick', 'the question', 'the title', 'the words after', '', 'why it matters', 'the words behind a dash'][n - 1]}`);
     assert.notEqual(went[ID(5)], null, 'and one that names none has it');
     // Nor does the rule for the answer buttons in Chat take such a list.
     assert.equal(choicesOf(`Shall Jarvis ${s.replace(/\*/g, '')}?\n\n(a) Yes\n(b) No`).length, 0, `the choice rule: ${s}`);
@@ -249,7 +292,7 @@ test('a commit, a push, a release, a restart, a deletion or spending is never a 
 });
 
 test('everyday words are no step', () => {
-  for (const s of ['oak', 'in order of size', 'the border by the island', 'start with the beds', 'the first load', 'a drop-down list', 'more feedback', 'a clear label', 'both, tonight']) assert.equal(namesAStep({ title: 'Shelf', lead: 'Which one?', pick: { text: s }, what: '' }), false, s);
+  for (const s of ['oak', 'in order of size', 'the border by the island', 'start with the beds', 'the first load', 'a drop-down list', 'more feedback', 'a clear label', 'both, tonight']) assert.equal(namesAStep({ title: 'Shelf', lead: 'Which one?', why: s, pick: { text: s }, what: `(a) x, (b) ${s}` }), false, s);
 });
 
 // ---- the page ----
@@ -264,17 +307,19 @@ test('the button waits its own moment, asked again at the tap, and starts anew w
   assert.match(run, /disabled=\{held \|\| pick\.off\} onClick=\{\(\) => \{ if \(free\(\) && pick\.tap\) onGo\(pick\.tap\); \}\}/);
   assert.match(run, /<First key=\{card\.answer\.question\} pick=\{pick\}/);
   assert.match(run, /const pick = phase === 'ask' \? pickFirst\(card, \{ answers: answers\.state, reminders, now \}\) : null;/);
+  assert.match(run, /const alone = pick === null \? null : pick\.alone;\s*useLayoutEffect\(\(\) => \{ if \(id !== null\) hold\(id\); \}, \[alone, id, hold\]\);/, 'the buttons wait when the pick\'s letter comes or goes');
+  assert.match(run, /\{pick && why\}\s*\{pick && <First /, 'why it matters is above the pick');
   assert.match(run, /\{phase === 'end' \? leave : 'Enough for now'\}<\/button>/);
 });
 
 test('the run is over the Chat, on the page\'s one desk, and is closed by whatever takes him elsewhere', () => {
   const app = src('OrbitApp.jsx');
-  assert.match(app, /useGoThrough\(\{ on: isChat, board, answers: answers\.state,/);
+  assert.match(app, /useGoThrough\(\{ on: isChat, messages: chat\.messages, board, answers: answers\.state,/);
   assert.match(app, /<SheetNet onClose=\{\(\) => \{[^\n]*through\.close\(\); \}\}>\s*<GoThrough through=\{through\} answers=\{onItem\}/);
   const hook = src('useGoThrough.js');
   assert.match(hook, /const close = \(\) => \{ if \(at === null\) return; holdTaps\(\);/, 'an approval card may lie under the finger');
   assert.match(hook, /const gone = up && \(!on \|\| needs === null\);/);
-  assert.match(hook, /return \{ at: gone \? null : at, needs, listNow: \(\) =>/, 'nothing is worked out for a run that is over, nor outside a net');
+  assert.match(hook, /return \{ at: gone \? null : at, needs, messages, listNow: \(\) =>/, 'nothing is worked out for a run that is over, nor outside a net');
   assert.match(src('GoThrough.jsx'), /if \(at === null\) return null;\s*const list = through\.listNow\(\);/);
   assert.match(hook, /window\.addEventListener\('hashchange', end\);/);
   assert.match(hook, /if \(\/\^open-\/\.test\(String\(e\.data\?\.type\)\)\) end\(\);/);

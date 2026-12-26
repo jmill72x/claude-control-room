@@ -5,6 +5,8 @@
 .o-run-left { margin: 0; font-size: 13px; color: var(--sub); text-align: right; }
 /* One under the other on an iPad too: Go with it is reached only past the question's words. */
 .o-run .o-first-cols { grid-template-columns: minmax(0, 1fr); }
+/* A message came in behind the run: over the bottom buttons, so no answer button moves. */
+.o-run-fresh { margin: 0 0 8px; font-size: 13px; line-height: 1.4; color: var(--sub); }
 /* The way out keeps its words on one line. */
 .o-run-go .o-btn:first-child { flex: 1 0 auto; white-space: nowrap; }
 .o-first { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 2px solid var(--w-btn); border-radius: 12px; }

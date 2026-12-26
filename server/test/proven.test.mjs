@@ -172,7 +172,7 @@ test('each end the server sees, by its request: noted once it was answered with 
     ['POST', '/api/tell-when', { kind: 'run', ref: 'x', on: false }], ['POST', '/api/tell-when', { kind: 'run', ref: 'gone', on: true }],
     ['POST', '/api/ready', { do: 'undo', key: 'b'.repeat(16), composedAt: e.clock.t }], ['POST', '/api/ready', { do: 'undo-plan', composedAt: e.clock.t }], ['POST', '/api/ready', { do: 'no', key: 'a'.repeat(16), composedAt: e.clock.t }], ['POST', '/api/ready', { do: 'plan' }], ['GET', '/api/ready'],
     ['POST', '/api/chat/choice', { do: 'undo' }], ['POST', '/api/chat/choice', { do: 'tap', late: true }],
-    chat({}), chat({ about: { item: 'gone', shown } }), chat({ about: { item, shown, choice: 'steps' }, text: '' }),
+    chat({}), chat({ about: { item: 'gone', shown } }), chat({ about: { item, shown, choice: 'steps' }, text: '' }), chat({ about: { item, shown, choice: 'drop' }, text: '' }),
     chat({ ref: { type: 'item', id: 'gone', shown } }), chat({ ref: { type: 'try', id: 'find', on: 'iphone' } }), chat({ ref: { type: 'story', id: 'canoe', swap: true }, text: '' }),
     chat({ ref: { ...story, shown: 'x' } }), chat({ about: { item, shown }, composedAt: e.clock.t - 3600e3 }),
     ['GET', '/api/papers'], ['GET', '/api/papers/gone'], ['GET', '/api/chat/messages'], ['GET', '/api/none']

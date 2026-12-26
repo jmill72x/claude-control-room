@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { holdTaps } from '../lib/orbit/after-close.js';
 import { throughLabel, throughList } from '../lib/orbit/go-through.js';
+import { lastSeq } from '../lib/orbit/chat.js';
 import { needsOf } from '../lib/orbit/needs.js';
 import { placeFilter } from '../lib/orbit/places.js';
 import { RUN_MIN, closeRun, startRun } from '../lib/orbit/question-run.js';
@@ -18,8 +19,9 @@ const MINUTE = 60 * 1000;
 // `on` while the Chat is the tab. `onNeeds` opens Needs you, at the place when its one question waits there
 // and as it is otherwise (null). The cards are Needs you's own
 // (needs.js), worked out for a new board, a new answer and each minute, not each second.
-export function useGoThrough({ on, board, answers, reminders, roster, since, now, onNeeds }) {
-  const [at, setAt] = useState(null); // { place, run } while it is on the screen
+// `messages` is the thread's, for the line that a new one is there.
+export function useGoThrough({ on, messages, board, answers, reminders, roster, since, now, onNeeds }) {
+  const [at, setAt] = useState(null); // { place, run, since } while it is on the screen
   const from = useRef(null);          // the button he tapped, and where it stood
   const last = useRef(null);          // the run before: what he skipped in it comes last in the next
   const minute = Math.floor(now / MINUTE) * MINUTE;
@@ -35,7 +37,7 @@ export function useGoThrough({ on, board, answers, reminders, roster, since, now
     const list = listOf(place);
     if (list === null || list.open.length < RUN_MIN) { onNeeds(list?.open.length > 0 ? placeFilter(place) : null); return; }
     from.current = { button, top: button.getBoundingClientRect().top };
-    setAt({ place, run: startRun(last.current, list.open) });
+    setAt({ place, run: startRun(last.current, list.open), since: lastSeq(messages) });
   };
   // His answers are chat messages too, and the thread went on to them under the run: back to where
   // the button stood on the screen.
@@ -64,5 +66,5 @@ export function useGoThrough({ on, board, answers, reminders, roster, since, now
   }, [up]);
 
   // `listNow` is worked out as the run is drawn (GoThrough.jsx), within the sheets' net.
-  return { at: gone ? null : at, needs, listNow: () => throughList(needs.cards, at.place, { answers, now: minute }), setAt, open, close, label: place => throughLabel(place, listOf(place)?.open.length ?? null) };
+  return { at: gone ? null : at, needs, messages, listNow: () => throughList(needs.cards, at.place, { answers, now: minute }), setAt, open, close, label: place => throughLabel(place, listOf(place)?.open.length ?? null) };
 }

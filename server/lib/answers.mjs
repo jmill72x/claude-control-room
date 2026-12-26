@@ -33,6 +33,12 @@
 //   it, and the line tells the lead to check that before he closes the item. "Send me the
 //   steps" is a request and not an answer: it is kept apart (`asked`), so the question's one
 //   answer is still to give, and a second request for the same question is refused.
+// - Drop it, on either kind, says that he won't answer and asks the lead to stop asking. It is
+//   kept as the question's one answer, so that nothing asks again and Answer again can take it
+//   back, but the lead's line says that it answers nothing: no yes, no no, and nothing is done
+//   (DROP_IS). It goes with no words and replaces no answer, and nothing here touches the board:
+//   the lead clears the ask and keeps the item. A page draws it only for a server that says it
+//   knows it (`drop` in list()); a server from before it refuses the token.
 // - One answer per question: a second device, or a second tap, gets 409 with the answer
 //   already there. A new question (the lead rewrote the ask) can be answered again. The
 //   owner can answer again on purpose (`about.replaces`, the id of the answer the card
@@ -71,9 +77,12 @@ export const REPLY_MAX = 4000;
 // The letters a choice can have: (a) to (f). Two at least, in order from (a).
 export const CHOICE_LETTERS = 'abcdef';
 // What a button may send: the token, never a label.
-const CHOICE = /^(?:yes|no|[a-f]|done|steps)$/;
+const CHOICE = /^(?:yes|no|[a-f]|done|steps|drop)$/;
 // The one token that asks for something and answers nothing.
 export const STEPS = 'steps';
+// The one that ends the question without an answer. `DROP_ON` false: refused, and no page draws it.
+export const DROP = 'drop';
+export const DROP_ON = true;
 const PRINT = /^[a-f0-9]{64}$/;
 // A chat message's id, as the chat store makes it (lib/chat-store.mjs MESSAGE_ID; a test
 // holds the two together). Its own copy, so this file imports nothing of the chat store,
@@ -137,7 +146,9 @@ export function askChoices(what) {
 // choices, a letter it lists and nothing else: Yes or No to "(a) this or (b) that" says
 // neither, so the server refuses it whatever a page draws (Ultron's 12-22 read). When it
 // lists none, Yes or No. A step to take gives Done and Send me the steps, and no other card does.
+// Drop it is offered on both kinds, and on no other.
 export function choiceOffered(t, choice) {
+  if (choice === DROP) return t?.ask?.kind === 'do' || t?.ask?.kind === 'decide';
   if (t?.ask?.kind === 'do') return choice === 'done' || choice === STEPS;
   if (t?.ask?.kind !== 'decide') return false;
   const choices = askChoices(t.ask.what);
@@ -162,7 +173,7 @@ export function aboutOf(m) {
   if (a.choice !== null && a.choice !== undefined && !(typeof a.choice === 'string' && CHOICE.test(a.choice))) return null;
   const replaces = a.replaces === null || a.replaces === undefined ? null : replacedOf(a.replaces);
   if (replaces === null && a.replaces !== null && a.replaces !== undefined) return null;
-  if (replaces !== null && a.choice === STEPS) return null;
+  if (replaces !== null && (a.choice === STEPS || a.choice === DROP)) return null;
   return { item: a.item, shown: a.shown, choice: a.choice ?? null, replaces };
 }
 
@@ -172,12 +183,14 @@ export function aboutOf(m) {
 export const SAFETY_STEPS = 'commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend';
 export const NOT_AN_OK = `It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (${SAFETY_STEPS}).`;
 
-const TAPS = { yes: 'Yes', no: 'No', done: 'Done', steps: 'Send me the steps' };
+const TAPS = { yes: 'Yes', no: 'No', done: 'Done', steps: 'Send me the steps', drop: 'Drop it' };
 const tapOf = (choice, who) => (!choice ? null : `${who} tapped ${Object.hasOwn(TAPS, choice) ? TAPS[choice] : `choice (${choice})`}`);
 // What only these two taps need said. Done is the owner's word about his own step: nothing
 // saw it happen, and it says yes to nothing. A request for the steps leaves the ask standing.
 const DONE_IS = 'That is his report that he did this step himself: not checked by anything, and not an OK for any other step, the item\'s next one included.';
 const STEPS_IS = 'That is not an answer: he has not done it, and the question stays open on his card with its Done button. Reply in Chat with the steps, numbered, short and in the order he does them, with where each is done. Leave the item\'s ask as it is; if the steps show it was wrong, rewrite it.';
+// A drop ends the asking and nothing else.
+const DROP_IS = 'That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item\'s ask and keep the item. Do not ask him this again, in these words or others, unless he brings it up. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.';
 
 // The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
 // for any other message. Server-made words and the item's id in its said form; the owner's
@@ -195,6 +208,8 @@ export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) 
   const said = saidId(a.item);
   const print = a.shown;
   const which = said === a.item ? `board item ${said}` : `the board item whose id starts ${said}`;
+  const back = isMessageId(m.id) ? ` (reply_to ${m.id})` : '';
+  if (a.choice === DROP) return `[Answer on the Needs you card for ${which}, question print ${print}. ${tapOf(DROP, 'Jeff')}. ${DROP_IS} ${NOT_AN_OK} Check the question with bin/ask-print ${said} ${print} before you clear it: if the print differs, it is another question, so leave that one. No reply is needed unless there is such a fact to tell: then reply to this message${back}.]`;
   const words = typeof m.text === 'string' && m.text.trim() !== '';
   const tap = a.choice && a.choice.length === 1 ? `${tapOf(a.choice, 'Jeff')} of the item's ask` : tapOf(a.choice, 'Jeff');
   const meant = a.choice === 'done' ? ` ${DONE_IS}` : a.choice === STEPS ? ` ${STEPS_IS}` : '';
@@ -205,7 +220,6 @@ export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) 
   const tapped = r ? tapOf(r.choice, 'he') : null;
   const was = !r ? null : tapped ? (r.words ? `${tapped} and typed words` : tapped) : r.words ? 'typed words' : 'no words';
   const again = r ? ` It replaces his earlier answer to this question (message ${r.id}, sent ${when(r.at)}: ${was}), which no longer stands.` : '';
-  const back = isMessageId(m.id) ? ` (reply_to ${m.id})` : '';
   return `[Answer on the Needs you card for ${which}, question print ${print}. ${what}.${meant}${again} ${NOT_AN_OK} If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print ${said} ${print} ${then}. When there is a result or a question, reply to this message${back}.]`;
 }
 
@@ -260,7 +274,7 @@ function publicReply(got) {
 // `store` is the chat store, `board` reads the board ({ todos }), `archived` the items its
 // archive holds, `online` says whether the lead's channel is connected (a queued answer waits
 // for it).
-export function createAnswers({ store, board, archived = async () => [], online = () => true, now = () => Date.now() }) {
+export function createAnswers({ store, board, archived = async () => [], online = () => true, now = () => Date.now(), drop = DROP_ON }) {
   const latest = new Map();   // item id -> its newest stored answer
   const asked = new Map();    // item id -> its newest request for the steps
   const given = [];           // every stored answer, in order
@@ -348,7 +362,8 @@ export function createAnswers({ store, board, archived = async () => [], online 
   // for (`steps`, in the same shape), for each open ask whose shown words hold characters
   // that show as nothing, how many (`hidden`, by item id), and what came of his answers
   // (`outcomes`). A page takes `steps` being there at all as the word that this server knows
-  // Done and Send me the steps, and `outcomes` that it knows the lead's replies.
+  // Done and Send me the steps, `outcomes` that it knows the lead's replies, and `drop` that it
+  // takes Drop it.
   async function list() {
     const out = [];
     const steps = [];
@@ -367,7 +382,7 @@ export function createAnswers({ store, board, archived = async () => [], online 
       const n = needsWord(t) ? hiddenInQuestion(t) : 0;
       if (n > 0) hidden[t.id] = n;
     }
-    return { answers: out, steps, online: online() === true, hidden, outcomes: await outcomes(all) };
+    return { answers: out, steps, ...(drop ? { drop: true } : {}), online: online() === true, hidden, outcomes: await outcomes(all) };
   }
 
   // A send's `about`, checked against the board as it is now. Refused: `{ ok: false, status,
@@ -381,12 +396,14 @@ export function createAnswers({ store, board, archived = async () => [], online 
     if (typeof about.item !== 'string' || !OPAQUE_ID.test(about.item)) return bad('about.item must be a board item id');
     if (typeof about.shown !== 'string' || !PRINT.test(about.shown)) return bad('about.shown must be the hash of the question the card showed');
     const choice = about.choice ?? null;
-    if (choice !== null && !(typeof choice === 'string' && CHOICE.test(choice))) return bad('about.choice must be yes, no, done, steps or the letter of a choice');
+    if (choice !== null && !(typeof choice === 'string' && CHOICE.test(choice))) return bad('about.choice must be yes, no, done, steps, drop or the letter of a choice');
+    if (choice === DROP && !drop) return bad('Drop it is off on this server');
     // "Answer again": the id of the answer this one replaces, as the card showed it.
     const replaces = about.replaces ?? null;
     if (replaces !== null && !isMessageId(replaces)) return bad('about.replaces must be the id of the answer it replaces');
     const wantsSteps = choice === STEPS;
     if (wantsSteps && replaces !== null) return bad('a request for the steps replaces no answer');
+    if (choice === DROP && replaces !== null) return bad('a drop replaces no answer');
     const changed = { ok: false, status: 409, body: { error: QUESTION_CHANGED, changed: true } };
     const askedBefore = steps => ({ ok: false, status: 409, body: { error: ALREADY_ASKED, asked: true, steps } });
     // A request for the steps and an answer never hold each other up.

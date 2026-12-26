@@ -25,6 +25,10 @@ export function useAnswers({ active, at, items, onChanged }) {
   const words = cardWords(state);
   useEffect(() => { holdReload('answers', words); return () => holdReload('answers', false); }, [words]);
 
+  // What is held for Undo goes before the page is out of sight, where its timer may never run.
+  useEffect(() => { if (!visible) desk.flushDrops(); }, [desk, visible]);
+  useEffect(() => { window.addEventListener('pagehide', desk.flushDrops); return () => window.removeEventListener('pagehide', desk.flushDrops); }, [desk]);
+
   const questions = useMemo(() => questionsOf(items), [items]);
   useEffect(() => { desk.setQuestions(questions); }, [desk, questions]);
   useEffect(() => {
@@ -37,5 +41,5 @@ export function useAnswers({ active, at, items, onChanged }) {
     return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
   }, [desk, active, visible, at]);
 
-  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold, again: desk.again, keepAnswer: desk.keepAnswer, notNow: desk.notNow, bringBack: desk.bringBack }), [desk, state]);
+  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold, again: desk.again, keepAnswer: desk.keepAnswer, notNow: desk.notNow, bringBack: desk.bringBack, drop: desk.drop, undoDrop: desk.undoDrop }), [desk, state]);
 }

@@ -554,7 +554,7 @@ test('one way to send: the card\'s own box over the desk, and nothing in the run
   assert.equal((jsx.match(/answers\.send\(/g) ?? []).length, 1);
   assert.match(jsx, /const went = await answers\.send\(card, how\);\s*if \(went\) setRun\(run => sentFrom\(/);
   assert.match(jsx, /const went = await answers\.notNow\(card, until\);\s*if \(went\) setRun\(run => putAway\(/);
-  assert.match(jsx, /<AnswerBox card=\{pick\?\.alone \? withoutPick\(card, pick\.letter\) : card\} answers=\{box\} now=\{now\} \/>/);
+  assert.match(jsx, /<AnswerBox card=\{pick \? pickLast\(card, pick\) : card\} answers=\{box\} now=\{now\} \/>/);
   assert.match(jsx, /onGo=\{tap => box\.send\(tap\.card, tap\.how\)\}/, 'the pick goes the same way (go-through.js)');
   for (const code of [jsx, lib]) assert.doesNotMatch(code.replace(/^\s*\/\/.*$/gm, ''), /fetch\(|answersApi|chatApi|choice: '|confirmed|onKeyDown|onTouch|onPointer|swipe|localStorage|sessionStorage|dangerouslySetInnerHTML/i);
   assert.doesNotMatch(jsx, /\.focus\(\)|autoFocus/, 'the focus goes to the title alone');

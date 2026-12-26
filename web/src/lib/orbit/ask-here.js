@@ -49,18 +49,19 @@ export function askShape(here) {
   const { mode, card, view: v, note } = here;
   if (!v) return JSON.stringify([mode, note ?? null, Boolean(here.kept)]);
   return JSON.stringify([mode, card.title, card.what, card.why, v.hidden, v.reworded ?? null, v.note?.text ?? null, v.note?.action ?? null, v.replacing !== undefined && v.replacing !== null,
-    typeof v.asked === 'string', v.done ?? null, v.steps ?? null, v.tap ?? null, v.words ?? null, v.lost ?? null, v.kept !== undefined && v.kept !== null, v.reply ? v.reply.text ?? true : null]);
+    typeof v.asked === 'string', v.done ?? null, v.steps ?? null, v.tap ?? null, v.words ?? null, v.lost ?? null, v.kept !== undefined && v.kept !== null, v.reply ? v.reply.text ?? true : null, v.drop ?? null, v.dropped ?? null, v.undo ?? null]);
 }
 
 // Whether that moment runs in `el`: the sheet does not close on a tap beside it then.
 export const isMoved = el => el.querySelector('.o-here-moved') !== null;
 
 // What a name says in the place of the lane, by item id: "asks you" while it does and he may answer
-// on this device, "answered" once he has, and "Jarvis replied" when a reply to that came, which may be a
+// on this device, "answered" once he has, "dropped" when he said to stop asking, and "Jarvis replied" when a reply to that came, which may be a
 // question. "your word": it waits on his own words in the chat, so there is no box behind it. Answer
 // again, open on a card, leaves it "answered".
 export const ASKS_YOU = 'asks you';
 export const ANSWERED = 'answered';
+export const DROPPED = 'dropped';
 export const REPLIED = 'Jarvis replied';
 export const YOUR_WORD = 'your word';
 // Of the desk's state it takes the four parts a name's word depends on, and none that he types into.
@@ -72,7 +73,7 @@ export function askMarks(todos, { can, answers, prints, away }, now) {
     if (waits(t) && t.ask.kind === 'word') { out.set(t.id, YOUR_WORD); continue; }
     const { mode, view } = askHere(plain, t?.id, t, now);
     if (mode === 'ask') out.set(t.id, ASKS_YOU);
-    else if (mode === 'answered') out.set(t.id, view.reply ? REPLIED : ANSWERED);
+    else if (mode === 'answered') out.set(t.id, view.reply ? REPLIED : view.dropped ? DROPPED : ANSWERED);
   }
   return out;
 }

@@ -179,7 +179,7 @@ test('a typed answer: stored as his chat message, and the lead gets the server\'
   assert.equal(got.status, 200);
   assert.equal(got.headers['cache-control'], 'no-store');
   const mine = { id: m.id, item: B, shown: questionPrint(task()), at: m.at, choice: null, text: 'It reads 4812.\nSecond line.', state: 'queued', device: 'Inventphone', again: false, reply: null };
-  assert.deepEqual(got.json, { answers: [mine], steps: [], online: true, hidden: {}, outcomes: { days: 7, count: 1, list: [{ ...mine, status: 'waiting', on: 'board' }] } });
+  assert.deepEqual(got.json, { answers: [mine], steps: [], drop: true, online: true, hidden: {}, outcomes: { days: 7, count: 1, list: [{ ...mine, status: 'waiting', on: 'board' }] } });
 });
 
 test('Yes, No and a choice: the lead is told the token, and no word of the board', async t => {
@@ -253,6 +253,65 @@ test('a button sends a token only: a label, extra fields, a choice the ask lacks
   assert.equal(e.store.size, before, 'nothing stored');
   // None of them left the item held: a good answer still goes.
   assert.equal((await send(decide(), { choice: 'a' })).status, 200);
+});
+
+// ---- Drop it: he won't answer, and nothing is done ----
+
+const DROP_LINE = "Jeff tapped Drop it. That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. Do not ask him this again, in these words or others, unless he brings it up. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.";
+const DROP_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend).';
+
+test('Drop it: the lead reads that it is no answer and no OK, on a decision and on a step to take alike, and nothing of the board or of his words', async t => {
+  const { e, send, list } = await make(t);
+  for (const item of [decide(), task()]) {
+    const r = await send(item, { choice: 'drop' });
+    assert.equal(r.status, 200);
+    const m = e.store.get(r.json.id), p = questionPrint(item);
+    assert.deepEqual([m.text, m.meta.about], ['', { item: item.id, shown: p, choice: 'drop', replaces: null }]);
+    const line = inbound(m).text;
+    assert.equal(line, `[Answer on the Needs you card for board item ${item.id}, question print ${p}. ${DROP_LINE} ${DROP_RULE} Check the question with bin/ask-print ${item.id} ${p} before you clear it: if the print differs, it is another question, so leave that one. No reply is needed unless there is such a fact to tell: then reply to this message (reply_to ${m.id}).]`);
+    assert.doesNotMatch(line, /ask him for that step|act on it|When there is a result/);
+  }
+  assert.deepEqual((await list()).json.answers.map(a => a.choice), ['drop', 'drop']);
+});
+
+test('Drop it is one answer slot: once, from two devices; it takes no words and replaces nothing, and an answer can replace it', async t => {
+  const { e, b, send, list, remake } = await make(t);
+  const pad = await e.pair('Inventpad');
+  const both = await Promise.all([send(decide(), { choice: 'drop' }), send(decide(), { choice: 'drop', cookie: pad.cookie })]);
+  assert.deepEqual([both.map(r => r.status).sort(), e.store.size], [[200, 409], 1]);
+  const late = await send(decide(), { choice: 'a', cookie: pad.cookie });
+  assert.deepEqual([late.status, late.json.answered, late.json.answer.choice], [409, true, 'drop']);
+  const worded = await send(task(), { choice: 'drop', text: 'Yes, do it.' });
+  assert.deepEqual([worded.status, worded.json.error, e.store.size], [400, 'Drop it is sent with no words', 1]);
+  const { id } = both.find(r => r.status === 200).json;
+  const twice = await send(decide(), { choice: 'drop', about: { replaces: id } });
+  assert.deepEqual([twice.status, twice.json.error], [400, 'a drop replaces no answer']);
+  remake();
+  const after = await send(decide(), { choice: 'b', about: { replaces: id } });
+  assert.equal(after.status, 200);
+  assert.match(inbound(e.store.get(after.json.id)).text, /Jeff tapped choice \(b\) of the item's ask\. It replaces his earlier answer to this question \(message m_[a-z0-9]+, sent [^:]+:\d\d[^:]*: he tapped Drop it\), which no longer stands\./);
+  // Reworded, it is a new question, and a drop of the old one is refused.
+  const next = task({ ask: { kind: 'do', what: 'Read the meter by the gate.' } });
+  assert.equal((await send(task(), { choice: 'drop' })).status, 200);
+  b.todos = [next];
+  assert.deepEqual((await list()).json.answers, []);
+  assert.deepEqual((await send(task(), { choice: 'drop' })).json, { error: QUESTION_CHANGED, changed: true });
+});
+
+test('Drop it: not on an ask that waits on his word, not where it is switched off, and a stored one that replaced something is damaged', async t => {
+  const word = decide({ ask: { kind: 'word', what: 'Say when.' } });
+  const { send, e } = await make(t, { board: [word] });
+  assert.equal(choiceOffered(word, 'drop'), false);
+  assert.deepEqual((await send(word, { choice: 'drop' })).json, { error: QUESTION_CHANGED, changed: true });
+  assert.equal(e.store.size, 0);
+  const off = createAnswers({ store: { newest: () => [], size: 0, subscribe: () => {}, get: () => null }, board: async () => ({ todos: [task()] }), drop: false });
+  assert.equal('drop' in await off.list(), false, 'no page draws it');
+  const about = { item: B, shown: questionPrint(task()), choice: 'drop' };
+  assert.deepEqual(await off.take(about), { ok: false, status: 400, body: { error: 'Drop it is off on this server' } });
+  const m = a => ({ from: 'jeff', kind: 'chat', text: '', meta: { about: a } });
+  assert.equal(aboutOf(m({ ...about, replaces: null })).choice, 'drop');
+  assert.equal(aboutOf(m({ ...about, replaces: { id: 'm_abcdefgh', at: 1, choice: 'yes', words: false } })), null);
+  assert.equal(aboutOf(m({ ...about, choice: 'done', replaces: { id: 'm_abcdefgh', at: 1, choice: 'drop', words: false } })).replaces.choice, 'drop');
 });
 
 // ---- a step to take: Done, and Send me the steps (board f4d73848) ----
@@ -510,16 +569,16 @@ test('two devices: the second sees the first one\'s answer and can\'t add anothe
   const r = await send(decide(), { choice: 'b', text: 'Pine is fine.' });
   const m = e.store.get(r.json.id);
   const mine = { id: m.id, item: A, shown: questionPrint(decide()), at: m.at, choice: 'b', text: 'Pine is fine.', state: 'queued', device: 'Inventphone', again: false, reply: null };
-  assert.deepEqual(core((await list(pad.cookie)).json), { answers: [mine], steps: [], online: true, hidden: {} });
+  assert.deepEqual(core((await list(pad.cookie)).json), { answers: [mine], steps: [], drop: true, online: true, hidden: {} });
   const late = await send(decide(), { choice: 'a', cookie: pad.cookie });
   assert.deepEqual([late.status, late.json], [409, { error: ALREADY_ANSWERED, answered: true, answer: mine }]);
   assert.equal(e.store.size, 1);
   // Delivered once the lead's channel took it; queued is said with whether he is there.
   e.channel.connected = false;
-  assert.deepEqual(core((await list(pad.cookie)).json), { answers: [mine], steps: [], online: false, hidden: {} });
+  assert.deepEqual(core((await list(pad.cookie)).json), { answers: [mine], steps: [], drop: true, online: false, hidden: {} });
   e.channel.connected = true;
   await e.store.ack(m.seq);
-  assert.deepEqual(core((await list(pad.cookie)).json), { answers: [{ ...mine, state: 'delivered' }], steps: [], online: true, hidden: {} });
+  assert.deepEqual(core((await list(pad.cookie)).json), { answers: [{ ...mine, state: 'delivered' }], steps: [], drop: true, online: true, hidden: {} });
   // The lead asks something new on the same item: no answer shows, and one can be sent.
   const next = decide({ ask: { kind: 'decide', what: 'Pine it is. Stain it too?' } });
   b.todos = [next, task()];
@@ -851,7 +910,7 @@ test('the card is told how many characters of a question show as nothing', async
   const emoji = { id: '0a1b2c3d-1111-4222-8333-000000000007', lane: 'idea', title: 'A family 👨‍👩‍👧 and a heart ❤️', text: `detail${zw}${zw} under a title is not shown`, ask: { kind: 'do', what: 'Say hello.' } };
   assert.deepEqual([hiddenInQuestion(sly), hiddenInQuestion(untitled), hiddenInQuestion(emoji), hiddenInQuestion(plain()), hiddenInQuestion(null)], [4, 1, 0, 0, 0]);
   const { b, send, list } = await make(t, { board: [sly, untitled, emoji] });
-  assert.deepEqual((await list()).json, { answers: [], steps: [], online: true, hidden: { [A]: 4, [B]: 1 }, outcomes: { days: 7, count: 0, list: [] } });
+  assert.deepEqual((await list()).json, { answers: [], steps: [], drop: true, online: true, hidden: { [A]: 4, [B]: 1 }, outcomes: { days: 7, count: 0, list: [] } });
   // Said whether or not it is answered; gone with the characters, or with the ask.
   assert.equal((await send(sly, { choice: 'yes' })).status, 200);
   assert.deepEqual((await list()).json.hidden, { [A]: 4, [B]: 1 });

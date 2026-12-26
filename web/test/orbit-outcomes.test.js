@@ -235,7 +235,7 @@ test('on a card the reply comes after everything that takes a tap, so none of it
   const jsx = src('orbit/AnswerBox.jsx');
   const at = (text, from = 0) => { const i = jsx.indexOf(text, from); assert.ok(i > 0, text); return i; };
   const answered = at('<JarvisReply reply={view.reply} />');
-  assert.ok(answered > at('Answer again</button>') && answered < at('const off = view.busy'));
+  assert.ok(answered > at("'Answer again'}</button>") && answered < at('const off = view.busy'));
   const ask = at('<JarvisReply reply={view.reply} />', answered + 1);
   assert.ok(ask > at('<NotNow card={card}'));
   assert.equal(jsx.slice(ask, jsx.indexOf('</div>', ask)).includes('<button'), false);

@@ -23,7 +23,7 @@ import './ask-here.css';
 //   is merely drawn anew, in another lane, say.
 // - They are held for a moment after anything moved them on the screen or uncovered them (usePlace.js, as
 //   for an approval card): the sheet over a card closed, a line came into the item's text, the keyboard
-//   came or went. The place is measured once more at the tap itself, before a send and before Not now.
+//   came or went. The place is measured once more at the tap itself, before a send, Not now and Drop it.
 // - As it comes up, when what is drawn here changes its height, and while the place is held, nothing in
 //   the card or the sheet takes a tap (ask-here.css, .o-here-moved): the second tap of a double tap opens
 //   no link and no keyboard, and the second on a Yes lands on nothing that moved there.
@@ -53,7 +53,8 @@ export function AskHere({ id, item, answers, now }) {
       if (went) proven('there');
       return went;
     },
-    notNow: async (card, until) => (place.free() ? answers.notNow(card, until) : false)
+    notNow: async (card, until) => (place.free() ? answers.notNow(card, until) : false),
+    drop: card => place.free() && answers.drop(card)
   };
 
   const settle = moved && <span className="o-here-moved" hidden />;

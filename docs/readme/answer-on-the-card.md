@@ -33,7 +33,7 @@ lead gets says so, and so does the card.
   `about: { item, shown, choice?, replaces? }`: the item's id, the sha256 of the question as
   the card showed it (the id, the kind, what to do, why, and the title, or the whole text of
   an item with no title; `questionText`), for a button its token (`yes`, `no` or the choice's
-  letter; `done` or `steps` on a step to take), and for an Answer again the id of the answer it replaces. Never a label: the
+  letter; `done` or `steps` on a step to take; `drop` on either, see [Drop it](drop-it.md)), and for an Answer again the id of the answer it replaces. Never a label: the
   board's words are shown and not sent, because agents can write to the board. Text only: no
   file, voice note or reply-to. Any other key in `about` is a 400.
 - **What the server checks** (`server/lib/answers.mjs`, `take`): it reads the board as it is
