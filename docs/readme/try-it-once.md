@@ -24,9 +24,10 @@ its place), **Worked**, **Something's off** and **Hide**.
 **The rule for a build.** One that adds something only a real device can prove adds a row, and the build that comes a month later takes it out.
 
 1. In `TRY_ROWS` of both `web/src/lib/orbit/try-once.js` and `server/lib/tried-text.mjs`: a new `id` (never one used before: the answers
-   are kept under it), the name on the screen, and the devices. A test holds the two equal.
+   are kept under it), the name on the screen, the devices, and `since`, the day it lands
+   ([The week in a minute](the-week-in-a-minute.md) names what was new by it). A test holds the two equal.
 2. On the page's row: `to`, the place Show me opens (`goTry` in `OrbitApp.jsx`), or null; `app: true` when it needs the Home Screen app;
-   `since`, the day it lands; and `say`, one sentence of its own. The repo is public: never a board item's words, a figure or a name.
+   and `say`, one sentence of its own. The repo is public: never a board item's words, a figure or a name.
 3. On the server's row: `asks`, the first eight characters of the ids of the board items that ask for the same; and `needs`, when its part of the server can be off.
 4. Not a thing Check this iPhone measures, nothing he can't try by himself, and at most sixteen rows in all (a test): an old one goes first.
 5. In `server/lib/proven.mjs`: the row's id with the request that shows its end, or in `PAGE_THINGS`, or in `NO_END` with the reason (a test; [Used on this device](used-on-this-device.md)).

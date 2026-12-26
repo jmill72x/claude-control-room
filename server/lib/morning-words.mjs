@@ -46,7 +46,7 @@ function ordinal(n) {
   const teen = n % 100 >= 11 && n % 100 <= 13;
   return `${n}${teen ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 }
-const monthDay = (month, day) => `${MONTHS[month - 1]} ${ordinal(day)}`;
+export const monthDay = (month, day) => `${MONTHS[month - 1]} ${ordinal(day)}`;
 
 // Days since 1970 for a real YYYY-MM-DD, or null.
 function dayNumber(s) {

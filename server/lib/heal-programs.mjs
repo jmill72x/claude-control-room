@@ -239,6 +239,15 @@ export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
       if (!COMMIT.test(to ?? '')) throw notCommit('to');
       const files = String(await read(filesArgs(from, to, paths))).split('\n').filter(l => l.trim() !== '').length;
       return { files, merges: await count(mergesArgs(from, to, paths)) };
+    },
+    // Whether anything the server runs or the page is made of differs between two full hashes; the
+    // server's own tests are neither (lib/week.mjs). An answer git-read cut short is none.
+    async news(from, to) {
+      if (!COMMIT.test(from ?? '')) throw notCommit('from');
+      if (!COMMIT.test(to ?? '')) throw notCommit('to');
+      const files = String(await read(filesArgs(from, to, [...SERVER_PATHS, ...PAGE_PATHS]))).split('\n').filter(l => l.trim() !== '');
+      if (files.some(l => l.startsWith('[git-read: output cut'))) throw Object.assign(new Error('cut'), { code: 'cut' });
+      return files.some(f => !f.startsWith('server/test/'));
     }
   };
 }

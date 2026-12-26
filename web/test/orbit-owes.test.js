@@ -106,7 +106,7 @@ test('the desk: a refusal empties it and rests, a stumble keeps it, an answer ov
 test('its place: under what waits on him, in a net, its labels drawn as text, and in This morning only beside the brief', async () => {
   const read = f => readFile(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
   const [jsx, overview, morning, hook] = await Promise.all(['Owes.jsx', 'Overview.jsx', 'Morning.jsx', 'useOwes.js'].map(read));
-  assert.match(overview, /k === 'waiting' \? \[parts\[k\], desks, owes, without\]/);
+  assert.match(overview, /k === 'waiting' \? \[parts\[k\], desks, week, owes, without\]/);
   assert.match(morning, /\{takesThree\(view\) && <OwesMorning now=\{now\} \/>\}/);
   assert.match(jsx, /export const Owes = props => <Net kind="strip" fallback=\{null\}>/);
   assert.match(jsx, /export const OwesMorning = props => <Net kind="strip" fallback=\{null\}>/);

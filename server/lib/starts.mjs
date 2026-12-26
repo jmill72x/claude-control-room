@@ -49,6 +49,17 @@ export function createStarts({ on, store, startedAt, log = console.error }) {
       const back = older && now < order.length - 1;
       return n === 0 && !back && unsure > 0 ? { state: 'unread' } : { state: 'ok', n, part: unsure > 0, ...(back ? { back } : {}) };
     },
+    // The versions that ran here for the first time after `from`, up to `to`: each with the one that ran
+    // before it, [[was, is]] (lib/week.mjs). Whether one was taken back later changes nothing: it did run.
+    // All of it or 'unread': no start is kept from before `from`, or one of them has no commit.
+    firstRuns(from, to) {
+      if (!on) return { state: 'off' };
+      if (starts === null) return { state: 'unread' };
+      const began = starts.findLastIndex(s => s.at <= from), mine = starts.filter(s => s.at <= to).slice(Math.max(0, began));
+      if (began < 0 || mine.some(s => s.commit === null)) return { state: 'unread' };
+      const first = s => starts.find(o => o.commit === s.commit) === s;
+      return { state: 'ok', runs: mine.slice(1).flatMap((s, i) => (first(s) ? [[mine[i].commit, s.commit]] : [])) };
+    },
     // How many starts after `from` ran an older commit than the start before them: an update that
     // was taken back, whether or not a newer one has gone in since (lib/without.mjs).
     wentBack(from) {

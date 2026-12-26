@@ -1,4 +1,6 @@
 import Markdown from './Markdown.jsx';
+import { weekHasAnswers } from '../lib/orbit/week.js';
+import { useWeek } from './useWeek.js';
 import './outcomes.css';
 
 // What Jarvis replied to an answer (src/lib/orbit/reply.js; board 0e9c1b7d), under it on its
@@ -29,12 +31,14 @@ const Turn = () => (
 // "Your answers · 6 this week", last under the cards: each answer with where its question
 // stands (src/lib/orbit/outcomes.js). A tap on one opens what he answered and what Jarvis
 // replied, right here. `past` is null while the list is folded, else { row }, the open one's id.
-export function Outcomes({ view, past, setPast, onOpenItem, onOpenArchived }) {
+// While the week's card counts the answers, the line has no number.
+export function Outcomes({ view, now, past, setPast, onOpenItem, onOpenArchived }) {
+  const counted = weekHasAnswers(useWeek(), now);
   if (!view) return null;
   return (
     <div className="o-past">
       <button type="button" className="o-btn o-btn-quiet o-past-open" aria-expanded={past !== null} onClick={() => setPast(past === null ? { row: null } : null)}>
-        {view.line}<Turn />
+        {counted ? view.bare : view.line}<Turn />
       </button>
       {past !== null && (
         <>

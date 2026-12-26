@@ -497,7 +497,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
           )}
           {answers && <PutOffList away={away} answers={answers} line={awayLine} />}
           {whole && <Outcomes view={answers ? outcomesView(answers.state, board.todos, away.map(a => a.item), now) : null} past={state.past ?? null}
-            setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} />}
+            now={now} setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} />}
           {notes.map(n => <p key={n} className="o-note">{n}</p>)}
         </>
       )}

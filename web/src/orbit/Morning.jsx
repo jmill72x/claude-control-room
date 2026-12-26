@@ -6,6 +6,7 @@
 // Stop while it does; on a day with no brief the card is that button and a line.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readMark, writeMark, openWords, listenView, wordsToday, takesThree } from '../lib/orbit/morning.js';
+import { isMorningId } from '../lib/orbit/speech.js';
 import { yesterdayOf } from '../lib/orbit/filled.js';
 import { TodayThree } from './TodayThree.jsx';
 import { FilledLine } from './Filled.jsx';
@@ -47,7 +48,7 @@ export function Morning({ view, href, words: answer = null, now, cardCount = nul
     (folded ? fold : body).current?.focus({ preventScroll: true });
   }, [folded]);
   useMiniVoice(answer?.speech ?? null);
-  useStopSpeechWhenAway({ throughLock: true });
+  useStopSpeechWhenAway({ throughLock: true, mine: isMorningId });
   const words = wordsToday(answer, now);
   const listen = listenView({ words, canSpeak: useCanSpeak(), speaking: useSpeaking(), loading: useSpeechLoading() });
   // With no brief the card is only there for its button.

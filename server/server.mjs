@@ -123,6 +123,8 @@ import { createSince } from './lib/since.mjs';
 import { createSinceRoutes } from './lib/since-routes.mjs';
 import { createWithout, createLanded } from './lib/without.mjs';
 import { createWithoutRoutes } from './lib/without-routes.mjs';
+import { createWeek } from './lib/week.mjs';
+import { createWeekRoutes } from './lib/week-routes.mjs';
 import { createCardNotices, createCardNoticeRoutes } from './lib/card-notices.mjs';
 import { createPageBroke, PAGE_BROKE_FILE_MAX_BYTES, PAGE_BROKE_PASS_MS } from './lib/page-broke.mjs';
 import { createPageBrokeRoutes } from './lib/page-broke-routes.mjs';
@@ -1698,7 +1700,7 @@ if (chatSettings.on && socketsReady) {
     try {
       const { createSpeech } = await import('./lib/chat-speech.mjs');
       const speechOff = killSwitch(speechOffPath, { name: 'speech-off' });
-      const made = createSpeech({ store: chatStore, morning: morning.text, dir: speechCachePath, voice: speechSettings.voice, fallback: speechSettings.fallback, killed: speechOff });
+      const made = createSpeech({ store: chatStore, morning: morning.text, week: id => week.text(id), dir: speechCachePath, voice: speechSettings.voice, fallback: speechSettings.fallback, killed: speechOff });
       await made.start();
       speech = made;
       console.log(`speech: on, asked for ${speechSettings.voice}${speechOff() ?' (the kill file is there: the page reads in the device\'s own voice)' : ''}`);
@@ -2101,6 +2103,17 @@ const sinceRoutes = createSinceRoutes({ since, devices: chatDevicesForFeed, logi
 const landed = createLanded({ git: toPushSettings.gitRead ? createCheckoutReader({ gitRead: toPushSettings.gitRead, repo: join(HERE, '..') }) : null });
 const without = createWithout({ ledger: healLedger, day: updatesDay, night: updatesYes, keep: keepBuilding, cards: () => chatStoreForFind, landed, back: starts.wentBack });
 const withoutRoutes = createWithoutRoutes({ without, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// The week in a minute, from Sunday at 6 PM to Monday's end (lib/week.mjs): the same rule, read-only, made
+// when a page asks and never in /api/dashboard. Guarded by a source test (test/week.test.mjs).
+const weekGit = toPushSettings.gitRead ? createCheckoutReader({ gitRead: toPushSettings.gitRead, repo: join(HERE, '..') }) : null;
+const week = createWeek({
+  starts,
+  news: weekGit ? (from, to) => weekGit.news(from, to) : null,
+  messages: () => chatStoreForFind?.newest(chatStoreForFind.size) ?? null,
+  history: from => ({ ok: history.status().ok, readings: history.recent(from) }),
+  tried: async () => (await tried.list()).rows
+});
+const weekRoutes = createWeekRoutes({ week, speech: () => speech?.info() ?? null, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Which approval notifications a device may clear (lib/card-notices.mjs). Guarded by a source test (test/card-notices.test.mjs).
 const cardNoticeRoutes = createCardNoticeRoutes({ notices: createCardNotices({ store: () => chatStoreForFind, waits: approvalWaitsNow, line: () => channelLine?.() ?? null }), devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the owner's pages could not draw, as they report it (lib/page-broke.mjs): the same rule, read with
@@ -2327,6 +2340,7 @@ const routes = withHostGuard(async (req, res) => {
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);
   if (sinceRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return sinceRoutes.handler(req, res);
   if (withoutRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return withoutRoutes.handler(req, res);
+  if (weekRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return weekRoutes.handler(req, res);
   if (cardNoticeRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return cardNoticeRoutes.handler(req, res);
   if (pageBrokeRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return pageBrokeRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);

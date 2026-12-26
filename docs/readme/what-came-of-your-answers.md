@@ -16,7 +16,7 @@ An answer used to leave its card with the ask: once the lead cleared it, only th
   the first 4,000 characters; it says so when there is more, and when files came along. "Open it in Chat" goes to
   `#chat/<seq>/<message id>`.
 - **"Your answers · 6 this week"**, folded, last under the cards (it stays when no card is left; questions he [dropped](drop-it.md) are counted beside it): the answers of the last
-  7 days, newest first. The count is of all of them, the list stops at 50. An answer that was replaced and a request for
+  7 days, newest first. The count is of all of them, the list stops at 50; while [The week in a minute](the-week-in-a-minute.md) counts the answers, the line gives only how many he dropped. An answer that was replaced and a request for
   the steps are not among them. A tap on one opens it in place: what was answered, the reply, one sentence on where the
   question is, and a button to the item: **Open on the board** while the board has it, or **Open in the archive**
   (`#board/archived/<id>`) once it was archived. A deleted item has none. Each has one status:

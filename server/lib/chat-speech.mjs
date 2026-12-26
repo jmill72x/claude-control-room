@@ -6,10 +6,10 @@
 //
 // This starts a process on text the lead wrote (which may quote anything), so it is
 // kept narrow:
-// - the request names a message by its id, the fixed sample, or This morning's words by
-//   the id this server gave them (lib/morning-words.mjs); it never carries text, a voice,
+// - the request names a message by its id, the fixed sample, or This morning's words or the
+//   week's by the id this server gave them (lib/morning-words.mjs, lib/week.mjs); it never carries text, a voice,
 //   a format or a path. Of the chat, only one of the lead's own messages is read;
-// - This morning's audio is never on disk past its render, and a render of it that went
+// - This morning's audio, and the week's, is never on disk past its render, and a render of it that went
 //   well has no log line: when the owner listens is not recorded. The last two are in memory,
 //   because Safari asks for one audio in several parts;
 // - the words of a message are the message without its Markdown, by the page's own function
@@ -186,8 +186,8 @@ const AUDIO_HEADERS = {
 // The local day `at` falls in, as one number (20261117).
 const dayOf = at => { const d = new Date(at); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const nextMidnight = at => { const d = new Date(at); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
-const ROUTE = /^\/api\/chat\/speech\/(sample|m_[a-z0-9]{6,24}|w_[0-9a-f]{16})$/;
-// This morning's audio kept in memory: the last so many, about 250 KB each.
+const ROUTE = /^\/api\/chat\/speech\/(sample|m_[a-z0-9]{6,24}|[wk]_[0-9a-f]{16})$/;
+// This morning's audio, and the week's, kept in memory: the last so many, about 250 KB each.
 export const HELD_MAX = 2;
 // Something a voice can say: a letter, a digit or a pictograph (an emoji is read by its
 // name). Punctuation alone is nothing to read.
@@ -196,9 +196,10 @@ const HAS_WORDS = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
 // `store` is the chat store (get(id)); `dir` the cache folder; `voice` and `fallback`
 // are config's; `killed()` true turns it off without a restart (the `speech-off` file).
 // `morning(id)` answers the text of This morning's words this server gave out under that id,
-// or null. `run` and `say` are replaced in tests.
+// or null, and `week(id)` the same of the week's card (lib/week.mjs), which is treated as This
+// morning's in everything. `run` and `say` are replaced in tests.
 export function createSpeech({
-  store, morning = async () => null, dir, voice: wanted = DEFAULT_VOICE, fallback = null, killed = () => false, now = () => Date.now(), log: logLine = console.log,
+  store, morning = async () => null, week = async () => null, dir, voice: wanted = DEFAULT_VOICE, fallback = null, killed = () => false, now = () => Date.now(), log: logLine = console.log,
   say = SAY, run = runFile, timeoutMs = RENDER_TIMEOUT_MS, textMax = SPEECH_TEXT_MAX, waitingMax = RENDERS_WAITING_MAX,
   perWindow = RENDERS_PER_WINDOW, windowMs = RENDER_WINDOW_MS, perDay = RENDERS_PER_DAY, failedTtlMs = FAILED_TTL_MS, failedMax = FAILED_MAX, failLogMs = FAIL_LOG_MS,
   audioMaxBytes = AUDIO_MAX_BYTES, cacheMaxBytes = CACHE_MAX_BYTES, cacheMaxFiles = CACHE_MAX_FILES, cacheMaxAgeMs = CACHE_MAX_AGE_MS, sweepEveryMs = SWEEP_EVERY_MS
@@ -521,10 +522,10 @@ export function createSpeech({
     const which = await currentVoice();
     if (which === null) throw new HttpError(503, 'no voice to read in can be found on the Mac');
     let words;
-    const ofMorning = m[1].startsWith('w_');
+    const ofWeek = m[1].startsWith('k_'), ofMorning = ofWeek || m[1].startsWith('w_');
     if (m[1] === 'sample') words = speakable(SAMPLE_WORDS);
     else if (ofMorning) {
-      const text = await morning(m[1]);
+      const text = await (ofWeek ? week : morning)(m[1]);
       if (text === null) throw new HttpError(404, 'no such words');
       words = speakable(text);
     } else {

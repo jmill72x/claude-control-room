@@ -384,7 +384,7 @@ test('the words are fetched ahead of the tap, only in view, and the tap itself s
   // No wait, and no request, between the tap and the audio: mobile Safari would refuse it.
   assert.match(card, /const tap = \(\) => \{ const sp = getSpeaker\(\); if \(!view\.on\) sp\.toggle\(words\.id, words\.text\); else \{ if \(!view\.busy\) proven\('listen'\); sp\.stop\(\); \} \};/);
   assert.ok(!/await|autoplay|setTimeout/i.test(card.replace(/^\/\/.*$/gm, '')));
-  assert.match(card, /useStopSpeechWhenAway\(\{ throughLock: true \}\)/);
+  assert.match(card, /useStopSpeechWhenAway\(\{ throughLock: true, mine: isMorningId \}\)/);
   assert.match(src('Chat.jsx'), /useStopSpeechWhenAway\(\)/, 'Chat still stops when the page is hidden');
   assert.match(src('useSpeaker.js'), /if \(document\.visibilityState === 'visible'\) return;\n {6}if \(throughLock && sp\.engine\(\) === 'mini'\) sp\.leftAlone\(\); else sp\.stop\(\);/);
   assert.match(src('useSpeaker.js'), /hidden: \(\) => w\?\.document\?\.visibilityState === 'hidden' \}\)/);

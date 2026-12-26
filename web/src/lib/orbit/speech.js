@@ -259,14 +259,19 @@ export const SPEECH_PATH = '/api/chat/speech/';
 export const REMOTE_START_MS = 20e3;
 export const REMOTE_RETRY_MS = 30e3;
 
-// Where the audio of a message (or of the sample, or of This morning's words) is, or null
+// Where the audio of a message (or of the sample, This morning's words or the week's) is, or null
 // for an id the server would not know: a message not yet sent has no id of the server's.
 export function speechUrl(id) {
   if (id === SAMPLE_ID) return `${SPEECH_PATH}sample`;
-  return isMorningId(id) || (typeof id === 'string' && /^m_[a-z0-9]{6,24}$/.test(id)) ? `${SPEECH_PATH}${id}` : null;
+  return isMorningId(id) || isWeekId(id) || (typeof id === 'string' && /^m_[a-z0-9]{6,24}$/.test(id)) ? `${SPEECH_PATH}${id}` : null;
 }
 // The id the server gives the words Listen reads (server/lib/morning-words.mjs, WORDS_ID).
 export const isMorningId = id => typeof id === 'string' && /^w_[0-9a-f]{16}$/.test(id);
+// And the words of the week's card (server/lib/week.mjs, WEEK_ID).
+export const isWeekId = id => typeof id === 'string' && /^k_[0-9a-f]{16}$/.test(id);
+// What has a button for reading goes from the page. `mine` says which ids are its own: two such cards can
+// be there at once, and one that goes must not cut the other off. Null stops whatever speaks.
+export function stopOnLeave(sp, mine) { if (mine === null || mine(sp.current())) sp.stop(); }
 
 // A voice's name without the brackets the Mac's list adds: "Evan (Enhanced)" is Evan.
 export const shortVoiceName = name => (typeof name === 'string' ? name.split('(')[0].replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '');

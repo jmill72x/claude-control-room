@@ -37,6 +37,10 @@ export function cleanOutcomes(raw) {
 const lineOf = ({ count, dropped }) => (dropped === count ? `Questions you dropped · ${count} this week`
   : `Your answers · ${count - dropped} this week${dropped > 0 ? ` · ${dropped} dropped` : ''}`);
 
+// The same while the week's card counts his answers (week.js): no second figure for nearly the same days.
+// The card counts none that he dropped, so that one stays.
+const bareOf = got => (got.dropped === got.count ? lineOf(got) : `Your answers this week${got.dropped > 0 ? ` · ${got.dropped} dropped` : ''}`);
+
 // What a row says when it is open, under his own words.
 // `word`: the item now waits for his own words in the chat (your-word.js), so no card of it takes an answer.
 function noteOf(o, away, word) {
@@ -61,7 +65,7 @@ export function outcomesView(state, todos, away, now) {
   if (got === null || got.count === 0) return null;
   const byId = new Map((Array.isArray(todos) ? todos : []).filter(Boolean).map(t => [t.id, t]));
   return {
-    line: lineOf(got),
+    line: lineOf(got), bare: bareOf(got),
     more: got.count > got.list.length ? `The newest ${got.list.length} are listed.` : null,
     rows: got.list.map(o => {
       const item = byId.get(o.item) ?? null;

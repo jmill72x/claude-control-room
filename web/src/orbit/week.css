@@ -1,0 +1,4 @@
+/* The week in a minute (Week.jsx). Only the page's tokens, which the dark page points at its own colours. */
+.o-week { min-width: 0; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); }
+.o-week-lines { margin: 8px 0 14px; padding: 0; list-style: none; }
+.o-week-lines li { padding: 9px 0; border-top: 1px solid var(--rule); font-size: 15px; line-height: 1.45; color: var(--heading); overflow-wrap: anywhere; }

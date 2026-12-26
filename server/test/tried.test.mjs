@@ -46,8 +46,8 @@ const tap = (row, on, did) => ({ row, on, did });
 
 // ---- the two lists ----
 
-test('the page and the server hold the same rows, and only ids, names and devices are in both', () => {
-  const both = r => ({ id: r.id, name: r.name, on: [...r.on] });
+test('the page and the server hold the same rows, and only ids, names, devices and the day are in both', () => {
+  const both = r => ({ id: r.id, name: r.name, on: [...r.on], since: r.since });
   assert.deepEqual(TRY_ROWS.map(both), page.TRY_ROWS.map(both), 'a build adds its row to both, and takes it out of both');
   for (const r of TRY_ROWS) {
     assert.match(r.id, TRY_ID);

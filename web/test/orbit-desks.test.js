@@ -555,7 +555,7 @@ test('what is put off is on its own desk, and leaves both numbers', () => {
 test('the Overview has one new thing on it, and one line takes it away', () => {
   const over = src('orbit/Overview.jsx');
   assert.equal((over.match(/<Desks /g) ?? []).length, 1);
-  assert.match(over, /flatMap\(k => \(k === 'waiting' \? \[parts\[k\], desks, owes, without\] : \[parts\[k\]\]\)\)/, 'right under Needs you');
+  assert.match(over, /flatMap\(k => \(k === 'waiting' \? \[parts\[k\], desks, week, owes, without\] : \[parts\[k\]\]\)\)/, 'right under Needs you');
   const jsx = src('orbit/Desks.jsx');
   assert.match(jsx, /if \(row\.length === 0\) return null;/);
   assert.match(jsx, /<a id=\{d\.id\} [^\n]* href=\{d\.href\} onClick=\{\(\) => proven\('desks'\)\}>/, 'a link, and a word that it was used');

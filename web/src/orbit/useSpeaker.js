@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { createSpeaker, createVoiceStore, NO_VOICES } from '../lib/orbit/speech.js';
+import { createSpeaker, createVoiceStore, NO_VOICES, stopOnLeave } from '../lib/orbit/speech.js';
 
 // Read aloud (src/lib/orbit/speech.js): one speaker for the page. It plays the Mac's
 // own voice as audio where the server offers it (useMiniVoice hands over what the chat
@@ -71,8 +71,9 @@ export function useMiniVoice(speech) {
 // the page is hidden, because a phone left alone locks its screen within the minute; the
 // lock screen has a pause button for it. So does a background tab's on a Mac. The browser's
 // own voice has none, so it stops, and it never takes over on a page left like that
-// (leftAlone).
-export function useStopSpeechWhenAway({ throughLock = false } = {}) {
+// (leftAlone). `mine` (isMorningId, isWeekId) keeps a card of the Overview that goes to its
+// own voice (stopOnLeave); a page that is hidden or left still stops any.
+export function useStopSpeechWhenAway({ throughLock = false, mine = null } = {}) {
   useEffect(() => {
     const sp = getSpeaker();
     const onVisibility = () => {
@@ -85,7 +86,7 @@ export function useStopSpeechWhenAway({ throughLock = false } = {}) {
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onHide);
-      sp.stop();
+      stopOnLeave(sp, mine);
     };
-  }, [throughLock]);
+  }, [throughLock, mine]);
 }
