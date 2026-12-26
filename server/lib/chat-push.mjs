@@ -512,15 +512,19 @@ export function createPushService({
 
   // A local alert (lib/local-alerts.mjs) to every paired device: `{ title, body,
   // severity }`, checked there. Resolves to `{ tried, reached }`, or `{ off: true }`
-  // with zeros while push is off. A device the queue drops is not tried again: the
+  // with zeros while push is off. A device the queue drops is not tried again here: the
   // page's strip still holds the alert, and the caller has its own Discord post.
-  async function localAlert(alert) {
+  // `counted` is there while a counted device takes pushes: how many of those took it, by
+  // which lib/local-alerts.mjs knows whether the owner was told. `countedOnly` sends it to
+  // those alone, for a later try after another device had it.
+  async function localAlert(alert, { countedOnly = false } = {}) {
     if (!vapid) return { tried: 0, reached: 0, off: true };
-    const targets = devices.pushTargets();
+    const targets = devices.pushTargets().filter(t => !countedOnly || isCounted(t));
     const results = await Promise.all(targets.map(target => enqueue(target, 'alert', alert) ?? { outcome: 'dropped' }));
     const reached = results.filter(r => r?.outcome === 'sent').length;
-    log(`push: a local alert went to ${reached} of ${targets.length} device${targets.length === 1 ? '' : 's'}`);
-    return { tried: targets.length, reached };
+    log(`push: a local alert went to ${reached} of ${targets.length} ${countedOnly ? 'counted ' : ''}device${targets.length === 1 ? '' : 's'}`);
+    const own = countedOf(targets, results);
+    return { tried: targets.length, reached, ...(own.tried > 0 ? { counted: own.reached } : {}) };
   }
 
   // A project's alert (lib/project-alerts.mjs) to every paired device: `{ title, feed,

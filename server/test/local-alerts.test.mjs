@@ -1388,7 +1388,7 @@ const receiver = () => {
   const auth = b64u(randomBytes(16));
   return { ua, auth, sub: { endpoint: `https://web.push.apple.com/${randomBytes(6).toString('hex')}`, expirationTime: null, keys: { p256dh: b64u(ua.getPublicKey()), auth }, origin: 'https://mini.example.ts.net' } };
 };
-function pushEnv({ vapid = true, status = 201, targets = 2 } = {}) {
+function pushEnv({ vapid = true, status = 201, targets = 2, countedDevices = [], fails = [] } = {}) {
   const sent = [];
   const logs = [];
   const rs = Array.from({ length: targets }, receiver);
@@ -1399,8 +1399,8 @@ function pushEnv({ vapid = true, status = 201, targets = 2 } = {}) {
     lastStream: () => null,
     vapid: vapid ? { ...vapidKeys(newVapidKeys().privateKey), subject: 'mailto:owner@example.com' } : null,
     log: l => logs.push(l),
-    fetchImpl: async (url, init) => { sent.push({ url, init }); return { status, arrayBuffer: async () => new ArrayBuffer(0) }; },
-    checkMs: 3600e3
+    fetchImpl: async (url, init) => { sent.push({ url, init }); return { status: fails.some(i => rs[i].sub.endpoint === url) ? 500 : status, arrayBuffer: async () => new ArrayBuffer(0) }; },
+    checkMs: 3600e3, countedDevices
   });
   const opened = i => sent.filter(x => x.url === rs[i].sub.endpoint).map(x => JSON.parse(decrypt({ body: x.init.body, uaPrivate: rs[i].ua.getPrivateKey(), authSecret: rs[i].auth })));
   return { svc, sent, logs, rs, opened };
@@ -1439,6 +1439,23 @@ test('localAlert reports what the push service took, and says off with no key', 
     assert.deepEqual(await off.svc.localAlert({ title: 'a', body: 'b', severity: 'warning' }), { tried: 0, reached: 0, off: true });
     assert.equal(off.sent.length, 0);
   } finally { off.svc.stop(); }
+});
+
+test('localAlert says how many counted devices took it, only while one takes pushes, and can go to those alone', async () => {
+  const words = { title: 'a', body: 'b', severity: 'warning' };
+  for (const [opts, all, alone, sent, line] of [
+    [{ countedDevices: ['d1'] }, { tried: 2, reached: 2, counted: 1 }, { tried: 1, reached: 1, counted: 1 }, [1, 2], '1 of 1 counted device'],
+    [{ countedDevices: ['d1'], fails: [1] }, { tried: 2, reached: 1, counted: 0 }, { tried: 1, reached: 0, counted: 0 }, [1, 2], '0 of 1 counted device'],
+    [{ countedDevices: ['gone'] }, { tried: 2, reached: 2 }, { tried: 0, reached: 0 }, [1, 1], '0 of 0 counted devices']
+  ]) {
+    const p = pushEnv(opts);
+    try {
+      assert.deepEqual(await p.svc.localAlert(words), all);
+      assert.deepEqual(await p.svc.localAlert(words, { countedOnly: true }), alone);
+      assert.deepEqual([0, 1].map(i => p.sent.filter(x => x.url === p.rs[i].sub.endpoint).length), sent);
+      assert.equal(p.logs.at(-1), `push: a local alert went to ${line}`);
+    } finally { p.svc.stop(); }
+  }
 });
 
 test('the longest alert there can be still goes out in one record and reaches the device', async () => {
@@ -1644,7 +1661,7 @@ test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handle
   assert.match(src, /import \{ createLocalAlerts, KILL_FILE as LOCAL_ALERTS_KILL_FILE \} from '\.\/lib\/local-alerts\.mjs';/);
   assert.match(src, /const stateDir = join\(homedir\(\), '\.local', 'state', 'jarvis-os'\);/);
   assert.match(src, /const onLocalAlert = value => reached\.local\(value, \(\) => localAlerts\.post\(value\)\);/);
-  assert.match(src, /localAlertPush = alert => push\.localAlert\(alert\);/);
+  assert.match(src, /localAlertPush = \(alert, opts\) => push\.localAlert\(alert, opts\);/);
   assert.match(src, /const api = createHandler\(\{\s*cache, todos, config, acks: ackStore, needsYou, localAlerts,/);
   // Only the socket's handler takes posts: the TCP handler is never given the way in.
   const uses = src.split('\n').filter(l => /\bonLocalAlert\b/.test(l) && !/^\s*\/\//.test(l));

@@ -18,13 +18,21 @@ const back = () => alert({ title: 'Jarvis is answering again', severity: 'info',
 
 // The store with a clock that only `run` moves, a due timer at a time. `w.reach` is what a push
 // reaches of two devices; `w.send`, when set, answers instead. `rang` is every push that got there.
+// `w.pad` and `w.phone`, once set, are an iPad and a counted phone: true while its pushes get
+// there, null for a phone that isn't counted (any more). `w.skew` moves the wall clock alone.
 function world({ acked = () => false } = {}) {
-  const w = { t: T0, reach: 2, send: null, killed: false, tried: [], rang: [], told: [], logs: [], timers: [] };
+  const w = { t: T0, skew: 0, reach: 2, send: null, killed: false, tried: [], rang: [], padRang: [], told: [], logs: [], timers: [] };
   w.s = createLocalAlerts({
-    now: () => w.t, mono: () => w.t - T0, log: l => w.logs.push(l), killed: () => w.killed, isAcked: acked,
-    push: () => a => {
-      w.tried.push([w.t - T0, a]);
+    now: () => w.t + w.skew, mono: () => w.t - T0, log: l => w.logs.push(l), killed: () => w.killed, isAcked: acked,
+    push: () => (a, { countedOnly = false } = {}) => {
+      w.tried.push([w.t - T0, a, countedOnly]);
       if (w.send) return w.send(a);
+      if (w.phone !== undefined) {
+        const pad = !countedOnly && w.pad === true, phone = w.phone === true;
+        if (pad) w.padRang.push([w.t - T0, a]);
+        if (phone) w.rang.push([w.t - T0, a]);
+        return { tried: (countedOnly ? 0 : 1) + (w.phone === null ? 0 : 1), reached: pad + phone, ...(w.phone === null ? {} : { counted: Number(phone) }) };
+      }
       if (w.reach > 0) w.rang.push([w.t - T0, a]);
       return { tried: 2, reached: w.reach };
     },
@@ -48,7 +56,7 @@ function world({ acked = () => false } = {}) {
   };
   w.post = async v => (await w.s.post(v)).body;
   // The lead's own message in the chat, as server.mjs tells the store.
-  w.leadWrote = (at = w.t) => w.s.resolveDown(at, 'the lead wrote in the chat');
+  w.leadWrote = (at = w.t + w.skew) => w.s.resolveDown(at, 'the lead wrote in the chat');
   return w;
 }
 
@@ -280,4 +288,188 @@ test('a flood of other alerts does not push one that is held out of the list', a
   assert.deepEqual([view.length, view.filter(a => a.about === 'jarvis-down').map(a => a.text)], [KEEP_MAX, ['c']]);
   await w.run(HOUR_MS + HELD_CHECK_MS);
   assert.equal(w.rang.at(-1)[1].title, 'c');
+});
+
+// ---- twenty held, the counted phone, and the clock (the second round) ----
+
+const HELD_WORDS = /, and nobody has said it is over\. This push is late\.\n/;
+const withPhone = (over = {}) => Object.assign(world(), { pad: true, phone: false, ...over });
+
+test('with twenty held, a new one of any kind is still shown, a refused one is held, and the oldest gives way', async () => {
+  const w = world();
+  w.reach = 0;
+  // Ten are taken in an hour: twenty held need three hours of posts that reach nobody.
+  for (let i = 0; i < KEEP_MAX; i++) { await w.post(down({ title: `Failed ${i}` })); if (i % 9 === 8) await w.run(HOUR_MS); }
+  while ((await w.s.post(down({ title: `Failed ${KEEP_MAX - 1}` }))).status !== 429);
+  const titles = () => w.s.view(w.t).map(a => a.text);
+  assert.equal(titles().length, KEEP_MAX);
+  const r = await w.s.post(down({ title: 'The new one' }));
+  assert.deepEqual([r.status, r.body.shown, r.body.held, titles()[0], titles().includes('Failed 0'), titles().length], [429, true, true, 'The new one', false, KEEP_MAX]);
+  const o = await w.s.post(other({ title: 'A job' }));
+  assert.deepEqual([o.status, o.body.shown, titles()[0], titles()[1]], [429, true, 'A job', 'The new one']);
+  w.reach = 2;
+  await w.run(HOUR_MS);
+  assert.equal(w.rang.at(-1)[1].title, 'The new one');
+});
+
+test('taken by the iPad and not by the counted phone, it is held: the phone is tried again, and the iPad does not ring again', async () => {
+  const w = withPhone();
+  const r = await w.post(down());
+  assert.deepEqual([r.push, r.devices, r.held], ['on', { tried: 2, reached: 1 }, true], 'the answer still counts every device');
+  assert.deepEqual((await w.post(down())), { ...r, duplicate: true }, 'a repeat hears the same');
+  await w.run(DAY_MS / 4);
+  assert.equal(w.padRang.length, 1);
+  assert.ok(w.tried.length > 30 && w.tried.slice(1).every(([, , countedOnly]) => countedOnly), 'every ten minutes, the phone alone');
+  assert.match(w.logs.at(-1), /^local-alert: jarvis-down alert [0-9a-f]{12}, not yet on a counted device, reached no device; it is tried again$/);
+  w.phone = true;
+  await w.run(HELD_RETRY_MS);
+  assert.deepEqual([w.rang.length, w.padRang.length, w.held().length], [1, 1, 0]);
+  assert.match(w.rang[0][1].body, HELD_WORDS);
+  await w.run(HOUR_MS);
+  assert.equal(w.rang.length, 1);
+});
+
+test('a phone that can\'t be reached never makes the iPad ring past the limits, nor waits for its room', async () => {
+  const w = withPhone();
+  for (let i = 0; i < DAY_MS / 2 / (5 * MIN); i++) { await w.post(down({ title: `Down ${i}` })); await w.run(5 * MIN); }
+  assert.equal(w.padRang.length, DOWN_REPEAT_DAY);
+  // The iPad's have used the day of repeats. The phone, once there, is told within ten minutes.
+  w.phone = true;
+  await w.run(HELD_RETRY_MS);
+  assert.equal(w.rang.length, 1);
+  await w.run(HOUR_MS);
+  assert.deepEqual([w.rang.length, w.held().length], [1, 0]);
+});
+
+test('a phone told of the outage once has no first left, and one that is missed later is tried under the repeats\' limits', async () => {
+  const w = withPhone({ phone: true });
+  await w.post(down({ title: 'a' }));
+  await w.run(MIN);
+  w.phone = false;
+  assert.equal((await w.post(down({ title: 'b' }))).held, true);
+  w.phone = true;
+  await w.run(HELD_RETRY_MS + 5 * MIN);
+  assert.equal(w.rang.length, 1, 'two went in the hour');
+  await w.run(HOUR_MS);
+  assert.deepEqual([w.rang.length, w.padRang.length], [2, 2]);
+});
+
+test('what the iPad took neither ends the others that are held nor makes the next outage the phone\'s alone', async () => {
+  const w = withPhone();
+  await w.post(down({ title: 'a' }));
+  await w.run(5 * MIN);
+  await w.post(down({ title: 'b' }));
+  // The look at ten minutes was for "b", which the iPad has had: said again, it is a duplicate.
+  await w.run(6 * MIN);
+  assert.equal(w.tried.length, 3);
+  assert.equal((await w.post(down({ title: 'b' }))).duplicate, true);
+  w.s.clear({ key: alertKey('jarvis-down', 'b') });
+  w.phone = true;
+  await w.run(HELD_RETRY_MS);
+  assert.deepEqual(w.rang.map(([, a]) => a.title), ['a']);
+  const v = withPhone();
+  await v.post(down({ title: 'a' }));
+  await v.run(MIN);
+  v.leadWrote();
+  v.pad = false;
+  await v.post(down({ title: 'c' }));
+  v.pad = true;
+  await v.run(HELD_RETRY_MS);
+  assert.deepEqual(v.padRang.map(([, a]) => a.title), ['a', 'c']);
+});
+
+test('with no counted device any device is enough, from the start or once the phone counts no more', async () => {
+  const w = withPhone({ phone: null });
+  const r = await w.post(down());
+  assert.deepEqual([r.devices.reached, 'held' in r], [1, false]);
+  await w.run(DAY_MS / 4);
+  assert.deepEqual([w.tried.length, w.held().length], [1, 0]);
+  const v = withPhone();
+  await v.post(down());
+  await v.run(HELD_RETRY_MS);
+  v.phone = null;
+  await v.run(DAY_MS / 4);
+  assert.deepEqual([v.tried.length, v.padRang.length, v.held().length], [3, 1, 0]);
+  assert.match(v.logs.at(-1), /stops: no device is counted now$/);
+});
+
+test('with no device to take a push, one that is held goes on being tried', async () => {
+  const w = world();
+  w.send = () => ({ tried: 0, reached: 0 });
+  assert.equal((await w.post(down())).held, true);
+  await w.run(HOUR_MS);
+  assert.ok(w.tried.length > 5);
+  w.send = () => ({ tried: 0, reached: 0, off: true });
+  await w.run(HOUR_MS);
+  w.send = null;
+  await w.run(HELD_RETRY_MS);
+  assert.equal(w.rang.length, 1);
+});
+
+test('push turned off while only the phone is tried ends nothing', async () => {
+  const w = withPhone();
+  await w.post(down());
+  w.send = () => ({ tried: 0, reached: 0, off: true });
+  await w.run(HOUR_MS);
+  w.send = null; w.phone = true;
+  await w.run(HELD_RETRY_MS);
+  assert.equal(w.rang.length, 1);
+});
+
+test('a push of the last outage that gets there late leaves the one held for this outage', async () => {
+  const w = world();
+  let answer;
+  w.send = () => new Promise(ok => { answer = ok; });
+  const p = w.post(down({ title: 'old' }));
+  await w.settle();
+  await w.run(PUSH_WAIT_MS);
+  await p;
+  w.leadWrote();
+  w.send = null; w.reach = 0;
+  assert.equal((await w.post(down({ title: 'new' }))).held, true);
+  answer({ tried: 2, reached: 2 });
+  await w.settle();
+  w.reach = 2;
+  await w.run(HELD_RETRY_MS);
+  assert.deepEqual(w.rang.map(([, a]) => a.title), ['new']);
+});
+
+test('the clock set back in an outage: the lead\'s message still ends it, and one held does not ring', async () => {
+  const w = world();
+  for (const title of ['a', 'b', 'c']) await w.post(down({ title }));
+  w.skew = -3 * HOUR_MS;
+  await w.run(MIN);
+  assert.equal(w.leadWrote(), 3);
+  await w.run(2 * HOUR_MS);
+  assert.equal(w.rang.length, 2);
+  // And its first is a first; a message from before an alert, or before its repeat, ends nothing.
+  await w.post(down({ title: 'd' }));
+  await w.run(MIN);
+  await w.post(down({ title: 'e' }));
+  await w.run(MIN);
+  assert.equal((await w.post(down({ title: 'e' }))).duplicate, true);
+  assert.equal(w.leadWrote(w.t + w.skew - 30e3), 1, '"d" alone');
+  assert.equal((await w.post(down({ title: 'f' }))).push, 'capped', 'no new outage by that message');
+  w.leadWrote();
+  assert.equal((await w.post(down({ title: 'g' }))).push, 'on');
+  await w.run(MIN);
+  await w.post(back());
+  assert.deepEqual(w.s.view().filter(a => a.about === 'jarvis-down'), [], 'a jarvis-back ends them too');
+});
+
+test('a late push more than twelve hours old names the day', async () => {
+  for (const [wait, words] of [[12 * HOUR_MS, 'Raised at 9:00 am, and'], [13 * HOUR_MS, 'Raised on Friday at 9:00 am, and']]) {
+    const w = world();
+    w.reach = 0;
+    await w.post(down());
+    await w.run(wait - HELD_RETRY_MS);
+    w.reach = 2;
+    await w.run(HELD_RETRY_MS);
+    assert.ok(w.rang[0][1].body.startsWith(words), w.rang[0][1].body);
+  }
+});
+
+test('that Jarvis is down is never only a notice: info is raised to warning, for this kind alone', () => {
+  assert.deepEqual([down({ severity: 'info' }).severity, down().severity, down({ severity: undefined }).severity], ['warning', 'critical', 'warning']);
+  assert.deepEqual([other({ severity: 'info' }).severity, back().severity], ['info', 'info']);
 });

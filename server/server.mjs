@@ -1506,7 +1506,7 @@ if (chatSettings.on && socketsReady) {
   waitedPush = body => push.waited(body);
   questionPush = (body, opts) => push.question(body, opts);
   remindTargets = () => (push.on() ? chatDevices.pushTargets() : []);
-  localAlertPush = alert => push.localAlert(alert);
+  localAlertPush = (alert, opts) => push.localAlert(alert, opts);
   projectAlertPush = alert => push.projectAlert(alert);
   alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
   boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());

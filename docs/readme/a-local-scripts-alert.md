@@ -34,7 +34,8 @@ application/json`, body `{ "title", "body"?, "severity"?, "kind"? }` and no othe
   `\n`, tabs spaces, hidden characters out, trailing spaces off each line, at most one
   blank line in a row). At most **1,000** characters, cut the same way. The request is
   capped at 16 KB.
-- `severity`: `"info"`, `"warning"` (the default) or `"critical"`. Info pushes at normal
+- `severity`: `"info"`, `"warning"` (the default) or `"critical"`. A `jarvis-down` alert sent
+  as `info` is taken as `warning`. Info pushes at normal
   urgency; the other two at high. The card's chip says Critical, Warning or Notice.
 - `kind`: `"jarvis-down"` (the lead is not running, or started degraded), `"jarvis-back"`
   (he is answering again: it ends the earlier `jarvis-down` alerts, below) or `"other"`
@@ -64,8 +65,10 @@ going after 15 s; they go on), `failed`, `acked` (an ack covers it), `killed` (t
 file) or `capped` (over a push limit), with `withheld` when it applies; in every case the
 alert is on the page. `held: true` (on a 429 too) says that this `jarvis-down` alert was not
 pushed yet and goes later if it is still raised (below). It is not delivered, so the caller's
-next fallback goes as well. 200 `{ ok: true, id, key, duplicate: true, push, devices }` for a
-duplicate, with the earlier post's push outcome and counts. 429 with `Retry-After`
+next fallback goes as well. With `reached` of 1 or more it says that a device took it and the
+counted phone did not: `devices` counts every paired device, so a caller that asks whether the
+owner was told reads `held` too. 200 `{ ok: true, id, key, duplicate: true, push, devices }` for a
+duplicate, with the earlier post's push outcome and counts (and `held` while it is). 429 with `Retry-After`
 (seconds) and `{ error, id, key, shown: true }` over the hour's intake: the alert is still
 on the page, not pushed. 400 `{ error }` for a body that fails a check, in fixed words that
 never repeat the text; 403 for a request carrying any proxy header, or an `Origin` not its
@@ -158,13 +161,22 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
     `jarvis-back` takes the alert away and makes nothing a first. No title has a cap of its own here.
   - *One that was held back is not lost:* while it is still raised, the `jarvis-down` alert
     raised last goes as soon as those caps have room (looked at each minute), with "Raised at
-    9:30 am, and nobody has said it is over. This push is late." above its words. One whose
-    push reached no device is tried again ten minutes on. Never once it is resolved, cleared or
-    acknowledged, or once another `jarvis-down` push got through; a restart of the server forgets it.
+    9:30 am, and nobody has said it is over. This push is late." above its words ("Raised on
+    Friday at 9:30 am" once it is over 12 hours old). One whose push did not tell the owner is
+    tried again ten minutes on. Never once it is resolved, cleared or acknowledged, or once
+    another `jarvis-down` push of the same outage told him; a restart of the server forgets it.
+  - *Told* means that a counted device took it ("Counted devices" under
+    [project alerts](project-alerts.md)): an iPad at home that took it is no reason to stop
+    trying the phone. The later tries then go to the counted device alone, so the iPad does not
+    ring again. While no counted device takes pushes, any device is enough, and nothing is tried
+    without end; "Discord: what is left", the Switches and Chat's settings say that no iPhone is counted.
   - *What false `jarvis-down` alerts could do:* whoever can open the socket can post them (the
     agents' sandbox can't open it). While the lead writes nothing they ring twice an hour and
     eight times a day at most, whatever their titles and however often they are cleared; with
-    the lead writing between them, three an hour up to twelve in the day, then one an hour.
+    the lead writing between them, three an hour up to twelve in the day, then one an hour. The
+    second is the real limit: a process outside the sandbox that opens the chat's socket too can
+    write as the lead. Only the pushes count apart. The intake above is shared, so ten false ones
+    in an hour still make every alert of another kind answer 429: shown, not pushed.
     Pushes nobody opens may be sent again, under [caps of their own](re-sends-of-pushes-nobody-opened.md).
     The kill file (below) stops it all at once.
   - *Pushes of one alert of another kind* (one key, board 95e175f6), inside those: at most **2** an hour
