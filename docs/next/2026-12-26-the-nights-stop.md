@@ -12,6 +12,7 @@ From 23:00 to 07:00 the idle wake-up stopped at 75% of the session, by day at 97
 
 - **The bundle path still stops at 75%** (`BUNDLE_SESSION_PCT`). It starts runs nobody asked for and is in soak; one of its two reasons, the card, is gone. Whether it follows is the owner's to say.
 - **The heads-up at 75%** (`RULES.sessionPct`) and the pushes at 80% and 95% of the session.
+- **The lead's own scheduled jobs at dawn spend from the same session.** The lower stop also happened to leave them room. Now a night of wake-ups can leave the session nearly full, and a job that starts before it resets is cut off: it is held back and alerted, never silent, but it is lost until somebody runs it again. So on a morning with an important one, look whether it ran.
 
 **Checked.** The tests that named the lower stop now go through all 24 hours at 75, 82, 96.9 and 97%, and one goes through the whole check from 19:00 to 08:55. Server: 5,033 tests, the 81 known sandbox failures and no other, compared by name; the changed files in a second time zone too. Web: 1,865 of 1,865, though no page file changed. Deliberate breakages on a scratch copy: 8 of 8 caught (the stop at 96 and 98, a lower stop back before or after midnight, the heading left out or by the old percent, the word). **Not checked:** a real night.
 

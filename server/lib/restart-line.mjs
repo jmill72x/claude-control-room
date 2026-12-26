@@ -14,7 +14,9 @@
 //
 // A channel that is connected and takes nothing would cost two of his day's lines at each try, so
 // after one that was not taken no other is made (`untaken`) until the channel has acknowledged
-// something later, or RETRY_MS have passed.
+// that line or a later one, or RETRY_MS have passed. After a second in a row only the time counts: a
+// channel that acknowledges each line too late, or a mark that can't be written, would pass that every
+// ten minutes.
 
 // How long his channel has to take the line. It is on this machine and answers in milliseconds.
 export const TAKEN_WAIT_MS = 5e3;
@@ -32,7 +34,7 @@ export function createRestartTell({
   now = () => performance.now(), // it only measures waits, so a clock set back can't stretch one
   sleep = ms => new Promise(ok => { setTimeout(ok, ms); })
 }) {
-  let untaken = null; // the last one that was not taken: { seq, at }
+  let untaken = null; // the last one that was not taken: { seq, at, n }, `n` how many in a row
   return async line => {
     if (line?.kind !== 'going') return make(line);
     if (line.timed !== true) {
@@ -40,7 +42,7 @@ export function createRestartTell({
       if (r?.status === 'made') await sleep(graceMs);
       return r;
     }
-    if (untaken !== null && now() - untaken.at < RETRY_MS && !(cursor() >= untaken.seq)) return { status: 'untaken' };
+    if (untaken !== null && now() - untaken.at < RETRY_MS && (untaken.n > 1 || !(cursor() >= untaken.seq))) return { status: 'untaken' };
     const r = await make(line);
     if (r?.status !== 'made') return r;
     const until = now() + TAKEN_WAIT_MS;
@@ -52,7 +54,7 @@ export function createRestartTell({
       if (now() >= until) break;
       await sleep(TAKEN_LOOK_MS);
     }
-    untaken = { seq: r.seq, at: now() };
+    untaken = { seq: r.seq, at: now(), n: (untaken?.n ?? 0) + 1 };
     return { ...r, taken: false };
   };
 }

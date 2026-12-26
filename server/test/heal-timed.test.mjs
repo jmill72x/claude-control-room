@@ -56,7 +56,7 @@ async function world(t, { at = EVE } = {}) {
   t.after(async () => { await settle(); await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
-  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0 };
+  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, hears: true, dayHold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0 };
   w.path = join(dir, YES_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }), self = {}, headFails = false } = {}) => {
     const p = { timers: [] };
@@ -83,6 +83,7 @@ async function world(t, { at = EVE } = {}) {
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
       yes: p.yes, releasing: () => { if (w.releasing === 'throws') throw new Error('x'); return w.releasing; }, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
+      leadHears: () => { if (w.hears === 'throws') throw new Error('x'); return w.hears; },
       // The two more that the night's yes waits for since 12-25 (dayHoldOf): quiet unless a test says.
       dayHold: () => { if (w.dayHold === 'throws') throw new Error('x'); return w.dayHold; },
       // The events' ledger: one it has made is known to every later process.
@@ -94,7 +95,7 @@ async function world(t, { at = EVE } = {}) {
         if (line.kind === 'going' && w.going) return w.going(key);
         return { status: w.tellAnswer, ...(line.kind === 'going' && line.timed && w.tellAnswer === 'made' ? { taken: true } : {}) }; // lib/restart-line.mjs
       },
-      notify: async (m, o) => { w.pushes.push([m, o?.priority]); },
+      notify: async (m, o) => { w.pushes.push([m, o?.priority]); return w.pushed ? w.pushed(m) : { sent: true }; },
       defer: (fn, ms) => { const d = { fn, at: w.clock.t + ms, done: false }; p.timers.push(d); return d; }
     });
     p.lines = () => ledger.lines().filter(l => l.class === CLASS && l.outcome !== 'proposed');
@@ -503,6 +504,167 @@ test('in the quiet hours it waits for the morning: one push at 7 says why it is 
   m.cardOpen = false;
   await q.looks(1);
   assert.deepEqual(m.pushes, [[deafPush(from, WHY_WORDS['no-channel'], SEVEN), 'default']]);
+});
+
+test('that wait is over only once he can hear: another reason that is named first does not end it', async t => {
+  const night = async () => {
+    const w = await world(t, { at: new Date(2026, 11, 23, 17, 30).getTime() });
+    const { p } = await w.ready();
+    w.pushes.length = 0; // the card's own, before he let updates in: it is not pushed again
+    w.clock.t = EVE;
+    return [w, p];
+  };
+  const says = (why, since = EVE) => [[deafPush(since, WHY_WORDS[why], SEVEN), 'default']];
+  // His channel is down all night, and the last look before 7 finds an approval card open too.
+  for (const hears of [false, 'throws', null]) {
+    const [w, p] = await night();
+    Object.assign(w, { hold: 'no-channel', hears });
+    await p.looks(60);
+    w.hold = 'card-open';
+    await p.looks(2);
+    w.clock.t = SEVEN; w.hold = null;
+    await p.looks(3);
+    assert.deepEqual(w.pushes, says('no-channel'), String(hears));
+  }
+  // Connected, and the last line was not taken: he can't be told either.
+  const [u, q] = await night();
+  u.going = async () => ({ status: 'made', taken: false });
+  await q.looks(60);
+  u.hold = 'card-open';
+  await q.looks(2);
+  u.clock.t = SEVEN; u.hold = null;
+  await q.looks(3);
+  assert.deepEqual([u.runs, u.pushes], [[], says('not-told', EVE + MIN)], 'since its first try, a look on');
+  // Back, and then only the open card holds it: nothing of that to say.
+  const [b, r] = await night();
+  Object.assign(b, { hold: 'no-channel', hears: false });
+  await r.looks(60);
+  Object.assign(b, { hold: 'card-open', hears: true });
+  await r.looks(2);
+  b.clock.t = SEVEN;
+  await r.looks(3);
+  assert.deepEqual(b.pushes, []);
+});
+
+test('the push that an update has waited is the card\'s own as well: none at 7 for the same commit, also after tries that were called off', async t => {
+  const holds = { 'not connected': w => Object.assign(w, { hold: 'no-channel', hears: false }), 'a line not taken': w => { w.going = async () => ({ status: 'made', taken: false }); } };
+  for (const [what, hold] of Object.entries(holds)) {
+    for (const landsMore of [false, true]) {
+      const w = await world(t, { at: new Date(2026, 11, 23, 19, 0).getTime() });
+      const p = await w.start();
+      await p.allow();
+      hold(w);
+      w.land(B);
+      await p.looks(75);
+      assert.deepEqual([w.runs, w.pushes.length], [[], 1], what);
+      assert.match(w.pushes[0][0], /has waited since .* Needs you has Update now\.$/);
+      if (landsMore) { w.clock.t = SEVEN - 5 * MIN; w.land(C); }
+      w.clock.t = SEVEN;
+      await p.looks(90);
+      assert.deepEqual(w.pushes.slice(1).map(([m]) => m), landsMore ? [restartPush(1)] : [], `${what}: one for each commit`);
+      assert.equal(Number.isFinite(p.card().announcedAt), true, 'and the card says that it was pushed');
+    }
+  }
+});
+
+test('a push that an update has waited counts only when it was sent: else 7 AM is the second chance, and one that hangs is still one push', async t => {
+  // Landed under the night's yes at 7 PM, with the lead not connected; the first push goes at 8.
+  const evening = async () => {
+    const w = await world(t, { at: new Date(2026, 11, 23, 19, 0).getTime() });
+    const p = await w.start();
+    await p.allow();
+    Object.assign(w, { hold: 'no-channel', hears: false });
+    w.land(B);
+    await p.looks(60);
+    assert.deepEqual(w.pushes, []);
+    return [w, p];
+  };
+  const since = new Date(2026, 11, 23, 19, 0).getTime();
+  const first = deafPush(since, WHY_WORDS['no-channel']), morning = deafPush(since, WHY_WORDS['no-channel'], SEVEN);
+  const nowhere = { sent: false, ntfy: { sent: false }, discord: { sent: false } };
+  const answers = {
+    'sent': [async () => ({ sent: true }), []],
+    'the post may have gone': [async () => ({ ...nowhere, discord: { sent: false, maybe: true } }), []],
+    'nowhere': [async () => nowhere, [morning]],
+    'no answer': [async () => undefined, [morning]],
+    'a throw': [async () => { throw new Error('x'); }, [morning]]
+  };
+  for (const [what, [answer, later]] of Object.entries(answers)) {
+    const [w, p] = await evening();
+    w.pushed = answer;
+    await p.looks(100);
+    assert.deepEqual(w.pushes.map(([m]) => m), [first], `${what}: not tried again that evening`);
+    w.pushed = null;
+    w.clock.t = SEVEN;
+    await p.looks(90);
+    assert.deepEqual(w.pushes.slice(1).map(([m]) => m), later, what);
+  }
+  // It hangs till after 7 AM, and the looks of the night find it still at it: none sends another meanwhile.
+  for (const [end, later] of [[{ sent: true }, []], [nowhere, [morning]]]) {
+    const [w, p] = await evening();
+    let answer = null;
+    w.pushed = () => new Promise(resolve => { answer = resolve; });
+    const look = p.loop.pass();
+    await settle();
+    assert.equal(w.pushes.length, 1);
+    await p.looks(60);
+    w.clock.t = SEVEN;
+    await p.looks(3);
+    assert.equal(w.pushes.length, 1, 'while it hangs');
+    w.pushed = null;
+    answer(end);
+    await look;
+    await p.looks(90);
+    assert.deepEqual(w.pushes.map(([m]) => m), [first, ...later]);
+  }
+});
+
+test('Update now is there again the moment a try by a yes is called off: the same card, saying why, with no look in between', async t => {
+  const w = await world(t);
+  const { p } = await w.ready();
+  const { id } = p.card();
+  w.going = async () => ({ status: 'made', taken: false });
+  await p.loop.pass();
+  assert.deepEqual([p.card().canAct, p.loop.going()], [false, true], 'while the try has it');
+  assert.equal((await p.loop.approve(id, RESTART, 'A phone', B.slice(0, 7))).status, 409);
+  await p.run(KICK_DELAY_MS);
+  await settle();
+  assert.deepEqual([p.outcomes().at(-1), p.card().id, p.card().canAct, p.card().timedWaits, p.loop.going()], [['cleared', 'not-told'], id, true, WHY_WORDS['not-told'], false]);
+  assert.equal((await p.loop.approve(id, RESTART, 'A phone', B.slice(0, 7))).status, 202);
+  assert.equal(p.yes.current().going.ref, p.lines().at(-1).ref, 'and the yes names the tapped one');
+  await p.run(KICK_DELAY_MS + TELL_WAIT_MS);
+  await settle();
+  assert.deepEqual(w.runs, [B], 'whatever became of the line, a tap goes on');
+  // One that the checkout stopped: a tap on what the card showed is told to look again, as ever.
+  const m = await world(t);
+  const { p: q } = await m.ready();
+  const card = q.card().id;
+  await q.loop.pass();
+  m.land(C);
+  await q.run(KICK_DELAY_MS);
+  await settle();
+  assert.deepEqual([q.outcomes().at(-1), q.card().id], [['cleared', 'moved'], card]);
+  const r = await q.loop.approve(card, RESTART, 'A phone', B.slice(0, 7));
+  assert.deepEqual([r.status, /look again/.test(r.error), m.runs], [409, true, []]);
+  // Not by itself again before its ten minutes.
+  await q.looks(8);
+  assert.deepEqual(m.runs, []);
+  await q.looks(4);
+  assert.deepEqual(m.runs, [C]);
+  // A tap that is called off is as it was: its card goes, and a new one comes with the next look.
+  const n = await world(t);
+  const { p: o, y } = await n.ready();
+  await o.yes.stop({ id: y.id });
+  await settle();
+  const first = o.card().id;
+  assert.equal((await o.loop.approve(first, RESTART, 'A phone', B.slice(0, 7))).status, 202);
+  n.cardOpen = true;
+  await o.run(KICK_DELAY_MS);
+  await settle();
+  assert.deepEqual([o.outcomes().at(-1), o.card()], [['cleared', 'card-open'], null]);
+  n.cardOpen = false;
+  await o.loop.pass();
+  assert.ok(o.card().canAct && o.card().id !== first);
 });
 
 test('a tapped restart does not wait for that line: whatever becomes of it, it goes on', async t => {

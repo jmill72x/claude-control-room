@@ -37,7 +37,9 @@ test('a late one says so, and why', () => {
   assert.equal(sub({ on: 'run', ...late('quiet') }), 'Late: the run it waits on went quiet. Said 2:10 PM.');
   assert.equal(sub({ on: 'run', at: at(9, 9), ...late('gone') }), 'Late: the run it waits on can’t be found. Said 2:10 PM.');
   assert.equal(sub({ on: 'item', ...late('gone') }), 'Late: the board item it waits on is gone. Said 2:10 PM.');
-  assert.equal(sub({ on: 'item', ...late('a new reason') }), 'Late. Said 2:10 PM.');
+  assert.equal(sub({ on: 'run', ...late('trouble') }), 'Late: the run it waits on ended with trouble. Said 2:10 PM.');
+  assert.equal(sub({ on: 'update', ...late('long') }), 'Late: it has waited 13 days, and goes from here after 14. Said 2:10 PM.');
+  for (const why of ['a new reason', 'constructor']) assert.equal(sub({ on: 'item', ...late(why) }), 'Late. Said 2:10 PM.');
 });
 
 test('the late ones first, the longest late on top, then the soonest due, then those with a tie alone', () => {

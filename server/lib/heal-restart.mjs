@@ -54,7 +54,7 @@
 //   pairing or Face ID check is open (timedHoldOf); the last restart needs no look; the day's
 //   limits leave room, and 4 restarts for taps. All of it is asked again
 //   at the last moment, and a restart called off then is tried again ten minutes on at the
-//   earliest. A commit is restarted onto once, as with a tap. The first restart that needs a look,
+//   earliest; its card is back at once, so that a tap needn't wait for the next look. A commit is restarted onto once, as with a tap. The first restart that needs a look,
 //   the yes's own or a tap's, ends it for the night; the page and the lead's lines are a tap's.
 //   So does a start of this server that no restart explains: one that finds the yes on and no open
 //   `verifying` line is a crash, a restart of the Mac, one by hand or a drill's return, and nobody
@@ -256,7 +256,8 @@ export function dayHoldOf({ files, undo }) {
 // hands the lead's event over (lib/restart-text.mjs, checkRestart) and answers { status }.
 // `yes` is the timed yes (lib/updates-yes.mjs), null when there is none to give; `timedHold()` is
 // what else must be quiet for a restart by it, a WHY_WORDS key or null (timedHoldOf). One that
-// throws or isn't given holds. `day` is the day's yes (lib/updates-day.mjs), null when there is
+// throws or isn't given holds. `leadHears()` is whether the lead's channel is connected now, since a
+// hold names only the first of what holds. `day` is the day's yes (lib/updates-day.mjs), null when there is
 // none; `dayHold()` what must be quiet for a restart by either yes besides (dayHoldOf), held to
 // the same. `startWas()` says what a start that no update explains was, for the day's yes alone:
 // 'drill', 'reboot' or 'start' (lib/updates-day.mjs, startKind).
@@ -290,6 +291,7 @@ export function createRestartLoop({
   tell = async () => ({ status: 'off' }),
   yes = null,
   timedHold = () => 'not-known',
+  leadHears = () => false,
   day = null,
   dayHold = () => 'not-known',
   startWas = () => 'start'
@@ -329,6 +331,7 @@ export function createRestartLoop({
   let untold = null;        // the yes whose last restart was called off because the lead could not be told
   let lastOff = null;       // the last restart by a yes that was called off: { head, why }
   let deaf = null;          // the same, while the lead can't be told: { since, why, head, said }
+  let waitSaid = null;      // the last push that named the card's button for one of those: { head, at }
   let held = null;          // an update that is due while a yes counts and is not in: { since, why, head, lead, owner }
   const offSaid = new Set(); // the call-offs the lead has, by yes, cause and commit
   const stopSaid = new Set(); // the day's yeses whose end the owner was pushed
@@ -463,12 +466,19 @@ export function createRestartLoop({
     held.since ??= at;
     Object.assign(held, { why, off, head });
     // The part of the wait in which the lead can't be told, which may outlast the night's yes. A
-    // try that is due (null) or minutes off ('soon') ends it no more than it ends the wait.
+    // try that is due (null) or minutes off ('soon') ends it no more than it ends the wait; nor does
+    // another reason by itself, since only the first of what holds is named: he must be there to
+    // hear, with no line of the last try that he did not take.
     if (LEAD_DEAF.includes(why)) deaf = { since: deaf?.since ?? at, why, head, said: deaf?.said === true };
-    else if (why !== null && why !== 'soon') deaf = null;
+    else if (why !== null && why !== 'soon' && untold !== acting()?.id && hearsNow()) deaf = null;
   }
+  const hearsNow = () => { try { return leadHears() === true; } catch { return false; } };
+  // Resolves to whether it went anywhere. A post that may have gone counts, as in notify.mjs.
   const pushHeld = async words => {
-    try { await notify(words, { priority: 'default', ntfyTitle: NTFY.updateWaits }); } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); }
+    try {
+      const r = await notify(words, { priority: 'default', ntfyTitle: NTFY.updateWaits });
+      return r?.sent === true || r?.discord?.maybe === true;
+    } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); return false; }
   };
   // The morning after a night whose update waited because the lead could not be told, with its yes
   // over by time and no other in its place: the card's push says why it is not in. Null when there
@@ -497,9 +507,12 @@ export function createRestartLoop({
     const cant = LEAD_DEAF.includes(h.why);
     const from = a.byDay ? h.since : cant ? deaf?.since ?? at : null;
     if (from !== null && !h.owner && at - from >= HELD_OWNER_MS && !inQuietHours(at)) {
+      // Tried once. One that reached nobody leaves the morning's push, or the card's own, to go. No
+      // look runs beside this one (`checking`), so none of those can go while this one is under way.
       h.owner = true;
+      if (!(await pushHeld((cant ? deafPush : heldPush)(from, words, at)))) return;
       if (deaf !== null) deaf.said = true;
-      await pushHeld((cant ? deafPush : heldPush)(from, words, at));
+      if (cant) waitSaid = { head: h.head, at };
     }
   }
   // The day's yes ended, by something other than his tap or an update's trouble: one push, from
@@ -690,19 +703,28 @@ export function createRestartLoop({
   // A restart's last line: written before the page, so a process that dies after it
   // never pages twice. `r` holds the ref that pairs it with its `verifying` line.
   // `paged: false` leaves the page to the caller (resume sends one for all, L7).
-  async function closeRestart(r, outcome, why, at, extra = {}, { paged = true } = {}) {
+  // `keep`: a restart by a yes that was called off. Its card stays, as it was before, once the line
+  // is on file and no yes's file names this update any longer, so that what a tap then writes there
+  // comes after. Until then it is taken.
+  async function closeRestart(r, outcome, why, at, extra = {}, { paged = true, keep = false } = {}) {
     if (restarting === r) restarting = null;
     if (verifying === r) verifying = null;
-    if (card?.state === 'restarting') card = null;
+    const kept = keep && card?.state === 'restarting' ? card : null;
+    if (kept === null && card?.state === 'restarting') card = null;
     // The first trouble ends the timed yes, before anything here can fail. Else this update is
     // over, and no yes's file names it any longer.
+    let unnamed = null;
     if (outcome === 'escalated') endYes('trouble');
-    else witness(null).catch(() => {});
+    else unnamed = witness(null).catch(() => {});
     log(`heal: ${RESTART} ${outcome} (${why})${outcome === 'escalated' && paged ? '; paged' : ''}`);
     const written = await append({
       at, class: CLASS, action: RESTART, tier: outcome === 'escalated' ? 'T3' : 'T2', target: r.target, since: r.since,
       detectedAt: r.detectedAt, outcome, why, ref: r.ref, from: r.from, expected: r.expected, ...extra
     });
+    if (kept !== null) {
+      await unnamed;
+      if (card === kept) Object.assign(kept, { state: 'waiting', timedWhy: why });
+    }
     if (outcome !== 'cleared') tellSoon();
     // Called off after he was told that it was happening: that it did not, once.
     else if (r.told) Promise.resolve().then(() => tell({ kind: 'off', ref: r.ref, tappedAt: r.at, at, from: r.from, to: r.expected, why, ...howOf(r) })).catch(() => {});
@@ -893,10 +915,12 @@ export function createRestartLoop({
       if (why !== 'heals-off') await sayNot(why);
       return;
     }
-    // No attempt was made: the card comes back at the next pass.
+    // No attempt was made: a tap's card comes back at the next pass, a yes's stays, so that Update
+    // now is there again at once.
     const callOff = async (why, extra = {}) => {
       spentHeads.delete(r.expected);
-      await closeRestart(r, 'cleared', why, now(), extra);
+      if (r.yes) timedAfter = now() + TIMED_AGAIN_MS; // before the card is back, for a look under way
+      await closeRestart(r, 'cleared', why, now(), extra, { keep: Boolean(r.yes) });
       await sayNot(why);
     };
     // A message, a file or an answer to a card that is still on its way in: the restart waits
@@ -1198,6 +1222,9 @@ export function createRestartLoop({
           await append(lineOf('proposed', 'due', at, { expected: head }));
           Object.assign(card, { announcedAt: at, pushWait: null });
           await pushHeld(missed);
+        } else if (card.announcedAt === null && waitSaid?.head === head) {
+          // That push named this commit's card and its button: he is not told of it twice.
+          Object.assign(card, { announcedAt: waitSaid.at, pushWait: null });
         } else if (card.announcedAt === null && !card.blockedWhy && heldBy() === null) {
           card.pushWait = pushWait(at);
           if (card.pushWait === null && await append(lineOf('proposed', 'due', at, { expected: head }))) {

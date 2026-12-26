@@ -81,7 +81,7 @@ export async function world(t, { at: start = NOON, withDay = true } = {}) {
         w.told.push(line); w.onTell?.(line);
         return { status: w.tellAnswer, ...(line.kind === 'going' && line.timed && w.tellAnswer === 'made' ? { taken: true } : {}) }; // lib/restart-line.mjs
       },
-      notify: async (m, o) => { w.pushes.push([m, o?.priority]); },
+      notify: async (m, o) => { w.pushes.push([m, o?.priority]); return w.pushed ? w.pushed(m) : { sent: true }; },
       defer: (fn, ms) => { const d = { fn, at: w.clock.t + ms, done: false }; p.timers.push(d); return d; }
     });
     p.lines = () => ledger.lines().filter(l => l.class === CLASS && l.outcome !== 'proposed');

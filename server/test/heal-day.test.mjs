@@ -1035,6 +1035,20 @@ test('a wait by day for a lead who can\'t be told is no night\'s: once he turned
   assert.deepEqual(w.pushes, [[restartPush(1), 'default']]);
 });
 
+test('the push that an update has waited is the card\'s own only when it names the card\'s button', async t => {
+  for (const [hold, pushes] of [['card-open', [heldPush, restartPush]], ['no-channel', [deafPush]]]) {
+    const w = await world(t);
+    const { p } = await w.ready();
+    const since = w.clock.t;
+    w.hold = hold;
+    await p.looks(65);
+    await p.day.stop({ id: p.day.current().id });
+    await settle();
+    await p.looks(2);
+    assert.deepEqual(w.pushes.map(([m]) => m), pushes.map(f => (f === restartPush ? f(1) : f(since, WHY_WORDS[hold]))), hold);
+  }
+});
+
 test('an update that waits is said: on the day\'s line since when and for what, to the lead once after 15 minutes, to him once after an hour', async t => {
   assert.deepEqual([HELD_LEAD_MS, HELD_OWNER_MS], [15 * MIN, HOUR]);
   const w = await world(t);

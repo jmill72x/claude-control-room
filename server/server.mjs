@@ -356,7 +356,7 @@ const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: starts
 const openWrites = createOpenWrites();
 // Set once the chat is on and the events' ledger is read; before that no card is open here, and a
 // line is offered again a minute later.
-const restartHooks = { openCard: () => false, releasing: () => false, tell: async () => ({ status: 'off' }), passkey: () => null, dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };
+const restartHooks = { openCard: () => false, releasing: () => false, leadHears: () => false, tell: async () => ({ status: 'off' }), passkey: () => null, dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };
 // "Let updates in until 7 AM" (lib/updates-yes.mjs; NEXT §196): the owner's yes, with Face ID, to
 // a night of these restarts without a tap on each. Its file is beside the sockets; the loop asks
 // it at each look, and until the chat is on nothing is restarted by it.
@@ -388,6 +388,7 @@ const restartLoop = createRestartLoop({
   tell: line => restartHooks.tell(line),
   yes: updatesYes,
   timedHold: () => restartHooks.timedHold(),
+  leadHears: () => restartHooks.leadHears(),
   day: updatesDay,
   dayHold: () => restartHooks.dayHold(),
   startWas: () => startKind({ gate: drillGate, yes: updatesDay.current() }),
@@ -1780,6 +1781,7 @@ if (chatSettings.on && socketsReady) {
   // it (what GET /api/health says of his channel), and for a pairing or a Face ID check, which a
   // restart forgets; the yes counts only while the device that gave it is a paired approver.
   // Guarded by a source test (test/updates-routes.test.mjs).
+  restartHooks.leadHears = () => socketRouter.channelLine().connected;
   restartHooks.timedHold = () => timedHoldOf({
     cards: () => drillChecks.cards(),
     drill: () => drill.busy(),

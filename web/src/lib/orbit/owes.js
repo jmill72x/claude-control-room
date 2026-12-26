@@ -20,7 +20,7 @@ const time = v => Number.isSafeInteger(v) && v > 0 && !Number.isNaN(new Date(v).
 const ID = /^[0-9a-f]{8}$/;
 const label = v => typeof v === 'string' && v !== '' && v.length <= LABEL_MAX;
 const WHEN = Object.freeze({ run: 'when an agent’s run ends', item: 'when an item on the board is done', update: 'when JarvisOS is updated' });
-const LATE = Object.freeze({ quiet: 'the run it waits on went quiet', 'gone run': 'the run it waits on can’t be found', 'gone item': 'the board item it waits on is gone' });
+const LATE = Object.freeze({ quiet: 'the run it waits on went quiet', trouble: 'the run it waits on ended with trouble', long: 'it has waited 13 days, and goes from here after 14', 'gone run': 'the run it waits on can’t be found', 'gone item': 'the board item it waits on is gone' });
 
 const openOf = e => (isObject(e) && ID.test(e.id) && label(e.label) && time(e.saidAt) && (e.at === null || time(e.at)) && (e.on === null || Object.hasOwn(WHEN, e.on)) && (e.late === null || (isObject(e.late) && time(e.late.at)))
   ? { id: e.id, label: e.label, saidAt: e.saidAt, at: e.at, on: e.on, late: e.late === null ? null : { at: e.late.at, why: String(e.late.why) } } : null);
@@ -41,8 +41,8 @@ function atWords(at, now) {
 }
 function whenWords(e, now) {
   if (e.late !== null) {
-    const why = LATE[e.late.why === 'gone' ? `gone ${e.on}` : e.late.why];
-    return why ? `Late: ${why}.` : e.at === null ? 'Late.' : `Late: it was due ${atWords(e.at, now)}.`;
+    const key = e.late.why === 'gone' ? `gone ${e.on}` : e.late.why, why = Object.hasOwn(LATE, key) ? LATE[key] : null;
+    return why !== null ? `Late: ${why}.` : e.at === null ? 'Late.' : `Late: it was due ${atWords(e.at, now)}.`;
   }
   const tie = e.on === null ? null : WHEN[e.on];
   if (e.at === null) return `${tie[0].toUpperCase()}${tie.slice(1)}.`;

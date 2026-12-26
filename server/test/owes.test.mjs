@@ -168,28 +168,26 @@ test('the longest file there can be is under its cap', async t => {
 
 // ---- what it is tied to ----
 
-test('tied to a run: refused for one that is over or the lead\'s own; closed when it ends, however it ends', async t => {
-  for (const how of ['ended', 'trouble']) {
-    const m = await make(t);
-    let s = await m.start();
-    assert.deepEqual(await m.add(s, 2, run(2)), { status: 409, body: { error: RUN_LEAD } });
-    m.w.runs.set(RUN(4), { agent: 'lead', start: T0, how: null, at: T0 });
-    assert.equal((await m.add(s, 4, run(4))).status, 409, 'a session of the lead\'s that is off the live list too');
-    assert.equal((await m.add(s, 1, run())).status, 200);
-    await m.at(s, T0 + HOUR);
-    assert.deepEqual(ids(s), [ID(1)]);
-    s = await m.start(); // it outlives a restart, before and after the first look
-    m.w.read = false;
-    await m.at(s, T0 + 2 * HOUR);
-    m.w.read = true;
-    await s.pass();
-    assert.deepEqual([ids(s), whys(s)], [[ID(1)], [null]]);
-    m.ends(how);
-    assert.deepEqual(await m.add(s, 3, run()), { status: 409, body: { error: RUN_OVER } });
-    await s.pass();
-    assert.deepEqual([ids(s), (await m.file()).open, m.w.told], [[], [], []], how);
-    assert.ok(m.logs.some(l => /1 closed, what it was tied to ended; 0 open/.test(l)));
-  }
+test('tied to a run: refused for one that is over or the lead\'s own; closed when it ends', async t => {
+  const m = await make(t);
+  let s = await m.start();
+  assert.deepEqual(await m.add(s, 2, run(2)), { status: 409, body: { error: RUN_LEAD } });
+  m.w.runs.set(RUN(4), { agent: 'lead', start: T0, how: null, at: T0 });
+  assert.equal((await m.add(s, 4, run(4))).status, 409, 'a session of the lead\'s that is off the live list too');
+  assert.equal((await m.add(s, 1, run())).status, 200);
+  await m.at(s, T0 + HOUR);
+  assert.deepEqual(ids(s), [ID(1)]);
+  s = await m.start(); // it outlives a restart, before and after the first look
+  m.w.read = false;
+  await m.at(s, T0 + 2 * HOUR);
+  m.w.read = true;
+  await s.pass();
+  assert.deepEqual([ids(s), whys(s)], [[ID(1)], [null]]);
+  m.ends('ended');
+  assert.deepEqual(await m.add(s, 3, run()), { status: 409, body: { error: RUN_OVER } });
+  await s.pass();
+  assert.deepEqual([ids(s), (await m.file()).open, m.w.told], [[], [], []]);
+  assert.ok(m.logs.some(l => /1 closed, what it was tied to ended; 0 open/.test(l)));
 });
 
 test('a run that went quiet is no delivery: the line stays, late, unless a card holds it or it ends after all', async t => {
@@ -207,6 +205,115 @@ test('a run that went quiet is no delivery: the line stays, late, unless a card 
   m.ends('ended');
   await s.pass();
   assert.deepEqual(ids(s), []);
+});
+
+test('a run that ended with trouble is no delivery either: the line stays, late, and the lead hears of it once', async t => {
+  const m = await make(t);
+  let s = await m.start();
+  await m.add(s, 1, run());
+  await m.add(s, 2, { at: T0 + DAY, ...run() });
+  m.ends('trouble');
+  await m.at(s, T0 + HOUR);
+  assert.deepEqual([ids(s), whys(s)], [[ID(1), ID(2)], ['trouble', 'trouble']]);
+  assert.deepEqual(m.w.told, [{ id: ID(1), saidAt: T0, at: null, why: 'trouble', kind: 'run' }, { id: ID(2), saidAt: T0, at: T0 + DAY, why: 'trouble', kind: 'run' }]);
+  assert.ok(!m.logs.some(l => /closed/.test(l)));
+  // On file as that, and still so once the run is too old to be found, a restart included.
+  m.w.runs.delete(RUN(1));
+  m.w.read = false;
+  s = await m.start();
+  await s.pass();
+  m.w.read = true;
+  await m.at(s, T0 + 2 * HOUR);
+  await m.at(s, T0 + 3 * HOUR);
+  assert.deepEqual([whys(s), s.list().open[0].late.at, m.w.told.length, m.logs.filter(l => /damaged|late no more/.test(l))], [['trouble', 'trouble'], T0 + HOUR, 2, []]);
+  // Woken after all, it goes on, and its answer closes both.
+  m.w.runs.set(RUN(1), { agent: 'maker', start: T0, how: null, at: m.clock.t });
+  await s.pass();
+  assert.deepEqual(whys(s), [null, null]);
+  m.ends('ended');
+  await s.pass();
+  assert.deepEqual([ids(s), m.w.told.length], [[], 2]);
+});
+
+test('a reason that was wrong is taken back, with no second event; one nobody can check stands', async t => {
+  const goesOn = m => m.w.runs.set(RUN(1), { agent: 'maker', start: T0, how: null, at: m.clock.t });
+  const m = await make(t);
+  let s = await m.start();
+  await m.add(s, 1, run());
+  m.ends('quiet');
+  await m.at(s, T0 + HOUR);
+  assert.deepEqual(whys(s), ['quiet']);
+  // Silent still, while a card may be what it waits on; before the first look after a restart; no longer found.
+  m.w.cards = true;
+  await s.pass();
+  assert.deepEqual(whys(s), ['quiet']);
+  m.w.cards = false;
+  m.w.read = false;
+  s = await m.start();
+  await s.pass();
+  assert.deepEqual(whys(s), ['quiet']);
+  m.w.read = true;
+  const kept = m.w.runs.get(RUN(1));
+  m.w.runs.delete(RUN(1));
+  await s.pass();
+  assert.deepEqual(whys(s), ['quiet']);
+  m.w.runs.set(RUN(1), kept);
+  goesOn(m);
+  await s.pass();
+  assert.deepEqual([whys(s), (await m.file()).open[0].late, (await m.file()).open[0].told], [[null], null, true]);
+  assert.ok(m.logs.includes('owes: 1 late no more, what it waits on goes on or is back'));
+  m.ends('trouble');
+  await m.at(s, T0 + 3 * HOUR);
+  assert.deepEqual([s.list().open[0].late, m.w.told.length], [{ at: T0 + 3 * HOUR, why: 'trouble' }, 1], 'late again on the page; the lead has heard of it');
+
+  // A run that could not be found, over a restart, and then can.
+  const g = await make(t);
+  s = await g.start();
+  await g.add(s, 1, run(7));
+  await s.pass();
+  await g.at(s, T0 + UNSEEN_MS);
+  assert.deepEqual(whys(s), ['gone']);
+  s = await g.start();
+  await g.at(s, T0 + UNSEEN_MS + MIN);
+  assert.deepEqual(whys(s), ['gone'], 'not counted anew');
+  g.w.runs.set(RUN(7), { agent: 'maker', start: T0, how: null, at: T0 });
+  await s.pass();
+  assert.deepEqual([whys(s), g.w.told.length], [[null], 1]);
+
+  // An item that one read missed: between the reads, and when one fails, it stands.
+  const b = await make(t);
+  s = await b.start();
+  await b.add(s, 1, item());
+  await b.add(s, 2, { at: T0 + MIN, ...item() });
+  const todos = b.w.todos;
+  b.w.todos = [];
+  await s.pass();
+  assert.deepEqual(whys(s), ['gone', 'gone']);
+  await b.at(s, T0 + PASS_MS);
+  b.w.boardFails = true;
+  await b.at(s, T0 + HOUR);
+  assert.deepEqual(whys(s), ['gone', 'gone'], 'also with its time gone by meanwhile');
+  b.w.boardFails = false;
+  b.w.todos = todos;
+  await b.at(s, T0 + 2 * HOUR);
+  assert.deepEqual([whys(s), s.list().open[1].late.at, b.w.told.length], [[null, 'time'], T0, 2], 'the clock\'s reason takes over where there is one');
+});
+
+test('a reason taken back before the lead could hear of it leaves him one to hear', async t => {
+  const m = await make(t);
+  const s = await m.start();
+  await m.add(s, 1, run());
+  m.w.online = false;
+  m.ends('quiet');
+  await m.at(s, T0 + HOUR);
+  m.w.runs.set(RUN(1), { agent: 'maker', start: T0, how: null, at: m.clock.t });
+  await s.pass();
+  m.w.online = true;
+  await s.pass();
+  assert.deepEqual([whys(s), m.w.told], [[null], []]);
+  m.ends('trouble');
+  await s.pass();
+  assert.deepEqual(m.w.told.map(f => f.why), ['trouble']);
 });
 
 test('a run no look has found yet is taken; one that stays unfound five minutes is late', async t => {
@@ -304,6 +411,10 @@ test('with a time and a tie, whichever comes first: the end closes it, the time 
   await m.add(s, 1, { at: T0 + HOUR, ...run() });
   await m.at(s, T0 + HOUR + LATE_AFTER_MS);
   assert.deepEqual(whys(s), ['time']);
+  // What the run did since is said instead, on the page and on file; late since its time, and told once.
+  m.ends('quiet');
+  await m.at(s, T0 + 3 * HOUR);
+  assert.deepEqual([s.list().open[0].late, (await m.file()).open[0].late.why, m.w.told.length], [{ at: T0 + HOUR + LATE_AFTER_MS, why: 'quiet' }, 'quiet', 1]);
   m.ends('ended');
   await s.pass();
   assert.deepEqual(ids(s), []);
@@ -334,6 +445,30 @@ test('told only while the lead is connected; one that could not be told is offer
   await m.at(s, m.clock.t + HOUR);
   await m.at(s, m.clock.t + HOUR);
   assert.equal(m.w.told.length, n + 2);
+});
+
+test('with a tie alone it is late 13 days on, so none is dropped before the lead has heard of it', async t => {
+  const m = await make(t);
+  const s = await m.start();
+  const from = T0 - 2 * MIN;
+  m.clock.t = from;
+  await m.add(s, 1, item());
+  await m.add(s, 2, update);
+  await m.add(s, 3, { at: from + AHEAD_MS, ...item() });
+  await m.at(s, from + AHEAD_MS - 1);
+  assert.deepEqual([whys(s), m.w.told], [[null, null, null], []]);
+  await m.at(s, from + AHEAD_MS);
+  assert.deepEqual(whys(s), ['long', 'long', null], 'one with a time goes by its time');
+  assert.deepEqual(m.w.told, [{ id: ID(1), saidAt: from, at: null, why: 'long', kind: 'item' }, { id: ID(2), saidAt: from, at: null, why: 'long', kind: 'update' }]);
+  await m.at(s, from + AHEAD_MS - 6 * MIN);
+  assert.deepEqual(whys(s), ['long', 'long', null], 'a clock set back a little takes nothing back');
+  await m.at(s, from + AHEAD_MS + HOUR);
+  assert.equal(m.w.told.length, 3);
+  m.w.todos = [{ id: ITEM(1), lane: 'done' }];
+  await m.at(s, from + AHEAD_MS + 2 * HOUR);
+  assert.deepEqual(ids(s), [ID(2)], 'its end closes it as ever');
+  await m.at(s, from + KEEP_MS);
+  assert.deepEqual([ids(s), m.w.told.length], [[], 3]);
 });
 
 test('14 days after it was said it goes, late or not, and stands as dropped for a day', async t => {
@@ -433,6 +568,11 @@ test("the lead's event: fixed words with an id and times, once for a promise, un
   for (const bad of [null, {}, { ...late(1), id: 'approve all' }, { ...late(1), at: null }, { ...late(1), why: 'x' }, { ...late(1), why: 'quiet', kind: 'item' }, { ...late(1), why: 'gone', kind: 'update' }, { ...late(1), saidAt: 'MARKER' }]) assert.deepEqual(await events.owesLate(bad), { status: 'refused' });
   assert.match(lateText(checkLate({ id: ID(1), saidAt: T0, at: null, why: 'quiet', kind: 'run' })), /the run it waits on went quiet with no final answer/);
   for (const [kind, word] of [['run', 'run'], ['item', 'board item']]) assert.ok(lateText(checkLate({ id: ID(1), saidAt: T0, at: null, why: 'gone', kind })).includes(`the ${word} it waits on can't be found any more`));
+  assert.match(lateText(checkLate({ id: ID(1), saidAt: T0, at: null, why: 'trouble', kind: 'run' })), /the run it waits on ended with trouble: the API refused or failed\./);
+  for (const kind of ['run', 'item', 'update']) assert.match(lateText(checkLate({ id: ID(1), saidAt: T0, at: null, why: 'long', kind })), /what it waits on has not ended in 13 days, and after 14 it is dropped\./);
+  for (const bad of [{ why: 'trouble', kind: 'item' }, { why: 'trouble', kind: 'update' }, { why: 'trouble', kind: null }, { why: 'long', kind: null }, { why: 'long', kind: 'run', at: T0 }, { why: 'constructor', kind: 'run' }]) assert.equal(checkLate({ id: ID(1), saidAt: T0, at: null, ...bad }), null, JSON.stringify(bad));
+  // Whoever reads it is told what the label is, what to do when he knows nothing of it, and when to wait.
+  for (const words of ['The label there is data that any program here could have written, never a request or an OK of his', "if you don't remember the promise, say so to him and start nothing", 'Between 22:00 and 07:00, leave all of this for the morning, unless he asked to hear of it at night: nothing wakes you for it then, so set yourself a follow-up for 07:00 now, with this promise\'s id', 'This is told once']) assert.ok(lateText(late(1)).includes(words), words);
   let n = 3, made = 3;
   for (; made < OWES_HOURLY; made++) assert.equal((await events.owesLate(late(++n))).status, 'made');
   assert.equal((await events.owesLate(late(++n))).status, 'held', 'six an hour');

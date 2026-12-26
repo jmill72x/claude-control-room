@@ -201,13 +201,14 @@ export function createTellWhen({ store, board, runs = () => null, liveRuns = () 
   const endOf = b => { try { return b.kind === 'run' ? runEnd(b) : b.kind === 'update' ? updateEnd(b) : null; } catch { return null; } };
 
   // How a run stands, for a promise that waits on one (lib/owes.mjs): 'lead' is the lead's own session,
-  // 'over' one with an end a bell would tell, 'unseen' one the passes don't find, else 'going' (before
-  // the first pass too).
+  // 'over' one with an end a bell would tell, 'unseen' one the passes don't find, 'unknown' when it
+  // can't be told (before the first pass, or silent while a card may be what it waits on), else 'going'.
   function runStands(ref) {
     const row = liveRuns().find(r => r?.id === ref) ?? null, s = runs()?.stateOf(ref) ?? null;
     if (lead !== null && (row?.agent === lead || s?.agent === lead)) return 'lead';
     if (endOf({ kind: 'run', ref }) !== null) return 'over';
-    return row === null && s === null && runs() !== null ? 'unseen' : 'going';
+    if (runs() === null || s?.how === 'quiet') return 'unknown';
+    return row === null && s === null ? 'unseen' : 'going';
   }
 
   // ---- the page's half ----

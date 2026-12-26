@@ -68,6 +68,27 @@ test('after one that was not taken no other is made until he acknowledged someth
   assert.equal((await slow.tell(line())).status, 'made', 'a cursor that never moves again does not end it for good');
 });
 
+test('after a second in a row the hour is kept whatever he acknowledges, so a channel that is always late costs two tries an hour at most', async () => {
+  const w = pretend({ takes: () => false });
+  const late = () => { w.cursor = w.made.length * 10 + 5; }; // the line itself, a moment past the wait
+  await w.tell(line()); late();
+  w.t += 10 * MIN;
+  assert.equal((await w.tell(line())).taken, false, 'he acknowledged something since: tried again');
+  const second = w.t; late();
+  for (let i = 0; i < 5; i++) { w.t += 10 * MIN; assert.deepEqual(await w.tell(line()), { status: 'untaken' }); }
+  w.t = second + RETRY_MS - 1;
+  assert.deepEqual(await w.tell(line()), { status: 'untaken' });
+  w.t += 1;
+  assert.equal((await w.tell(line())).taken, false);
+  late(); w.t += 10 * MIN;
+  assert.deepEqual([await w.tell(line()), w.made.length], [{ status: 'untaken' }, 3], 'a third keeps its hour too');
+  w.t += RETRY_MS; w.takes = () => true;
+  assert.equal((await w.tell(line())).taken, true);
+  w.takes = () => false;
+  await w.tell(line()); late(); w.t += 10 * MIN;
+  assert.equal((await w.tell(line())).status, 'made', 'one that was taken starts the count anew');
+});
+
 test('a tapped one and every other line are as they were: whatever became of it is the answer', async () => {
   const w = pretend({ takes: () => { throw new Error('not asked'); } });
   assert.deepEqual(await w.tell(line({ timed: undefined })), { status: 'made', id: 'm1', seq: 10 });

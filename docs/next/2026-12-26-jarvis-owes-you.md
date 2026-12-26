@@ -6,9 +6,9 @@ What the lead said he would tell the owner stands on the Overview until he has. 
 
 - **The lead's saved follow-ups do not feed the list; one command of his writes both, under one id.** That file was weighed first, since a promise with a time already is a follow-up. Against it: a follow-up's words are a note to himself, not what the owner will hear; many were never promised to him; each needs a time, so one that waits on a run or an update has no place there; and any program may write the file unchecked. So the server never reads it, and the caller gives the id: the follow-up's own. The promise is still written once.
 - **A time or a tie is required.** The owner's rule is that "I'll tell you when" is only said when something will wake the lead then. The server can't see that something is set, but it can refuse a promise that nothing would ever call in.
-- **A run that went quiet keeps its line, as late.** The plan lets a line go when its run ends. Quiet is no end the lead hears of, so closing it there would hide the very promise nobody kept. The same for a run that can't be found, and a board item that is gone.
+- **A run that went quiet keeps its line, as late.** The plan lets a line go when its run ends. Quiet is no end the lead hears of, so closing it there would hide the very promise nobody kept. The same for a run that can't be found, a board item that is gone and, since [the small points of its review](2026-12-26-small-points-of-two-reviews.md), a run that ended with trouble.
 - **Late from a quarter of an hour past the time,** so the follow-up that fires then can deliver before the page calls it late. Due at most 13 days ahead, so that the last one can still be late, and be seen late, before the 14 days are over.
-- **The late event goes at night too.** It wakes the lead, not a device; what he may send at night is his own rule.
+- **The late event goes at night too.** It wakes the lead, not a device; what he may send at night is his own rule, and the event's words say it.
 - **No row in "Try it once" and none in Switches.** There is nothing to tap. It turns off by the program not calling.
 
 **Next**

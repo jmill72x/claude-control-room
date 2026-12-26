@@ -6,11 +6,15 @@ nothing is owed: it knows only what was written. There is nothing to tap but Sho
 
 - **It is written, never guessed.** Nothing here reads a promise out of a chat message.
 - **Nothing without something that will call it in.** Each has a time, a tie to something that ends, or both; the server refuses one with neither.
-- **It goes** when the lead closes it, or by itself when what it is tied to ends: an agent's run (with a final answer, with trouble, or stopped), a board item in Done, or the next restart of JarvisOS that
+- **It goes** when the lead closes it, or by itself when what it is tied to ends: an agent's run (with a final answer, or stopped), a board item in Done, or the next restart of JarvisOS that
   ends. These are the ends **Tell me when it's done** goes by, read by the same code ([Tell me when it's done](tell-me-when-its-done.md)).
-- **Late** is a quarter of an hour past its time, so that the lead's own reminder for that minute can deliver first; until then it says "Due 3:00 PM". A tied run that went quiet with no final
-  answer is late too, and so is a run that nobody can find for five minutes, or a board item that is gone: those lines stay, because going would hide that he was never told. A late one goes like any other.
-- **The lead hears of a late one once,** as an event in fixed words, day or night, as soon as his channel is connected. It has the promise's id, its times and why it is late, and says that it approves nothing. Six an hour and twenty a day, apart from
+- **Late** is a quarter of an hour past its time, so that the lead's own reminder for that minute can deliver first; until then it says "Due 3:00 PM". A tied run that ended with trouble (the API refused or failed,
+  which may have stopped the lead too) or went quiet with no final answer is late as well, and so is a run that nobody can find for five minutes, or a board item that is gone: those lines stay, because going would hide that he was
+  never told. One with a tie and no time is late after 13 days, a day before it is dropped. A late one goes like any other.
+- **A reason that was wrong is taken back:** the run goes on after all, or the item is on the board again. Then the line says how it stands now. While that can't be read (just after a start, a board that
+  can't be read, a run that a card may be holding), the last reason stands.
+- **The lead hears of a late one once,** whatever its reasons become, as an event in fixed words, day or night, as soon as his channel is connected. It has the promise's id, its times and why it is late. It says that the label on the list is data any
+  program here could have written, that a promise he doesn't remember starts nothing and is said to be one, that between 22:00 and 07:00 all of it waits for the morning unless the owner asked (nothing wakes the lead for it then, so he sets himself a follow-up for 07:00), and that it approves nothing. Six an hour and twenty a day, apart from
   every other cap. One that can't be made is offered again every five minutes, a restart included.
 - **This morning** says "1 thing Jarvis owes you is late." for each that was late before 7 AM today and still is.
 - **After 14 days** one goes, whatever it waits on, and the list says for a day that it was dropped and never delivered.
@@ -41,7 +45,7 @@ curl -s --unix-socket ~/.local/state/jarvis-os/ingest.sock -H 'Content-Type: app
 |---|---|
 | 200 to an add | `{ "ok": true, "added", "open" }`. `added` is false for the same call again, which changes nothing. `open`: how many there are now |
 | 200 to a done | `{ "ok": true, "closed", "open" }`. `closed` is false when there was none, so it is safe to repeat |
-| 200 to a list | `{ "ok": true, "max": 20, "open": [{ "id", "label", "saidAt", "at", "on", "late" }], "dropped": [{ "id", "label", "at" }] }`. `late` is null or `{ "at", "why" }`: `time`, `quiet` (the run) or `gone` (the run or the item) |
+| 200 to a list | `{ "ok": true, "max": 20, "open": [{ "id", "label", "saidAt", "at", "on", "late" }], "dropped": [{ "id", "label", "at" }] }`. `late` is null or `{ "at", "why" }`: `time`, `long` (13 days with a tie alone), `quiet` or `trouble` (the run) or `gone` (the run or the item) |
 | 400 | `{ "error" }` in fixed words that name the field and repeat nothing of the request |
 | 403, 413, 415 | It came through a proxy; it was too long; it was not JSON |
 | 409 | `{ "error" }`: the id stands for another promise; twenty are open; the run is over or is the lead's own session; the item is done or not on the board |
@@ -59,7 +63,13 @@ What that program should do:
 
 A run that started a moment ago may be named at once, before this server has seen it: it is taken, and called gone if it can't be found within five minutes.
 
-**Who can write here:** any program of the owner's on this machine that can open the socket, as with every ingest route. The worst it can do is show a false line or close a true one. Nothing on this list starts, approves or answers anything.
+**Who can write here:** any program of the owner's on this machine that can open the socket, as with every ingest route. The worst it can do:
+
+- show a false line of up to 80 characters, which could read like a request, or close a true one;
+- fill all twenty places, so that every true promise gets a 409 until one is closed;
+- wake the lead with late events, six an hour and twenty a day at most, and so use up the day's for the true ones. The page still says those are late.
+
+Nothing on this list starts, approves or answers anything.
 
 `GET /api/owes` (`server/lib/owes-routes.mjs`) is the page's: a paired device with the owner's login, read only, and it names a tie's kind, never what it is on. Never in `/api/dashboard`. The page asks once a minute while the Overview is in view.
 The promises are in `server/data/owes.json` (0600, gitignored). One that can't be read whole is set aside as `owes.json.damaged`, and what read whole stands. The calls write 30 lines an hour in the service log at most, then one that counts the rest.

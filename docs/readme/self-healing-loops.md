@@ -334,7 +334,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
     card or prompt of any kind is open, nothing is being sent, no fire drill is announced, under way or waiting for its answers, no Restart Jarvis is running, no release of the lead's programs runs (see "Release from the phone"),
     **the lead's channel is connected** (what `GET /api/health` says of it), and no pairing, passkey set-up or Face ID check is open (`timedHoldOf` in
     `server/lib/heal-restart.mjs`); and, since the review of 2026-12-25, nothing is attached to a message that is not sent yet and no answer is inside its Undo (`dayHoldOf`, the two the day's yes waits for). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
-    again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on.
+    again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on. The card is there again at once, for a tap.
     **The lead's channel must have taken the line that tells him first**: stored, and acknowledged as a line of its own within 5 s ([Did it come back](did-it-come-back.md)). With his events off or past
     their cap, a failure, or no acknowledgement in time, it is called off the same way: that line is what his own watch over the restart starts from. The card and the line on the Overview say so. A tapped
     restart does not wait for it.

@@ -15,7 +15,7 @@ An update that nobody taps for restarts this server by the owner's yes, for the 
 - **Taken, not sent and not the cursor.** Sent proves a stream, which a hung channel has too. The delivery cursor also moves past lines that were passed over. The mark on the stored event is set by the acknowledgement alone.
 - **In a summary is not taken.** A channel that comes back inside the 5 seconds gets what waited as one line, which lists the first ten and may leave this one out. Then it is called off and tried again.
 - **Five seconds.** The channel is on this Mac and answers in milliseconds.
-- **After a line that was not taken, no other for an hour** unless the channel acknowledges something later. Each try costs two of the lead's lines (it goes, it was called off), and a night of tries would use up the day's.
+- **After a line that was not taken, no other for an hour** unless the channel acknowledges something later. Each try costs two of the lead's lines (it goes, it was called off), and a night of tries would use up the day's. After a second in a row the hour holds whatever he acknowledges ([the small points of its review](2026-12-26-small-points-of-two-reviews.md)).
 - **Still ten minutes between tries,** as for every other reason. The page and `day.held` say why in the meantime.
 - **The morning's push takes the place of the card's own** and is outside its caps: one a morning at most, only for the commit that waited, and not when he turned the yes off himself.
 

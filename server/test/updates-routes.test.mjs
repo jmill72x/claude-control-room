@@ -181,7 +181,9 @@ test('server.mjs: one yes, its file beside the sockets, held until the chat is o
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /const updatesYes = createUpdatesYes\(\{ path: join\(homedir\(\), '\.local', 'state', 'jarvis-os', YES_FILE\), approver: id => restartHooks\.approver\(id\), onChange: \(\) => restartLoop\.yesChanged\(\) \}\);\nupdatesYes\.load\(\);/);
   assert.match(src, /timedHold: \(\) => 'not-known', approver: \(\) => null \};/);
-  assert.match(src, /  yes: updatesYes,\n  timedHold: \(\) => restartHooks\.timedHold\(\),\n/);
+  assert.match(src, /  yes: updatesYes,\n  timedHold: \(\) => restartHooks\.timedHold\(\),\n  leadHears: \(\) => restartHooks\.leadHears\(\),\n/);
+  assert.match(src, /leadHears: \(\) => false, tell/, 'until the chat is up nobody hears');
+  assert.match(src, /\n  restartHooks\.leadHears = \(\) => socketRouter\.channelLine\(\)\.connected;\n/);
   assert.match(src, /restartHooks\.timedHold = \(\) => timedHoldOf\(\{\n    cards: \(\) => drillChecks\.cards\(\),\n    drill: \(\) => drill\.busy\(\),\n    recovering: \(\) => recover\.view\(\)\.running !== null,\n    hears: \(\) => socketRouter\.channelLine\(\)\.connected,\n    faceId: \(\) => machineAsks\.view\(\) !== null \|\| stepUp\.waiting\(\) \|\| chatDevices\.pairing\(\)\n  \}\);/);
   assert.match(src, /restartHooks\.approver = id => chatDevices\.list\(\)\.some\(d => d\.id === id && !d\.revokedAt && d\.approver === true\);/);
   assert.match(src, /createUpdatesRoutes\(\{ yes: updatesYes, offer: \(\) => restartLoop\.letInUntil\(\), stepUp, devices: chatDevices,/);

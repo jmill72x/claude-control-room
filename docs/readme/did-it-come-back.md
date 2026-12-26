@@ -26,8 +26,8 @@ A line that went out folded into a summary with others is not taken, since a sum
 **When it can't be told:**
 
 - The update waits, the version from before keeps running, and the card and the Overview's line say "Jarvis could not be told of it first, so nobody would have watched it come back" (or "Jarvis is not connected…"). In `GET /api/loops` that is `day.held`.
-- It is tried again ten minutes on, and so on. After a line that was not taken, no new one is made until the channel acknowledges something later, or an hour has passed, so that a channel that hangs does not use up the day's lines.
-- The owner gets one push after an hour, by either yes, never between 10 PM and 7 AM. By the night's yes, a wait that was still on when the night ended is said in the morning, in place of the card's own push.
-- **Update now is never held by any of this.** A tapped update goes in as before, whether the lead hears of it or not.
+- It is tried again ten minutes on, and so on. After a line that was not taken, no new one is made until the channel acknowledges something later, or an hour has passed, so that a channel that hangs does not use up the day's lines. After a second one in a row only the hour counts, for a channel that acknowledges each line too late.
+- The owner gets one push after an hour, by either yes, never between 10 PM and 7 AM. By the night's yes, a wait that was still on when the night ended is said in the morning, in place of the card's own push. Another reason that holds the update meanwhile, such as an open card, ends that wait only once the channel is there and the last line was taken. That push counts as the card's own for the commit it was about, so no second one follows, unless it reached nobody.
+- **Update now does not wait for the lead.** A tapped update goes in as before, whether he hears of it or not. Only while a try by a yes is under way is a tap refused, since that try has the card: some seconds, or up to two minutes while the page still sends something. The card is back the moment a try is called off.
 
 Tests: `server/test/restart-line.test.mjs`, `server/test/channel-health.test.mjs`, `server/test/heal-timed.test.mjs`. The choices and what was checked: [the build's notes](../next/2026-12-26-did-it-come-back.md).
