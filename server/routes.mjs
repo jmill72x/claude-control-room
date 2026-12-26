@@ -712,11 +712,12 @@ export function createIngestHandler(deps) {
 // the key out, and the page shows no banner.
 // `channelLine()` is the channel socket's word on whether the lead hears (lib/chat-socket.mjs),
 // for GET /api/health; null, or one that throws, is "can't say" (lib/channel-health.mjs).
+// `running()` is the commit this process started on and when, for the same answer.
 // `onIngestRefusal({ route, proxied })` hears each ingest post this port refused (the
 // route, and whether a proxy header came with it; nothing of the request else): server.mjs
 // turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
 // `onBoardRefusal`: not awaited, a failure logged once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, cardCount = null, channelLine = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, cardCount = null, channelLine = null, running = null, clock = () => Date.now(), setTimer = undefined }) {
   let switchFailed = false;
   const discordSwitchView = () => {
     if (typeof discordSwitch !== 'function') return null;
@@ -925,7 +926,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       // The watchdog's self-check. Touches nothing but the listener itself:
       // the question it answers is "is anyone answering this port". A caller on this
       // machine is also told whether the lead's channel is connected (lib/channel-health.mjs).
-      if (req.method === 'GET' && path === '/api/health') return json(res, 200, healthAnswer(req, channelLine));
+      if (req.method === 'GET' && path === '/api/health') return json(res, 200, healthAnswer(req, channelLine, running));
 
       if (req.method === 'GET' && path === '/api/dashboard') {
         const now = Date.now();

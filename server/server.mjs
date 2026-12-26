@@ -26,6 +26,7 @@ import { createHealLedger } from './lib/heal-ledger.mjs';
 import { createHealRunner } from './lib/heal-runner.mjs';
 import { createMissedRunLoops } from './lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, runSelfRestart, createCheckoutReader } from './lib/heal-programs.mjs';
+import { createRestartTell, ownLineTaken } from './lib/restart-line.mjs';
 import { createRestartLoop, timedHoldOf, dayHoldOf, TELL_GRACE_MS, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
 import { createHealTaps } from './lib/heal-routes.mjs';
 import { createUpdatesYes, YES_FILE } from './lib/updates-yes.mjs';
@@ -977,6 +978,8 @@ const api = createHandler({
   // GET /api/todos/archive says the archive's setting (null: off).
   archiveDays: archiveSettings.days,
   channelLine: () => channelLine?.() ?? null,
+  // The restart loop read the commit once, at start; null where it couldn't, or without git-read.
+  running: () => ({ commit: restartLoop.commit(), startedAt: STARTED_AT }),
   // `discordSwitch` in /api/dashboard: the Discord switch's watch's view (below).
   discordSwitch: () => discordSwitchView(),
   // `cardCount` in /api/dashboard: the last days' approval cards by kind, numbers only.
@@ -1369,11 +1372,13 @@ if (chatSettings.on && socketsReady) {
   bundleStore = chatStore;
   // What the board token's first read had to tell, from before there were events.
   flushBoardTold(boardTold, what => events.board(what));
-  restartHooks.tell = async line => {
-    const r = await events.restart(line);
-    if (line.kind === 'going' && r.status === 'made') await new Promise(ok => { setTimeout(ok, TELL_GRACE_MS); });
-    return r;
-  };
+  // A "goes down now" by a yes waits until the lead's channel has taken it (lib/restart-line.mjs).
+  restartHooks.tell = createRestartTell({
+    make: line => events.restart(line),
+    told: id => ownLineTaken(chatStore.get(id)),
+    cursor: () => chatStore.deliveredSeq,
+    graceMs: TELL_GRACE_MS
+  });
   // Each other holder of the events module gets only the call it uses (Ultron's 12-16 L3).
   const eventsFor = {
     channel: { deliverable: (m, at) => events.deliverable(m, at) },

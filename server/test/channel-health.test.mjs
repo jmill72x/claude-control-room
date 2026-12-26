@@ -259,6 +259,41 @@ test('it always answers 200 with ok true: no chat, a line that throws, one of an
   assert.deepEqual(healthAnswer(LOCAL, router.channelLine), { ok: true, channel: { connected: false, since: iso(T0), version: null } });
 });
 
+const FULL = 'ab12cd3'.padEnd(40, '4');
+test('which commit runs and since when: for a caller on this machine alone; what can\'t be read is null, and never a failed answer', async () => {
+  const running = () => ({ commit: FULL, startedAt: T0 });
+  const line = () => ({ connected: true, since: T0, version: '0.4.16' });
+  const said = { commit: 'ab12cd3', startedAt: iso(T0) };
+  assert.deepEqual(healthAnswer(LOCAL, line, running), { ok: true, channel: { connected: true, since: iso(T0), version: '0.4.16' }, server: said });
+  assert.deepEqual(healthAnswer(LOCAL, () => { throw new Error('x'); }, running), { ok: true, channel: null, server: said }, 'the two parts don\'t cost each other');
+  // The readers there are go by these, in this order (LINE_PROBE and the watchdog): what is new comes after.
+  assert.ok(JSON.stringify(healthAnswer(LOCAL, line, running)).startsWith(CASES[0].body.slice(0, -1)));
+  assert.equal(word(JSON.stringify(healthAnswer(LOCAL, line, running))), 'connected');
+  const nothing = { commit: null, startedAt: null };
+  for (const [odd, want] of [
+    [() => ({ commit: null, startedAt: T0 }), { commit: null, startedAt: iso(T0) }],
+    [() => ({ commit: 'ab12cd3', startedAt: 'soon' }), nothing], // not a whole commit
+    [() => ({ commit: `${FULL}\n`, startedAt: NaN }), nothing],
+    [() => ({ commit: { toString: () => FULL }, startedAt: Infinity }), nothing],
+    [() => null, nothing], [() => undefined, nothing], [() => { throw new Error('x'); }, nothing],
+    [() => ({ get commit() { throw new Error('x'); }, startedAt: T0 }), nothing]
+  ]) assert.deepEqual(healthAnswer(LOCAL, null, odd).server, want, String(odd));
+  // Everybody else: to the byte what it was. Nor is it asked for them.
+  const never = () => { throw new Error('asked'); };
+  for (const headers of [{ host: 'mini.example.ts.net' }, { host: '100.64.0.1:8322' }, {}, ...PROXY_HEADERS.map(h => ({ host: '127.0.0.1:8322', [h]: 'x' }))]) {
+    assert.equal(JSON.stringify(healthAnswer({ headers }, never, never)), '{"ok":true}', JSON.stringify(headers));
+  }
+  // Over the route.
+  const page = await listen(createHandler({ cache: null, todos: null, config: null, running }));
+  try {
+    const port = page.address().port;
+    assert.deepEqual((await ask(port)).json, { ok: true, channel: null, server: said });
+    assert.equal((await ask(port, { headers: { host: 'mini.example.ts.net' } })).text, '{"ok":true}');
+  } finally { page.closeAllConnections(); await new Promise(r => page.close(r)); }
+  const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /^ {2}running: \(\) => \(\{ commit: restartLoop\.commit\(\), startedAt: STARTED_AT \}\),$/m, 'what the restart loop read once, at start');
+});
+
 test('the server hands the route its own channel socket, read at each ask (source test)', () => {
   const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
   const api = src.slice(src.indexOf('const api = createHandler({'), src.indexOf('\n});', src.indexOf('const api = createHandler({')));

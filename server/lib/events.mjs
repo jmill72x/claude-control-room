@@ -1080,8 +1080,9 @@ export function createEvents({
       if (made.length >= daily || made.filter(e => at - e.at < HOUR).length >= hourly) return { status: 'held' };
       ledger.restarts[key] = at;
       await save();
+      let m;
       try {
-        await append({ source: SERVER_SOURCE, type: 'heads-up', text: restartText(fields, at), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: RESTART_LEDGER, restart: c.kind });
+        m = await append({ source: SERVER_SOURCE, type: 'heads-up', text: restartText(fields, at), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: RESTART_LEDGER, restart: c.kind });
       } catch (err) {
         delete ledger.restarts[key];
         await save();
@@ -1090,7 +1091,8 @@ export function createEvents({
       }
       await save();
       log(`events: one made for the lead: the server's restart (${c.kind}${c.from === null ? '' : `, ${c.from} to ${c.to}`})`);
-      return { status: 'made' };
+      // Which one it is, for the line that must be taken before the server goes down (lib/restart-line.mjs).
+      return c.kind === 'going' && c.timed === true ? { status: 'made', id: m?.id ?? null, seq: m?.seq ?? null } : { status: 'made' };
     });
   }
 

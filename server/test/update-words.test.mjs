@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WHY_WORDS, CLASS_WORDS, outcomeWords } from '../lib/heal.mjs';
 import {
-  RESTART, CLASS, ACTIONS, RESTART_PAGE, NOT_IN_PAGE, NOT_IN, restartPush, notRestartedPush, TIMED_WAITS, timedWaitsWords, heldPush, dayStoppedPush
+  RESTART, CLASS, ACTIONS, RESTART_PAGE, NOT_IN_PAGE, NOT_IN, restartPush, notRestartedPush, TIMED_WAITS, timedWaitsWords, heldPush, LEAD_DEAF, deafPush, dayStoppedPush
 } from '../lib/heal-restart.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import { END_WHY } from '../lib/updates-yes.mjs';
@@ -47,6 +47,8 @@ test('what reaches his phone about an update says update, and says what still ru
     update(heldPush(T0, timedWaitsWords(k)), k);
     assert.match(heldPush(T0, timedWaitsWords(k)), /^A JarvisOS update has waited since 11:42 AM to go in by itself: /, k);
   }
+  assert.deepEqual([...LEAD_DEAF], ['no-channel', 'not-told']);
+  for (const k of LEAD_DEAF) { assert.ok(HELD_WHYS.includes(k)); update(deafPush(T0, WHY_WORDS[k]), k); }
   let pushes = 0;
   for (const k of Object.keys(DAY_END_WHY)) { const p = dayStoppedPush(k); if (p === null) continue; pushes++; update(p, k); assert.match(p, /^Updates no longer go in by themselves by day: .* They wait for your tap, as before\. /, k); }
   assert.deepEqual([pushes, dayStoppedPush('owner'), dayStoppedPush('trouble')], [Object.keys(DAY_END_WHY).length - 2, null, null], 'his own tap needs none, and an update\'s trouble has its page');

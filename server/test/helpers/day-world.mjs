@@ -79,7 +79,7 @@ export async function world(t, { at: start = NOON, withDay = true } = {}) {
         if (w.made.has(key)) return { status: 'known' };
         if (w.tellAnswer === 'made') w.made.add(key);
         w.told.push(line); w.onTell?.(line);
-        return { status: w.tellAnswer };
+        return { status: w.tellAnswer, ...(line.kind === 'going' && line.timed && w.tellAnswer === 'made' ? { taken: true } : {}) }; // lib/restart-line.mjs
       },
       notify: async (m, o) => { w.pushes.push([m, o?.priority]); },
       defer: (fn, ms) => { const d = { fn, at: w.clock.t + ms, done: false }; p.timers.push(d); return d; }

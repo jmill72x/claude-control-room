@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { world, settle, tappedLine, at, NOON, MIN, HOUR, A, B, C, D, PHONE } from './helpers/day-world.mjs';
-import { RESTART, CLASS, RESTART_PAGE, TIMED_AGAIN_MS, KICK_DELAY_MS, CHECKOUT_OFF, HELD_LEAD_MS, HELD_OWNER_MS, TIMED_WAITS, dayHoldOf, timedHoldOf, timedWaitsWords, heldPush, dayStoppedPush } from '../lib/heal-restart.mjs';
+import { RESTART, CLASS, RESTART_PAGE, TIMED_AGAIN_MS, KICK_DELAY_MS, CHECKOUT_OFF, HELD_LEAD_MS, HELD_OWNER_MS, TIMED_WAITS, dayHoldOf, timedHoldOf, timedWaitsWords, heldPush, deafPush, restartPush, dayStoppedPush } from '../lib/heal-restart.mjs';
 import { RESTARTS_PER_DAY, TIMED_RESTARTS_PER_DAY, WHY_WORDS, withLoopParts } from '../lib/heal.mjs';
 import { checkRestart, restartText } from '../lib/restart-text.mjs';
 import { DAY_WORDS, DAY_END_WHY, DAY_START_WHY } from '../lib/updates-day.mjs';
@@ -1017,6 +1017,24 @@ test('a look counts only once the commit is pushed: one made minutes ago and pus
   assert.deepEqual(e.runs, [B]);
 });
 
+test('a wait by day for a lead who can\'t be told is no night\'s: once he turned the day off, the card is pushed as ever', async t => {
+  const w = await world(t, { at: at(22, 20, 0) });
+  const p = await w.start();
+  await p.allow();
+  await p.turnOn();
+  w.clock.t = at(23, 15, 0); // the night's yes ended by time hours ago, with nothing due
+  await p.looks(1);
+  assert.equal(p.yes.current().ended.why, 'time');
+  w.hold = 'no-channel';
+  w.land(B);
+  await p.looks(30);
+  assert.deepEqual([w.runs, w.pushes], [[], []]);
+  await p.day.stop({ id: p.day.current().id });
+  await settle();
+  await p.looks(2);
+  assert.deepEqual(w.pushes, [[restartPush(1), 'default']]);
+});
+
 test('an update that waits is said: on the day\'s line since when and for what, to the lead once after 15 minutes, to him once after an hour', async t => {
   assert.deepEqual([HELD_LEAD_MS, HELD_OWNER_MS], [15 * MIN, HOUR]);
   const w = await world(t);
@@ -1037,8 +1055,8 @@ test('an update that waits is said: on the day\'s line since when and for what, 
   assert.deepEqual(w.pushes, [], 'under an hour he is not');
   w.hold = 'no-channel'; // what it waits for now is what is said
   await p.looks(1);
-  assert.deepEqual(w.pushes, [[heldPush(since, WHY_WORDS['no-channel']), 'default']]);
-  assert.match(w.pushes[0][0], /^A JarvisOS update has waited since 12:10 PM to go in by itself: Jarvis is not connected, so he would not hear of the update\. The line at the top of the Overview says so until it is in, and Jarvis is told as well\.$/);
+  assert.deepEqual(w.pushes, [[deafPush(since, WHY_WORDS['no-channel']), 'default']]);
+  assert.match(w.pushes[0][0], /^A JarvisOS update has waited since 12:10 PM to go in by itself: Jarvis is not connected, so he would not hear of the update\. JarvisOS runs on the version from before; the update's card in Needs you has Update now\.$/, 'and not that Jarvis is told as well');
   assert.doesNotMatch(w.pushes[0][0], /restart/i);
   const asks = w.asks;
   await p.looks(150);

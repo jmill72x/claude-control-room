@@ -335,16 +335,16 @@ T2 loops run, and loop 3's checkout reader), the first pass in
     **the lead's channel is connected** (what `GET /api/health` says of it), and no pairing, passkey set-up or Face ID check is open (`timedHoldOf` in
     `server/lib/heal-restart.mjs`); and, since the review of 2026-12-25, nothing is attached to a message that is not sent yet and no answer is inside its Undo (`dayHoldOf`, the two the day's yes waits for). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
     again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on.
-    **The line that tells the lead must be stored first** (his events answer `made` or `known` within 2 s). With his events off or past their cap, a failure or no
-    answer in time, it is called off the same way: that line is what his own watch over the restart starts from. The card and the line on the Overview say so. A tapped
+    **The lead's channel must have taken the line that tells him first**: stored, and acknowledged as a line of its own within 5 s ([Did it come back](did-it-come-back.md)). With his events off or past
+    their cap, a failure, or no acknowledgement in time, it is called off the same way: that line is what his own watch over the restart starts from. The card and the line on the Overview say so. A tapped
     restart does not wait for it.
     While something holds it, the card says what, in plain words ("It waits for now: Jarvis is not connected, so he would not hear of the update").
   - **Who hears.** The lead: when the yes is given, when it ends and why, and the same lines as after a tap, which say it was the timed yes and no
-    tap; one line when an update has waited 15 minutes to go in, and one, once for a commit and a cause, when a try was called off because the checkout changed under it. The owner: no push for a card that goes in by itself; a restart that needs a look pages as any does. The Overview has one line: on, with
+    tap; one line when an update has waited 15 minutes to go in, and one, once for a commit and a cause, when a try was called off because the checkout changed under it. The owner: no push for a card that goes in by itself, but one when it waits because the lead can't be told, after an hour or in the morning; a restart that needs a look pages as any does. The Overview has one line: on, with
     **Turn off**; "Updated at 11:42 PM" with what went in; in the morning, until noon, "Overnight: updated at 11:42 PM and 1:10 AM".
   - **The way back at the Mac mini:** remove `updates-until.json`; from the next look on it is off. A server that does not come back
-    is not started onto older code by anything here: fix or revert on `main`, as after a tapped restart. Nothing here can say that it did not come back, and
-    at night no alert wakes anybody: the lead checks for himself, from each going line of the timed yes until its "by" time (`NEXT.md`, §196).
+    is not started onto older code by anything here: fix or revert on `main`, as after a tapped restart. Nothing here can say that it did not come back:
+    the lead checks for himself at the "by" time of each going line of the timed yes, by the line that it is back or by the commit that `GET /api/health` names ([Did it come back](did-it-come-back.md)).
 - **A page build is not part of the tap.** A landing that changes only the page has no card: the
   lead builds at once. One that changes both has one card, which says the page has an update too;
   after his tap the *back* line tells the lead that the page waits, and he builds. The server never runs

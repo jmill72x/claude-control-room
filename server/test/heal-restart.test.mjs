@@ -1119,7 +1119,7 @@ test('server.mjs: loop 3 shares the ledger and the switch, reads git through git
     [/const openWrites = createOpenWrites\(\);/, 'what is being sent'],
     [/openCard: \(\) => restartHooks\.openCard\(\),\s*sending: \(\) => openWrites\.count\(\),\s*pageBuild: \(\) => whatsLive\.view\(\)\.page,\s*tell: line => restartHooks\.tell\(line\),/, 'an open card, a send, the page and the lead'],
     [/restartHooks\.openCard = \(\) => chatStore\.openPermissions\(\)\.some\(p => approvals\.view\(p\)\.canAllow\);/, "an open card he could allow, by the chat's own list"],
-    [/flushBoardTold\(boardTold, what => events\.board\(what\)\);\s*restartHooks\.tell = async line => \{\s*const r = await events\.restart\(line\);\s*if \(line\.kind === 'going' && r\.status === 'made'\) await new Promise\(ok => \{ setTimeout\(ok, TELL_GRACE_MS\); \}\);\s*return r;\s*\};/, 'told only once the ledger of events is read, and only through its own call'],
+    [/flushBoardTold\(boardTold, what => events\.board\(what\)\);\s*restartHooks\.tell = createRestartTell\(\{\s*make: line => events\.restart\(line\),/, 'told only once the ledger of events is read, and only through its own call'],
     [/server\.requestTimeout = SERVER_REQUEST_TIMEOUT_MS;\s*openWrites\.watch\(server\);/, "the page's port is watched"],
     [/loops: \{ missed, restart: restartLoop \}/, 'its taps go through the chat']
   ];

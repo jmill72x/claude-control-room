@@ -70,7 +70,8 @@
 //   while the checkout is fit, so pushed; the lead gets one line when a restart by a yes is called
 //   off because the checkout changed under it (CHECKOUT_OFF: once for a commit and a cause), and
 //   one when an update has waited HELD_LEAD_MS; by day the owner gets one push after
-//   HELD_OWNER_MS, never in the quiet hours. And the witness: before the server goes down, the
+//   HELD_OWNER_MS, never in the quiet hours (by the night's yes too when the lead is the one who
+//   can't be told, LEAD_DEAF; in the morning at the latest). And the witness: before the server goes down, the
 //   update's ref goes into each yes's own file, and the next process keeps a yes only when its
 //   file names the open line and no start has taken it yet (`taken`, below).
 //
@@ -110,6 +111,9 @@ export const SEND_LOOK_MS = 250;
 export const SEND_WAIT_MS = 2 * MIN;
 // The lead's line before the restart gets this long to be stored; the restart doesn't hang on it.
 export const TELL_WAIT_MS = 2e3;
+// By a yes it must also be taken by his channel, which gets TAKEN_WAIT_MS (lib/restart-line.mjs):
+// this is longer, so that "not taken" is an answer and only a store that hangs is none.
+export const TELL_TAKEN_WAIT_MS = 8e3;
 // And once stored, this long to reach his channel (server.mjs): a line that hasn't is never sent
 // by the next server, which has news of its own.
 export const TELL_GRACE_MS = 1e3;
@@ -180,6 +184,11 @@ const dayWord = (since, at) => {
   return !(days > 0) ? '' : days === 1 ? ' yesterday' : days < 7 ? ` on ${WEEKDAYS[new Date(since).getDay()]}` : ` on ${new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
 };
 export const heldPush = (since, why, at = since) => `A JarvisOS update has waited since ${clockOf(since)}${dayWord(since, at)} to go in by itself: ${why}. The line at the top of the Overview says so until it is in, and Jarvis is told as well.`;
+// The same, by either yes, when it waits because the lead can't be told: then nobody else can say
+// so, and the line above would promise that he is. By the night's yes too, once: after
+// HELD_OWNER_MS, or in the morning when that falls in the quiet hours.
+export const LEAD_DEAF = Object.freeze(['no-channel', 'not-told']);
+export const deafPush = (since, why, at = since) => `A JarvisOS update has waited since ${clockOf(since)}${dayWord(since, at)} to go in by itself: ${why}. JarvisOS runs on the version from before; the update's card in Needs you has Update now.`;
 // The day's yes ended, and not by his tap or an update's trouble (that one has its own page): once.
 // `unsteady` is said once the update it is about was checked, and not when that update itself
 // needed a look, which pages him (tellStopped).
@@ -319,6 +328,7 @@ export function createRestartLoop({
   let timedAfter = -Infinity; // no restart by the timed yes before this
   let untold = null;        // the yes whose last restart was called off because the lead could not be told
   let lastOff = null;       // the last restart by a yes that was called off: { head, why }
+  let deaf = null;          // the same, while the lead can't be told: { since, why, head, said }
   let held = null;          // an update that is due while a yes counts and is not in: { since, why, head, lead, owner }
   const offSaid = new Set(); // the call-offs the lead has, by yes, cause and commit
   const stopSaid = new Set(); // the day's yeses whose end the owner was pushed
@@ -452,9 +462,28 @@ export function createRestartLoop({
     held ??= { ref: randomBytes(8).toString('hex'), since: null, why: null, off: false, head, lead: false, owner: false };
     held.since ??= at;
     Object.assign(held, { why, off, head });
+    // The part of the wait in which the lead can't be told, which may outlast the night's yes. A
+    // try that is due (null) or minutes off ('soon') ends it no more than it ends the wait.
+    if (LEAD_DEAF.includes(why)) deaf = { since: deaf?.since ?? at, why, head, said: deaf?.said === true };
+    else if (why !== null && why !== 'soon') deaf = null;
   }
-  // Said once for it: to the lead after HELD_LEAD_MS, at any hour; by the day's yes to the owner
-  // after HELD_OWNER_MS, outside the quiet hours. Only a wait that has words: 'soon' is minutes.
+  const pushHeld = async words => {
+    try { await notify(words, { priority: 'default', ntfyTitle: NTFY.updateWaits }); } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); }
+  };
+  // The morning after a night whose update waited because the lead could not be told, with its yes
+  // over by time and no other in its place: the card's push says why it is not in. Null when there
+  // is nothing of that to say. Only for the commit that waited, and once.
+  function missedNight(at, head) {
+    const d = deaf;
+    if (d === null || inQuietHours(at)) return null;
+    deaf = null;
+    const y = yes?.current?.() ?? null;
+    if (d.head !== head || y?.ended?.why !== 'time' || y.until <= d.since || at - d.since < HELD_LEAD_MS || d.said) return null;
+    return deafPush(d.since, whyWords(d.why), at);
+  }
+  // Said once for it: to the lead after HELD_LEAD_MS, at any hour; to the owner after
+  // HELD_OWNER_MS, outside the quiet hours: by the day's yes whatever it waits for, by the night's
+  // when it is that the lead can't be told. Only a wait that has words: 'soon' is minutes.
   async function tellHeld(at) {
     const h = held, a = acting();
     const words = timedWaitsWords(h?.why);
@@ -465,9 +494,12 @@ export function createRestartLoop({
       try { r = await tell({ kind: 'held', ref: h.ref, tappedAt: h.since, at, from: startCommit, to: h.head, why: h.why, ...howOf({ yes: a.id, day: a.byDay }) }); } catch { r = null; }
       if (!['made', 'known', 'refused'].includes(r?.status)) h.lead = false;
     }
-    if (a.byDay && !h.owner && at - h.since >= HELD_OWNER_MS && !inQuietHours(at)) {
+    const cant = LEAD_DEAF.includes(h.why);
+    const from = a.byDay ? h.since : cant ? deaf?.since ?? at : null;
+    if (from !== null && !h.owner && at - from >= HELD_OWNER_MS && !inQuietHours(at)) {
       h.owner = true;
-      try { await notify(heldPush(h.since, words, at), { priority: 'default', ntfyTitle: NTFY.updateWaits }); } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); }
+      if (deaf !== null) deaf.said = true;
+      await pushHeld((cant ? deafPush : heldPush)(from, words, at));
     }
   }
   // The day's yes ended, by something other than his tap or an update's trouble: one push, from
@@ -886,24 +918,26 @@ export function createRestartLoop({
     if (stillSending()) return again();
     // The one line that can reach the lead if nothing comes back. Stored before launchd is
     // asked. It never keeps a tapped restart from happening: the owner is there then. By the timed
-    // yes nobody is, and that line is what the lead's own watch starts from, so without it stored
-    // (his events off, past their cap, failed, or no answer in time) there is no restart (Ultron's
-    // A-M1). It takes a second or two, so all of the above is asked once more after it; he is told
-    // if it is called off after all, also when the line may still reach him.
+    // yes nobody is, and that line is what the lead's own watch starts from, so unless his channel
+    // has acknowledged it (his events off, past their cap, failed, no answer in time, or stored
+    // and not taken: lib/restart-line.mjs) there is no restart (Ultron's A-M1). It takes seconds,
+    // so all of the above is asked once more after it; he is told if it is called off after all,
+    // also when the line may still reach him.
     if (r.told !== true) {
       r.told = true;
       let timer = null;
       const answer = await Promise.race([
         Promise.resolve().then(() => tell({ kind: 'going', ref: r.ref, tappedAt: r.at, at: now(), by: r.at + VERIFY_MS, from: r.from, to: r.expected, ...howOf(r) })).catch(() => null),
-        new Promise(ok => { timer = defer(() => ok(null), TELL_WAIT_MS); })
+        new Promise(ok => { timer = defer(() => ok(null), r.yes ? TELL_TAKEN_WAIT_MS : TELL_WAIT_MS); })
       ]);
       clearTimeout(timer);
       if (r.yes) {
-        untold = answer?.status === 'made' || answer?.status === 'known' ? null : r.yes;
+        untold = answer?.taken === true ? null : r.yes;
         if (untold !== null) {
-          log(`heal: ${RESTART} by ${r.day ? "the day's yes" : 'the timed yes'}: the lead could not be told first (${typeof answer?.status === 'string' ? answer.status : 'no answer'})`);
-          // An answer says that he has no such line, so there is nothing to take back.
-          if (typeof answer?.status === 'string') r.told = false;
+          const stored = answer?.status === 'made' || answer?.status === 'known';
+          log(`heal: ${RESTART} by ${r.day ? "the day's yes" : 'the timed yes'}: the lead could not be told first (${stored ? 'his channel did not take the line' : typeof answer?.status === 'string' ? answer.status : 'no answer'})`);
+          // Any other answer says that he has no such line, so there is nothing to take back.
+          if (typeof answer?.status === 'string' && !stored) r.told = false;
           return callOff('not-told');
         }
       }
@@ -1103,7 +1137,7 @@ export function createRestartLoop({
         if (!on() || (card && card.state !== 'waiting')) return;
         if (head === startCommit) {
           due = null;
-          held = null;
+          held = deaf = null;
           if (card) await closeCard('cleared', 'back-on-start', at);
           return;
         }
@@ -1119,7 +1153,7 @@ export function createRestartLoop({
         if (!on() || (card && card.state !== 'waiting')) return;
         if (changed.files === 0) {
           due = null;
-          held = null;
+          held = deaf = null;
           if (card) await closeCard('cleared', 'no-server-change', at, { expected: head });
           return;
         }
@@ -1127,7 +1161,7 @@ export function createRestartLoop({
         // merge that leaves the server's files alone doesn't move it.
         if (due?.merges !== changed.merges) due = { merges: changed.merges, at };
         // Parked by his Not now, or tried already: nothing a yes waits to put in.
-        if (head === declinedHead || spent(head)) { held = null; return; }
+        if (head === declinedHead || spent(head)) { held = deaf = null; return; }
         // A card opens only for what can be restarted onto now.
         const trouble = troubleNow();
         if (!card && (co.why || trouble !== null)) {
@@ -1156,8 +1190,15 @@ export function createRestartLoop({
         // Only a card that can be tapped is pushed, and not past the caps; none while updates go in
         // by themselves.
         const a = acting();
+        const missed = a === null && !card.blockedWhy && heldBy() === null ? missedNight(at, head) : null;
         if (a !== null) card.pushWait = a.byDay ? 'by-day' : 'timed';
-        else if (card.announcedAt === null && !card.blockedWhy && heldBy() === null) {
+        else if (missed !== null) {
+          // In place of the card's own push, and also when that one went before he let updates in.
+          // It is no part of the caps: it answers for a night, so there is one a morning at most.
+          await append(lineOf('proposed', 'due', at, { expected: head }));
+          Object.assign(card, { announcedAt: at, pushWait: null });
+          await pushHeld(missed);
+        } else if (card.announcedAt === null && !card.blockedWhy && heldBy() === null) {
           card.pushWait = pushWait(at);
           if (card.pushWait === null && await append(lineOf('proposed', 'due', at, { expected: head }))) {
             card.announcedAt = at;

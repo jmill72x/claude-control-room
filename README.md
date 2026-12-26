@@ -736,7 +736,7 @@ dated; lines written before 2026-10-19 have no time.
 
 **It also says whether Jarvis can hear** (2026-12-23, `server/lib/channel-health.mjs`).
 Asked on this machine, `GET /api/health` answers
-`{"ok":true,"channel":{"connected":true,"since":"2026-12-23T12:00:00.000Z","version":"0.4.16"}}`:
+`{"ok":true,"channel":{"connected":true,"since":"2026-12-23T12:00:00.000Z","version":"0.4.16"},"server":{"commit":"ab12cd3","startedAt":"2026-12-23T11:59:00.000Z"}}`:
 
 - `connected`: the stream his channel receives your messages on is open now, and its last
   heartbeat is under 45 seconds old. A channel that exits or is killed reads false at once;
@@ -746,6 +746,9 @@ Asked on this machine, `GET /api/health` answers
 - `since`: when that state began. Before the first connection, when this server started.
 - `version`: the channel's own, or null while it isn't connected or gave no plain one.
 - `"channel":null` means it can't say: the chat is off or did not start.
+- `server`: the commit this server started on, and when it started. `null` for either means it
+  can't say. How to tell from it that an update came back:
+  [Did it come back](docs/readme/did-it-come-back.md).
 
 After a restart of this server it reads false until the channel has reconnected, usually
 within seconds, about 40 at most once the server answers. So one false is not yet a deaf
