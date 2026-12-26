@@ -276,7 +276,7 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   const { at, composedAt } = leadTimes(m, sentAt);
   const notes = [];
   if (composedAt !== null) notes.push(lateNote(composedAt, at));
-  const answer = answerNote(m, { when: t => when(t, at) });
+  const answer = answerNote(m, { when: t => when(t, at), tappedAt: tappedAtOf(m) });
   if (answer) notes.push(answer);
   let stands = null;
   if (standing !== null) try { stands = standing(m); } catch { stands = { is: 'unknown' }; }

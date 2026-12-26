@@ -196,7 +196,7 @@ const STEPS_IS = 'That is not an answer: he has not done it, and the question st
 // It gives the line to write on the item word for word, so that it is whole wherever it is read.
 const two = n => String(n).padStart(2, '0');
 const dayOf = at => { const d = new Date(at); return Number.isNaN(d.getTime()) ? 'an unknown day' : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
-const dropIs = at => `That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. If it is on the ready list, take it off there. Write this line on the item, in these words: "Jeff dropped this question on ${dayOf(at)}: no go-ahead, and don't ask again unless he brings it up." Do not ask him this again, in these words or others, unless he brings it up; when he does, take that line off the item. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.`;
+const dropIs = at => `That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. If it is on the ready list, take it off there. Write this line on the item, in these words: "Jeff dropped this question on ${dayOf(at)}: no go-ahead, and don't ask again unless he brings it up." Do not ask him this again, in these words or others, unless he brings it up. When he does and has not answered it, put the question back as the item's ask, worded a little differently (in the same words his card would still show it as dropped), and take that line off in the same save. Once he has answered it, take the line off. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.`;
 
 // The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
 // for any other message. Server-made words and the item's id in its said form; the owner's
@@ -208,14 +208,15 @@ const dropIs = at => `That is no answer to it: he will not answer this question 
 // request for the steps, so the one imitation check (below) covers both. It ends with how to
 // answer him so that his card can show it: a reply that names this message, by its id, since
 // after a restart several messages can reach the lead as one.
-export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) {
+// `tappedAt` is when he tapped, where that is known (leadText passes it): the day a drop names.
+export function answerNote(m, { when = at => new Date(at).toISOString(), tappedAt = m?.at } = {}) {
   const a = aboutOf(m);
   if (!a) return null;
   const said = saidId(a.item);
   const print = a.shown;
   const which = said === a.item ? `board item ${said}` : `the board item whose id starts ${said}`;
   const back = isMessageId(m.id) ? ` (reply_to ${m.id})` : '';
-  if (a.choice === DROP) return `[Answer on the Needs you card for ${which}, question print ${print}. ${tapOf(DROP, 'Jeff')}. ${dropIs(m.at)} ${NOT_AN_OK} Check the question with bin/ask-print ${said} ${print} before you clear it: if the print differs, it is another question, so leave that one. No reply is needed unless there is such a fact to tell: then reply to this message${back}.]`;
+  if (a.choice === DROP) return `[Answer on the Needs you card for ${which}, question print ${print}. ${tapOf(DROP, 'Jeff')}. ${dropIs(tappedAt)} ${NOT_AN_OK} Check the question with bin/ask-print ${said} ${print} before you clear it: if the print differs, it is another question, so leave that one. No reply is needed unless there is such a fact to tell: then reply to this message${back}.]`;
   const words = typeof m.text === 'string' && m.text.trim() !== '';
   const tap = a.choice && a.choice.length === 1 ? `${tapOf(a.choice, 'Jeff')} of the item's ask` : tapOf(a.choice, 'Jeff');
   const meant = a.choice === 'done' ? ` ${DONE_IS}` : a.choice === STEPS ? ` ${STEPS_IS}` : '';

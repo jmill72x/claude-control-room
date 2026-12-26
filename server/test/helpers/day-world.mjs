@@ -1,8 +1,8 @@
 // A machine for loop 3 with both yeses: the night's (lib/updates-yes.mjs) and the day's
 // (lib/updates-day.mjs). A fake checkout, launchd, clock and timers; the real yeses, ledger and
 // runner on scratch files. A "process" is a new loop over the same files. The same shape as the
-// world of test/heal-timed.test.mjs, which is left as it is on purpose: that file is what holds
-// the night's yes to what it was. Nothing here runs launchctl or touches :8322; every commit,
+// world of test/heal-timed.test.mjs, which has its own on purpose: that file is what holds the
+// night's yes to what it was. Nothing here runs launchctl or touches :8322; every commit,
 // label and device is invented.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, chmod } from 'node:fs/promises';
@@ -23,8 +23,8 @@ export const A = 'a1'.repeat(20), B = 'b2'.repeat(20), C = 'c3'.repeat(20), D = 
 // Local times, so the file passes in any zone.
 export const at = (d, h, m = 0, s = 0, ms = 0) => new Date(2026, 11, d, h, m, s, ms).getTime();
 export const NOON = at(23, 12, 10);
-// Long enough for a line's write on a busy disk: the same wait of 15 ms in test/heal-timed.test.mjs
-// fails now and then when other suites run beside it.
+// A fixed time, long enough for a line's write on a busy disk. test/heal-timed.test.mjs waits for
+// the writes themselves instead: do the same here if a test of this world fails now and then.
 export const settle = () => new Promise(r => setTimeout(r, 60));
 // A restart somebody tapped for, begun now and not closed.
 export const tappedLine = (w, expected, x = {}) => ({ at: w.clock.t, class: CLASS, action: RESTART, tier: 'T2', target: 'control-room', outcome: 'verifying', why: 'tapped', ref: 'f'.repeat(16), from: D, expected, failing: [], ...x });

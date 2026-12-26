@@ -257,7 +257,7 @@ test('a button sends a token only: a label, extra fields, a choice the ask lacks
 
 // ---- Drop it: he won't answer, and nothing is done ----
 
-const dropLine = day => `Jeff tapped Drop it. That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. If it is on the ready list, take it off there. Write this line on the item, in these words: "Jeff dropped this question on ${day}: no go-ahead, and don't ask again unless he brings it up." Do not ask him this again, in these words or others, unless he brings it up; when he does, take that line off the item. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.`;
+const dropLine = day => `Jeff tapped Drop it. That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. If it is on the ready list, take it off there. Write this line on the item, in these words: "Jeff dropped this question on ${day}: no go-ahead, and don't ask again unless he brings it up." Do not ask him this again, in these words or others, unless he brings it up. When he does and has not answered it, put the question back as the item's ask, worded a little differently (in the same words his card would still show it as dropped), and take that line off in the same save. Once he has answered it, take the line off. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.`;
 const DAY_OF = at => { const d = new Date(at); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 const DROP_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone.';
 
@@ -273,6 +273,11 @@ test('Drop it: the lead reads that it is no answer and no OK, on a decision and 
     assert.doesNotMatch(line, /ask him for that step|act on it|When there is a result/);
     // The words to write are what the idle wake-up's sentence goes by (lib/proactive-text.mjs).
     assert.match(line, /"Jeff dropped this question on \d{4}-\d\d-\d\d: no go-ahead, /);
+    // The day is the tap's, also when it reached the server after midnight or the next week.
+    const noon = new Date(2026, 4, 4, 12).getTime(), late = new Date(2026, 4, 4, 23, 59).getTime(), said = x => inbound({ ...m, ...x, meta: { about: m.meta.about, ...x.meta } }).text;
+    assert.match(said({ at: late + 120e3, meta: { tappedAt: late } }), /on 2026-05-04: no go-ahead/);
+    assert.match(said({ at: noon + 7 * 86400e3, meta: { composedAt: noon } }), /on 2026-05-04: no go-ahead/);
+    assert.match(said({ at: noon }), /on 2026-05-04: no go-ahead/, 'no tap known: when it came');
     assert.match(inbound({ ...m, at: NaN }).text, /dropped this question on an unknown day: no go-ahead/);
   }
   const got = (await list()).json;
@@ -304,6 +309,20 @@ test('Drop it is one answer slot: once, from two devices; it takes no words and 
   b.todos = [next];
   assert.deepEqual((await list()).json.answers, []);
   assert.deepEqual((await send(task(), { choice: 'drop' })).json, { error: QUESTION_CHANGED, changed: true });
+});
+
+test('Drop it, and he brings it up again: put back in the same words it is still the dropped one; worded a little differently it asks him anew', async t => {
+  const { b, send, list } = await make(t);
+  assert.equal((await send(decide(), { choice: 'drop' })).status, 200);
+  b.todos = [decide({ ask: undefined })];
+  assert.deepEqual((await list()).json.answers, [], 'its ask is off the item');
+  b.todos = [decide()];
+  assert.deepEqual((await list()).json.answers.map(a => a.choice), ['drop']);
+  assert.equal((await send(decide(), { choice: 'a' })).status, 409);
+  const anew = decide({ ask: { ...decide().ask, why: 'You brought it up again.' } });
+  b.todos = [anew];
+  assert.deepEqual((await list()).json.answers, []);
+  assert.equal((await send(anew, { choice: 'a' })).status, 200);
 });
 
 test('Drop it: not on an ask that waits on his word, not where it is switched off, and a stored one that replaced something is damaged', async t => {
