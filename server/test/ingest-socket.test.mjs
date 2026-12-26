@@ -39,7 +39,7 @@ const deps = () => {
     exact: []
   };
 };
-const handlerFor = d => createIngestHandler({ ...d, onBlock: v => { d.blocks.push(v); return true; }, onExact: v => { d.exact.push(v); return 'kept'; }, onRoutine: async v => ({ ok: true, id: 'm_test01', seq: 1, removed: v.removed }), onLocalAlert: async () => ({ status: 200, body: { ok: true, id: 'a1' } }), onLocalAlertClear: () => ({ status: 200, body: { ok: true, id: 'a1', cleared: false } }), onProjectAlert: async () => ({ ok: true }), onComing: async () => ({ ok: true }), onReady: async () => ({ status: 200, body: { ok: true } }), projectAgents: [{ key: 'chief', name: 'Chief of Staff' }, { key: 'builder', name: 'Builder' }] });
+const handlerFor = d => createIngestHandler({ ...d, onBlock: v => { d.blocks.push(v); return true; }, onExact: v => { d.exact.push(v); return 'kept'; }, onRoutine: async v => ({ ok: true, id: 'm_test01', seq: 1, removed: v.removed }), onLocalAlert: async () => ({ status: 200, body: { ok: true, id: 'a1' } }), onLocalAlertClear: () => ({ status: 200, body: { ok: true, id: 'a1', cleared: false } }), onProjectAlert: async () => ({ ok: true }), onComing: async () => ({ ok: true }), onReady: async () => ({ status: 200, body: { ok: true } }), onOwes: async () => ({ status: 200, body: { ok: true } }), projectAgents: [{ key: 'chief', name: 'Chief of Staff' }, { key: 'builder', name: 'Builder' }] });
 
 const post = (socketPath, path, payload, { method = 'POST', headers = {} } = {}) => new Promise((resolve, reject) => {
   const body = payload === undefined ? '' : typeof payload === 'string' ? payload : JSON.stringify(payload);
@@ -74,6 +74,7 @@ const POSTS = {
   '/api/ingest/project-alert': { source: 'builder', title: 'A job could not start', severity: 'warning', ref: '0123456789abcdef', feed: true },
   '/api/ingest/coming': { kind: 'land', at: Date.now() + 600e3, count: 1 },
   '/api/ingest/ready': { do: 'list' },
+  '/api/ingest/owes': { do: 'list' },
   '/api/ingest/crons': [{ name: 'cloud-job', ok: false, last: 'Failed · 1' }],
   '/api/ingest/projects': [{ name: 'a-project' }],
   '/api/ingest/credits': { balance: 12.5, updatedAt: '2026-11-01' }

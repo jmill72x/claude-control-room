@@ -118,7 +118,7 @@ test('it stands under Needs you, never above a card, and one line takes it away'
   assert.equal((over.match(/<Without /g) ?? []).length, 1);
   const main = over.slice(over.indexOf('<main className="o-wrap o-main">'));
   assert.equal((main.match(/\bwithout\b/g) ?? []).length, 1);
-  assert.match(main, /k === 'waiting' \? \[parts\[k\], desks, without\]/);
+  assert.match(main, /k === 'waiting' \? \[parts\[k\], desks, owes, without\]/);
   assert.match(src('Without.jsx'), /<Net kind="strip" fallback=\{null\}><Line /, 'one that fails takes nothing else with it');
 });
 

@@ -9,6 +9,7 @@ import { readMark, writeMark, openWords, listenView, wordsToday, takesThree } fr
 import { yesterdayOf } from '../lib/orbit/filled.js';
 import { TodayThree } from './TodayThree.jsx';
 import { FilledLine } from './Filled.jsx';
+import { OwesMorning } from './Owes.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechEnded, useSpeechLoading, useStopSpeechWhenAway } from './useSpeaker.js';
 import { proven } from './proven.js';
 
@@ -80,6 +81,7 @@ export function Morning({ view, href, words: answer = null, now, cardCount = nul
         </ul>
       )}
       {view.foot && <p className="o-note">{view.foot}</p>}
+      {takesThree(view) && <OwesMorning now={now} />}
       {takesThree(view) && <FilledLine day={yesterdayOf(now)} now={now} cardCount={cardCount} />}
       {takesThree(view) && <TodayThree />}
       <div className="o-morning-acts">

@@ -69,6 +69,9 @@
 //   it on with Face ID, that it ended and why, or that a file not this server's was ended, in that
 //   module's fixed words with times, percents and counts. Never a limit's label or a device's
 //   name. The same source and type, under caps of its own; each says that it approves nothing.
+// - A promise of the lead's that is late (lib/owes.mjs; `owesLate`): its id, when it was said and due,
+//   and why it is late, in that module's fixed words. Never its label. The same source and type, under
+//   caps of its own.
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -109,6 +112,7 @@ import { checkRestart, restartText } from './restart-text.mjs';
 import { checkDrill, drillText } from './drill-text.mjs';
 import { checkRelease, releaseText } from './release-text.mjs';
 import { checkKeep, keepText } from './keep-building.mjs';
+import { checkLate, lateText } from './owes.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
 import { triedText } from './tried-text.mjs';
 import { brokeText } from './page-broke-text.mjs';
@@ -280,6 +284,11 @@ export const RELEASE_DAILY = 30;
 export const KEEP_LEDGER = 'server-keep';
 export const KEEP_HOURLY = 6;
 export const KEEP_DAILY = 20;
+// A promise of the lead's that is late (lib/owes.mjs): the same source, under a name of its own. Twenty
+// can be open and each is told once; held ones are offered again.
+export const OWES_LEDGER = 'server-owes';
+export const OWES_HOURLY = 6;
+export const OWES_DAILY = 20;
 // A device's own check of the page (lib/device-checks.mjs): an in-process source, with a type
 // the lead's channel already knows. Each is a tap and a minute's wait, so the caps are a floor
 // against a page gone wrong; none counts toward anyone else's.
@@ -691,7 +700,7 @@ export function createEvents({
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
     // board's, the switch's, the cards', the restarts' and the device checks' are counted under
     // names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== BROKE_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== BROKE_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && e.source !== OWES_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -1240,6 +1249,30 @@ export function createEvents({
     });
   }
 
+  // A promise that is late (lib/owes.mjs, checkLate), with keepBuilding's answers; that module offers it
+  // again until it is `made` or `refused`. It goes by its id and when it was said: offered again after a
+  // restart, it is still one event.
+  function owesLate(fields) {
+    return serial(async () => {
+      const at = clock();
+      const c = checkLate(fields);
+      if (c === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === OWES_LEDGER);
+      if (made.length >= OWES_DAILY || made.filter(e => at - e.at < HOUR).length >= OWES_HOURLY) return { status: 'held' };
+      try {
+        await append({ source: SERVER_SOURCE, type: 'heads-up', text: lateText(c), items: [{ source: SERVER_SOURCE, failure: false, since: at }], countAs: OWES_LEDGER, clientId: `owes-late-${c.id}-${c.saidAt}` });
+      } catch (err) {
+        log(`events: an event about a late promise failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log('events: one made for the lead: a promise is late');
+      return { status: 'made' };
+    });
+  }
+
   const isPending = key =>[...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
@@ -1539,7 +1572,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, pageBroke, tapsRefused, drill, releaseNews, keepBuilding, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, pageBroke, tapsRefused, drill, releaseNews, keepBuilding, owesLate, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

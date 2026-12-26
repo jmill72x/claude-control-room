@@ -679,8 +679,10 @@ test('server.mjs: read before it listens, told once the push is set up, never in
   assert.match(src, /createTodoStore\(TODOS_PATH, \{ onSaved: list => tellWhen\?\.boardSaved\(list\) \}\)/);
   assert.match(src, /const tellWhenRoutes = createTellWhenRoutes\(\{ tellWhen, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   assert.ok(at("if (tellWhenRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return tellWhenRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));
-  // Nothing else in the server reads a bell: declared, told of a save, made, loaded, routed, looked at.
-  assert.equal(src.replace(/^\s*\/\/.*$/gm, '').match(/tellWhen\b/g).length, 6);
+  // Nothing else in the server reads a bell: declared, told of a save, made, loaded, routed, looked at,
+  // and asked by "Jarvis owes you" how a run or an update stands (lib/owes.mjs).
+  assert.equal(src.replace(/^\s*\/\/.*$/gm, '').match(/tellWhen\b/g).length, 7);
+  assert.match(src, /createOwes\(\{[^\n]* ends: tellWhen,/);
   const open = (await readFile(new URL('../routes.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   assert.ok(!/tell-when|tellWhen/.test(open) && !/tellWhen/.test(JSON.stringify(pageConfig({ tellWhen: 1 }, null))));
   const lib = (await readFile(new URL('../lib/tell-when.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');

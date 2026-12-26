@@ -176,6 +176,8 @@ import { createFront, createOwedFile, OWED_FILE } from './lib/front.mjs';
 import { createFrontRoutes } from './lib/front-routes.mjs';
 import { createComing, COMING_FILE_MAX_BYTES, FIRST_LOOK_MS as COMING_FIRST_LOOK_MS, PASS_MS as COMING_PASS_MS } from './lib/coming.mjs';
 import { createComingRoutes } from './lib/coming-routes.mjs';
+import { createOwes, OWES_FILE_MAX_BYTES, PASS_MS as OWES_PASS_MS } from './lib/owes.mjs';
+import { createOwesRoutes } from './lib/owes-routes.mjs';
 import { createReady, readReadyConfig, READY_FILE_MAX_BYTES, FIRST_LOOK_MS as READY_FIRST_LOOK_MS, PASS_MS as READY_PASS_MS } from './lib/ready.mjs';
 import { createReadyRoutes } from './lib/ready-routes.mjs';
 import { createRelease, readReleaseConfig, releasePlaces, runsGoing, KILL_FILE as RELEASE_KILL_FILE, LEDGER_MAX_BYTES as RELEASE_LEDGER_MAX_BYTES, PASS_MS as RELEASE_PASS_MS } from './lib/release-run.mjs';
@@ -1166,6 +1168,15 @@ if (readySettings.on) {
   readyList = createReady({ store: readyFile, repos: () => toPushSettings.repos.map(r => r.name), board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')), worktrees: readySettings.worktrees, designs: readySettings.designs, on: () => switches.get('ready') !== 'off', quiet: at => isQuiet(at) });
   await readyList.load();
 }
+// "Jarvis owes you" (lib/owes.mjs): what the lead said he would tell the owner, written down on the
+// ingest socket's route. Read here, before that socket listens; it asks the bells how a tie ended and
+// tells the lead of a late one, never a device. Guarded by a source test (test/owes.test.mjs).
+let owesOnline = () => false; // set with the chat
+const owesFile = createReminderFile(join(HERE, 'data', 'owes.json'), { maxBytes: OWES_FILE_MAX_BYTES });
+await owesFile.sweep();
+const owes = createOwes({ store: owesFile, board: async () => (await todos.readState()).todos, ends: tellWhen, online: () => owesOnline(), tell: async fields => (events ? events.owesLate(fields) : { status: 'off' }) });
+await owes.load();
+setInterval(() => { owes.pass().catch(err => console.error(`owes: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, OWES_PASS_MS).unref();
 // The question of the day as the page and its timer see it: null while its row says paused.
 const storyNow = () => (storyQuestion !== null && switches.get('story') !== 'paused' ? storyQuestion : null);
 // Set once the Discord switch's watch is made (below): a flip from the page is seen at once.
@@ -1220,7 +1231,7 @@ await chmod(stateDir, 0o700);
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
   path: ingestSocketPath,
-  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onReady: readyList === null ? null : value => readyList.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
+  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onReady: readyList === null ? null : value => readyList.post(value), onOwes: value => owes.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {
@@ -1512,6 +1523,7 @@ if (chatSettings.on && socketsReady) {
   bellPush = (body, opts) => push.bell(body, opts);
   waitedPush = body => push.waited(body);
   questionPush = (body, opts) => push.question(body, opts);
+  owesOnline = () => socketRouter.status().channelConnected === true;
   remindTargets = () => (push.on() ? chatDevices.pushTargets() : []);
   localAlertPush = (alert, opts) => push.localAlert(alert, opts);
   projectAlertPush = alert => push.projectAlert(alert);
@@ -2045,6 +2057,8 @@ const triedRoutes = createTriedRoutes({ tried, used: proven.view, devices: chatD
 const frontRoutes = createFrontRoutes({ front: () => front, hand: () => comingHand, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null, here });
 // The line that a tap is coming, and Not for an hour (lib/coming-routes.mjs): the same rule, and never in /api/dashboard.
 const comingRoutes = createComingRoutes({ coming, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// What the lead owes the owner (lib/owes-routes.mjs): the same rule, read only, and never in /api/dashboard.
+const owesRoutes = createOwesRoutes({ owes, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The list of builds that are ready, and the taps under Up next (lib/ready-routes.mjs): the same rule.
 const readyRoutes = createReadyRoutes({ ready: readyList, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The question of the day (lib/story-routes.mjs): the same rule, and never in /api/dashboard.
@@ -2304,6 +2318,7 @@ const routes = withHostGuard(async (req, res) => {
   if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);
   if (frontRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return frontRoutes.handler(req, res);
   if (comingRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return comingRoutes.handler(req, res);
+  if (owesRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return owesRoutes.handler(req, res);
   if (readyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return readyRoutes.handler(req, res);
   if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);

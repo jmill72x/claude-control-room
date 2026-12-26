@@ -1,0 +1,14 @@
+/* What Jarvis owes the owner (Owes.jsx): a short list under Needs you, and one line of This morning. Only
+   the page's tokens, which the dark page points at its own colours. */
+.o-owes { min-width: 0; padding: 12px 14px 4px; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); }
+.o-owes-head { margin: 0 0 4px; font-size: 14.5px; line-height: 1.5; font-weight: 600; color: var(--heading); }
+.o-owes ul { margin: 0; padding: 0; list-style: none; }
+.o-owes-rows li { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-top: 1px solid var(--rule); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.o-owes-rows b { font-weight: 500; color: var(--heading); }
+.o-owes-rows span, .o-owes-dropped { font-size: 13px; line-height: 1.45; color: var(--sub); overflow-wrap: anywhere; }
+.o-owes-rows .o-owes-late span { font-weight: 600; color: var(--accent-ink); }
+.o-owes-all { min-height: 44px; width: 100%; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--rule); background: none; color: var(--accent-ink); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; }
+.o-owes-dropped { padding: 9px 0; border-top: 1px solid var(--rule); }
+.o-owes-dropped:first-child { border-top: 0; padding-top: 0; }
+.o-owes-dropped p { margin: 0 0 2px; }
+.o-owes-morning { margin: 0; font-size: 14px; line-height: 1.5; font-weight: 600; color: var(--accent-ink); }

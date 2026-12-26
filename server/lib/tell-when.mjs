@@ -76,7 +76,7 @@ export function bellWords({ kind, end, name = null }) {
 // ---- the file ----
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-const refOk = (kind, ref) => typeof ref === 'string' && (kind === 'run' ? RUN_ID.test(ref) : kind === 'item' ? OPAQUE_ID.test(ref) : kind === 'update' && ref === UPDATE_REF);
+export const refOk = (kind, ref) => typeof ref === 'string' && (kind === 'run' ? RUN_ID.test(ref) : kind === 'item' ? OPAQUE_ID.test(ref) : kind === 'update' && ref === UPDATE_REF);
 const keyOf = (kind, ref) => `${kind}:${ref}`;
 // One bell as it is kept, or null for one that is not whole. `end` is how it ended, once seen, and
 // `tries` how often its push was tried.
@@ -200,6 +200,16 @@ export function createTellWhen({ store, board, runs = () => null, liveRuns = () 
   }
   const endOf = b => { try { return b.kind === 'run' ? runEnd(b) : b.kind === 'update' ? updateEnd(b) : null; } catch { return null; } };
 
+  // How a run stands, for a promise that waits on one (lib/owes.mjs): 'lead' is the lead's own session,
+  // 'over' one with an end a bell would tell, 'unseen' one the passes don't find, else 'going' (before
+  // the first pass too).
+  function runStands(ref) {
+    const row = liveRuns().find(r => r?.id === ref) ?? null, s = runs()?.stateOf(ref) ?? null;
+    if (lead !== null && (row?.agent === lead || s?.agent === lead)) return 'lead';
+    if (endOf({ kind: 'run', ref }) !== null) return 'over';
+    return row === null && s === null && runs() !== null ? 'unseen' : 'going';
+  }
+
   // ---- the page's half ----
 
   const open = () => [...bells].filter(([key, b]) => b.end === null && !missing.has(key)).length;
@@ -322,5 +332,5 @@ export function createTellWhen({ store, board, runs = () => null, liveRuns = () 
     } finally { passing = false; }
   }
 
-  return { load, list, set, pass, boardSaved };
+  return { load, list, set, pass, boardSaved, endOf, runStands };
 }
