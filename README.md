@@ -584,8 +584,12 @@ check one real export reached the store (the panel leaves "No data yet").
 ```bash
 cd server && npm test      # 2788 tests (2026-12-16), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
 cd web && npm test         # 466 tests of the Orbit page's logic (node --test, nothing to install)
-cd web && npm run build    # produces web/dist (one page, index.html), which the server serves
+node bin/build-page.mjs <commit>   # web/dist, the page the server serves, from main's tip alone (all 40 digits)
+cd web && npm run build    # only in a worktree or a scratch clone, never in the checkout that is served
 ```
+
+The served page is built by `bin/build-page.mjs` alone. `npm run build` writes to the `web/dist` beside it, so in the served
+checkout it would replace the live page: [A page build from a landed commit alone](docs/readme/a-page-build.md).
 
 **Each build reloads open pages, once (2026-11-11).** The build gets an id, compiled into
 the page as `__BUILD_ID__` and written as `web/dist/build.json` (a plugin in
@@ -599,9 +603,6 @@ dev server has no id and never reloads. The static handler sends `Cache-Control:
 on every file outside `assets/` (whose names carry their content's hash), so a reload
 fetches the new page. `web/public/sw.js` hands every page opening to the server and keeps
 no page, so it never serves an old one ("When JarvisOS can't be reached").
-
-(`server/package.json` also exposes `npm run build` as a convenience alias that runs
-the web build from the server directory.)
 
 **The channel's end-to-end run is in the lead's repo, and a chat change runs it too
 (2026-12-13).** `tests/jarvis-channel/e2e/` there starts the channel's

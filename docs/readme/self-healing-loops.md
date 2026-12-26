@@ -349,7 +349,8 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   lead builds at once. One that changes both has one card, which says the page has an update too;
   after his tap the *back* line tells the lead that the page waits, and he builds. The server never runs
   `npm run build`: that would run the build tool and all of `web/node_modules`, which no commit
-  on `main` holds, on the strength of a tap that is for the server's own code.
+  on `main` holds, on the strength of a tap that is for the server's own code. The lead builds with `bin/build-page.mjs`,
+  which takes nothing but the commit ([A page build](a-page-build.md)).
 - **Off by default.** Nothing runs unless config's `heal.enabled` is `true` and
   `heal.targets` lists the job (Configuration, "Self-healing loops"); loop 2 also needs
   `heal.missedRuns`, and loop 3 a `self` target and `toPush.gitRead`. The service log says `heal: on|off|killed|unset (…), N targets;
