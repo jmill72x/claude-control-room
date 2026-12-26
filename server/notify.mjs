@@ -301,7 +301,7 @@ export async function sendAlert({ topic, title, message, ntfyTitle = null, prior
   if (off && !isCovered) {
     try { viaDevices = typeof devices === 'function' ? await devices({ ntfyTitle, priority }) : NO_LEG; } catch { viaDevices = { ...NO_LEG, push: 'failed' }; }
     if (viaDevices === null || typeof viaDevices !== 'object') viaDevices = NO_LEG;
-    if (typeof counter === 'function') { try { counter({ delivered: viaDevices.delivered === true, ntfy: viaNtfy?.sent === true, priority, key: logKey }); } catch { /* a count never fails an alert */ } }
+    if (typeof counter === 'function') { try { counter({ delivered: viaDevices.delivered === true, ntfy: viaNtfy?.sent === true, priority, key: logKey, name: ntfyTitle }); } catch { /* a count never fails an alert */ } }
   }
   const sent = Boolean(viaNtfy.sent || viaDiscord.sent || viaDevices?.delivered === true || isCovered);
   if (sent && logKey !== null) notSent.delete(logKey);

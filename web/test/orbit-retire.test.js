@@ -10,7 +10,7 @@ const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const at = (d, h = 9) => new Date(2031, 5, d, h).getTime();
 const NOW = at(18, 14); // Wed, June 18
 const DONE = {
-  backup: { at: at(12) }, iphone: { name: 'A phone' }, feeds: { at: at(17) }, drill: { at: at(15), alert: 'yes' }, days: { of: 7, day: 7, alerts: 23, critical: 2, lost: 0, miss: null, stop: null, today: false }, channel: { version: '9.8.7' }, agents: { of: 3, quietest: { name: 'Quill', at: at(8), since: at(1) } },
+  backup: { at: at(12) }, iphone: { name: 'A phone' }, feeds: { at: at(17) }, drill: { at: at(15), alert: 'yes' }, days: { of: 7, day: 7, clean: 7, alerts: 23, critical: 2, ntfy: 0, late: 0, lost: 0, miss: null, stop: null, today: false }, channel: { version: '9.8.7' }, agents: { of: 3, quietest: { name: 'Quill', at: at(8), since: at(1) } },
   'step-1': { name: 'The kiln runs alone', of: 2, ready: 2, missing: 0 }
 };
 const row = (id, o = {}) => ({ id, state: 'done', ...DONE[id], ...o });
@@ -60,7 +60,7 @@ test('each row in words, and where it was read', () => {
     ['Your iPhone counts for notifications', 'A phone is counted.'],
     ['Feeds and alerts in JarvisOS only', 'They left Discord yesterday.'],
     ['Fire drill', 'Passed on Sun 06-15. The backup alert arrived.'],
-    ['Seven days with every alert sent', '7 days, 23 alerts, 2 critical, all sent.'],
+    ['Seven days with every alert sent', '7 days with every alert sent. On them and today: 23 alerts, all sent, 2 critical.'],
     ['Jarvis connected through JarvisOS', 'Connected, channel 9.8.7.'],
     ['Every agent\'s posts arrive in JarvisOS', 'All 3 have posted here. The quietest, Quill, last posted on Sun 06-08.'],
     ['The kiln runs alone', '2 of its 2 items on the board are done.']
@@ -77,7 +77,8 @@ test('the seven days: how far they are, and what spoiled one', () => {
   assert.equal(said({ why: 'days', alerts: 1, critical: 0 })[0], 'Day 3 of 7. 1 alert so far, sent.');
   assert.equal(said({ why: 'days', day: 1, alerts: 1, critical: 0, miss })[0], 'Day 1 of 7. 1 alert so far, sent. They began again: a critical alert was not sent to a device yesterday at 5:35 PM.');
   assert.equal(said({ why: 'days', critical: 0, lost: 1, stop: { from: clock(16, 15, 10), to: clock(16, 15, 31) } })[0], 'Day 3 of 7. 6 alerts so far, all sent. One day did not count: the count did not run Mon 06-16 from 3:10 PM to 3:31 PM.');
-  assert.match(said({ why: 'days', lost: 2, today: true, stop: { from: clock(18, 9, 0), to: clock(18, 9, 0) } })[0], / Today does not count: whether every alert was counted can't be told\.$/);
+  assert.match(said({ why: 'days', lost: 2, today: true, stop: { from: clock(18, 9, 0), to: clock(18, 9, 0) } })[0], / 2 days did not count, today among them: whether every alert was counted can't be told\.$/);
+  assert.match(said({ why: 'days', lost: 1, today: true, stop: null })[0], /, 1 critical\. Today does not count: whether/);
   assert.match(said({ why: 'days', lost: 2, stop: null })[0], / 2 days did not count: whether/);
   assert.deepEqual(said({ why: 'again', day: 1, alerts: 0, critical: 0, miss: { ...miss, at: clock(18, 9, 5), critical: false } }), ['They begin again tomorrow: an alert was not sent to a device today at 9:05 AM. A script\'s own ntfy is not counted here.', 'seven days with every alert sent, from tomorrow.']);
   assert.deepEqual(said({ why: 'late' }), ['They begin tomorrow. The count itself began only today.', 'seven days with every alert sent, from tomorrow.']);
@@ -88,6 +89,24 @@ test('the seven days: how far they are, and what spoiled one', () => {
   assert.equal(view({ days: { state: 'unknown' } }).line, 'Switching Discord off: 7 of 8 done. Can\'t tell now: Seven days with every alert sent.', 'can\'t tell is no tick');
   assert.deepEqual([['days', 3], ['few', 7], ['again', 1], ['late', 1], ['feeds', 1], ['new', 1]].map(([why, day]) => briefName({ id: 'days', state: 'open', why, day, of: 7 }).replace('Seven days with every alert sent', '')), [' (day 3 of 7)', ' (too few alerts)', ' (from tomorrow)', ' (from tomorrow)', '', '']);
   assert.deepEqual([briefName({ id: 'days', state: 'unknown' }), briefName({ id: 'toString', state: 'open' })], ['Seven days with every alert sent', 'Something this page doesn\'t know']);
+});
+test('the seven days done: how many there are, which did not count, and what went by ntfy alone or late', () => {
+  const done = o => say('days', o).line, stop = { from: new Date(2031, 5, 16, 15, 10).getTime(), to: new Date(2031, 5, 16, 15, 31).getTime() };
+  assert.equal(done({ clean: 12, ntfy: 3, late: 1, lost: 2, stop }), '12 days with every alert sent. On them and today: 23 alerts, 20 sent to a device and 3 by ntfy alone, 2 critical. 1 alert was sent more than an hour late. 2 days did not count: the count did not run Mon 06-16 from 3:10 PM to 3:31 PM.');
+  assert.equal(done({ ntfy: 23, late: 2 }), '7 days with every alert sent. On them and today: 23 alerts, all by ntfy alone, 2 critical. 2 alerts were sent more than an hour late.');
+  assert.match(done({ lost: 1, today: true, stop: null }), /^7 days with every alert sent\. On them: 23 alerts, .+ Today does not count: /);
+  assert.match(done({ clean: undefined, ntfy: undefined, late: undefined }), /^7 days .+: 23 alerts, all sent, 2 critical\.$/, 'a server that does not say');
+  const so = o => say('days', { state: 'open', why: 'days', day: 3, critical: 0, ...o }).line;
+  assert.equal(so({ alerts: 6, ntfy: 1, late: 6 }), 'Day 3 of 7. 6 alerts so far, 5 sent to a device and 1 by ntfy alone. 6 alerts were sent more than an hour late.');
+  assert.equal(so({ alerts: 1, ntfy: 1, late: 1 }), 'Day 3 of 7. 1 alert so far, by ntfy alone. 1 alert was sent more than an hour late.');
+  assert.equal(so({ alerts: 2, miss: { at: null, critical: false } }), 'Day 3 of 7. 2 alerts so far, all sent. They began again: an alert was not sent to a device.');
+});
+test('a server from before the seven days sends no row of them: "can\'t tell", in its place, and never all done', () => {
+  const old = o => cleanRetire({ ...answer(), rows: answer().rows.filter(r => r.id !== 'days'), ...o }), v = retireView(old(), NOW);
+  assert.equal(v.line, 'Switching Discord off: 7 of 8 done. Can\'t tell now: Seven days with every alert sent.');
+  assert.deepEqual([old().rows.map(r => r.id), v.rows[4].mark], [[...ROWS, 'step-1'], 'Can\'t tell']);
+  assert.deepEqual(cleanRetire({ ...answer(), rows: [row('backup')] }).rows.map(r => r.id), ['days', 'backup']);
+  assert.deepEqual(old({ state: 'off' }).rows, []);
 });
 test('the drill\'s row is its record: the day, the result, and the backup alert only when the record says', () => {
   assert.equal(say('drill', { alert: null }).line, 'Passed on Sun 06-15.');
@@ -148,6 +167,8 @@ test('since the switch: all sent, some not, and never more than that', () => {
   assert.deepEqual([{ critical: 3, criticalSent: 3 }, { critical: 3, criticalNtfy: 3 }, { critical: 7, criticalSent: 3, criticalNtfy: 1, criticalHeld: 2, criticalNone: 1 }].map(critical),
     ['Critical ones: 3, all sent.', 'Critical ones: 3, all by ntfy alone.', 'Critical ones: 7, 3 sent, 1 by ntfy alone, 2 held by a push limit and 1 taken by no device.']);
   assert.equal(counted({ alerts: 1, sent: 1 })[0], 'Since Discord went off (3 days): 1 alert, sent to your iPhone or iPad.');
+  assert.equal(counted({ alerts: 1, sent: 1, late: 1 })[0], 'Since Discord went off (3 days): 1 alert, sent to your iPhone or iPad. 1 alert was sent more than an hour late.');
+  assert.match(counted({ sent: 9, held: 2, late: 2, critical: 1, criticalSent: 1 })[0], / and 2 not sent to a device\. 2 alerts were sent more than an hour late\. Critical ones: 1, sent\.$/);
   assert.match(counted({ phone: false })[0], /all sent to one of your devices\.$/);
   assert.match(SENT_MEANS, /^Sent means that Apple took the notification, not that you saw it\./);
   assert.deepEqual(counted({ alerts: 0, sent: 0 }), [], 'a stretch with nothing says nothing');

@@ -33,7 +33,10 @@ export function cleanRetire(v) {
   if (v.state !== 'left') return { state: v.state, at: v.at, rows: [], ...(v.state === 'off' ? counted : {}) };
   if (!Array.isArray(v.rows) || v.rows.length === 0) return null;
   const rows = v.rows.filter(r => isObject(r) && text(r.id) !== null).map(r => ({ ...r, state: Object.hasOwn(STATE_WORDS, r.state ?? '') ? r.state : 'unknown' }));
-  return rows.length === v.rows.length ? { state: 'left', at: v.at, switch: text(v.switch) ?? 'unknown', steps: v.steps === true, rows, ...counted } : null;
+  if (rows.length !== v.rows.length) return null;
+  // A server from before the seven days sends no row of them, so whether they are there is not known.
+  if (!rows.some(r => r.id === 'days')) rows.splice(rows.findIndex(r => r.id === 'drill') + 1, 0, { id: 'days', state: 'unknown' });
+  return { state: 'left', at: v.at, switch: text(v.switch) ?? 'unknown', steps: v.steps === true, rows, ...counted };
 }
 
 // "today", "yesterday", "Tue 12-15".
@@ -58,12 +61,23 @@ const stopWhy = (s, now) => (isObject(s) && Number.isFinite(s.from) && Number.is
 const dayOf = r => (count(r.day) === null || count(r.of) === null ? '' : `day ${r.day} of ${r.of}`);
 const noCritical = r => r.critical === 0 && count(r.alerts) >= (count(r.least) ?? 10);
 const DAYS_AGAIN ='They begin again tomorrow';
+// (Never "of them": beside the critical ones that would name one of those, and they are never late.)
+const lateWords = n => (count(n) > 0 ? ` ${alertsWord(n)} ${n === 1 ? 'was' : 'were'} sent more than an hour late.` : '');
+// How the alerts on the days that count went. By ntfy alone, or late, is said, never left in "all sent".
+function howSent(r) {
+  const n = count(r.alerts) ?? 0, critical = count(r.critical) ?? 0, ntfy = Math.min(count(r.ntfy) ?? 0, n);
+  const sent = ntfy === 0 ? `${n === 1 ? '' : 'all '}sent` : ntfy === n ? `${n === 1 ? '' : 'all '}by ntfy alone` : `${n - ntfy} sent to a device and ${ntfy} by ntfy alone`;
+  return `${sent}${critical > 0 ? `, ${critical} critical` : ''}.${lateWords(r.late)}`;
+}
+const lostWords = (r, now) => { const lost = count(r.lost) ?? 0; return lost === 0 ? '' : ` ${r.today === true && lost === 1 ? 'Today does' : lost === 1 ? 'One day did' : `${lost} days did`} not count${r.today === true && lost > 1 ? ', today among them' : ''}: ${stopWhy(r.stop, now)}.`; };
 function daysLine(r, now) {
-  const n = count(r.alerts) ?? 0, critical = count(r.critical) ?? 0, lost = count(r.lost) ?? 0, day = dayOf(r), miss = missWords(r.miss, now);
-  const out = [`${day === '' ? 'They have begun' : day.replace('d', 'D')}. ${n === 0 ? 'No alert so far' : `${alertsWord(n)} so far, ${n === 1 ? '' : 'all '}sent`}${n > 0 && critical > 0 ? `, ${critical} critical` : ''}.`];
-  if (miss !== '') out.push(`They began again: ${miss}.`);
-  if (lost > 0) out.push(`${r.today === true ? 'Today does' : lost === 1 ? 'One day did' : `${lost} days did`} not count: ${stopWhy(r.stop, now)}.`);
-  return out.join(' ');
+  const n = count(r.alerts) ?? 0, day = dayOf(r), miss = missWords(r.miss, now);
+  return `${day === '' ? 'They have begun' : day.replace('d', 'D')}. ${n === 0 ? 'No alert so far.' : `${alertsWord(n)} so far, ${howSent(r)}`}${miss === '' ? '' : ` They began again: ${miss}.`}${lostWords(r, now)}`;
+}
+// The days that count may be more than seven, and the numbers are of all of them and of today so far.
+function daysDone(r, now) {
+  const clean = count(r.clean) ?? count(r.of) ?? 7;
+  return `${clean} days with every alert sent. On them${r.today === true ? '' : ' and today'}: ${alertsWord(count(r.alerts) ?? 0)}, ${howSent(r)}${lostWords(r, now)}`;
 }
 
 // Each of the server's own rows: its name, where it is read, what it says when it can't be told, its
@@ -102,7 +116,7 @@ const ROWS = {
   },
   days: {
     name: 'Seven days with every alert sent', from: 'the count of the alerts, since the feeds left Discord', lost: 'The count could not be read, or it does not run.',
-    done: r => `${count(r.of) ?? 7} days, ${alertsWord(count(r.alerts) ?? 0)}, ${count(r.critical) ?? 0} critical, all sent.`,
+    done: daysDone,
     open: {
       feeds: () => 'They begin the day the feeds and alerts leave Discord.',
       again: (r, now) => `${DAYS_AGAIN}: ${missWords(r.miss, now)}. ${OWN_NTFY}`,
@@ -198,7 +212,7 @@ export function countLines(c, now) {
     const parts = all.filter(([n]) => n > 0);
     return parts.length === 1 && (c.whole || total === 1) ? `${total === 1 ? '' : 'all '}${parts[0][1]}` : list(parts.map(([n, how]) => `${n} ${how}`));
   };
-  const alerts = `${c.alerts} ${c.alerts === 1 ? 'alert' : 'alerts'}, ${shares(c.alerts, [[c.sent, `sent to ${to}`], [c.ntfy, 'by ntfy alone'], [not, 'not sent to a device']])}.`;
+  const alerts = `${c.alerts} ${c.alerts === 1 ? 'alert' : 'alerts'}, ${shares(c.alerts, [[c.sent, `sent to ${to}`], [c.ntfy, 'by ntfy alone'], [not, 'not sent to a device']])}.${lateWords(c.late)}`;
   const words = [`${start}: ${!c.whole ? `can't tell whether every alert was sent, the count is not complete.${c.alerts > 0 ? ` It has ${alerts}` : ''}` : c.alerts > 0 ? alerts : 'no new alert.'}`];
   if (c.critical > 0) words.push(`Critical ones${c.whole ? '' : ' in it'}: ${c.critical}, ${shares(c.critical, [[c.criticalSent, 'sent'], [c.criticalNtfy, 'by ntfy alone'], [c.criticalHeld, 'held by a push limit'], [c.criticalNone, 'taken by no device']])}.`);
   if (!c.off) words.push(NOT_OWN);

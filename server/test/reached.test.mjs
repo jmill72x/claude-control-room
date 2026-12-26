@@ -2,10 +2,11 @@
 // alert, name and time is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReached, reachedOn, sumOf, SOURCES, RESULTS, SAME_MS, SLACK_MS, GAP_MS, GAPS_MAX, REACHED_DAYS, MISSED_MAX, COUNT_MAX, REACHED_FILE_MAX_BYTES } from '../lib/reached.mjs';
+import { createReached, reachedOn, sumOf, SOURCES, RESULTS, SAME_MS, LATE_MS, SLACK_MS, GAP_MS, GAPS_MAX, REACHED_DAYS, MISSED_MAX, COUNT_MAX, REACHED_FILE_MAX_BYTES, WRONG, NEWS } from '../lib/reached.mjs';
+import { NTFY } from '../lib/ntfy-note.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
 import { checkLocalAlert, createLocalAlerts, PUSH_PER_HOUR, PUSH_WAIT_MS } from '../lib/local-alerts.mjs';
 import { createProjectAlerts, PROJECT_LIMITS } from '../lib/project-alerts.mjs';
@@ -15,19 +16,19 @@ import { entryAlert, sendAlert } from '../notify.mjs';
 const NOW = new Date(2031, 5, 18, 14).getTime(), MIN = 60e3, DAY = 24 * 3600e3;
 const TITLE = 'The invented greenhouse is dark', BODY = 'Its lamp went out.';
 function rig({ file = null, targets = [{ name: 'An iPhone' }] } = {}) {
-  const r = { now: NOW, file, aside: 0, fails: false, logs: [] };
+  const r = { now: NOW, file, aside: 0, fails: false, logs: [], feeds: NOW };
   r.store = {
     read: async () => structuredClone(r.file ?? {}), there: async () => r.file !== null, setAside: async () => { r.aside++; r.file = null; },
     write: async v => { if (r.fails) throw Object.assign(new Error('x'), { code: 'ENOSPC' }); r.file = JSON.parse(JSON.stringify(v)); }
   };
-  r.make = async () => { r.reached = createReached({ store: r.store, targets: () => targets, now: () => r.now, log: l => r.logs.push(l) }); await r.reached.load(); return r; };
+  r.make = async () => { r.reached = createReached({ store: r.store, targets: () => targets, feeds: () => r.feeds, now: () => r.now, log: l => r.logs.push(l) }); await r.reached.load(); return r; };
   r.nums = () => { const { off, since, whole, last, phone, gaps, stops, other, ...n } = r.reached.view(); return n; };
   // Time goes by with the server up: its timer signs every five minutes.
   r.wait = ms => { const end = r.now + ms; r.reached.ran(); while (r.now < end) { r.now = Math.min(end, r.now + 5 * MIN); r.reached.ran(); } };
   return r.make();
 }
 // `criticalNone` is what the test did not say of the critical ones.
-const N = (o = {}) => ({ alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalHeld: 0, criticalNone: (o.critical ?? 0) - (o.criticalSent ?? 0) - (o.criticalNtfy ?? 0) - (o.criticalHeld ?? 0), again: 0, ...o });
+const N = (o = {}) => ({ alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalHeld: 0, criticalNone: (o.critical ?? 0) - (o.criticalSent ?? 0) - (o.criticalNtfy ?? 0) - (o.criticalHeld ?? 0), again: 0, late: 0, ...o });
 
 // The real local alerts over a push that answers `took` of one device.
 function local(r, { took = () => 1, ...opts } = {}) {
@@ -65,7 +66,7 @@ test('past the intake (429) an alert was not sent, and says so', async () => {
   await r.reached.local({ kind: 'other', severity: 'critical' }, async () => ({ status: 429, body: { key: 'k', shown: true } }));
   assert.deepEqual(r.nums(), N({ alerts: 1, held: 1, critical: 1, criticalHeld: 1 }));
 });
-test('tried again within the hour it is one alert, sent once a try works; later it stays not sent', async () => {
+test('tried again within the hour it is one alert, sent once a try works; later it was sent late', async () => {
   const r = await rig(), post = local(r, { took: n => (n >= 3 ? 1 : 0) });
   r.reached.mark(NOW);
   await post({ severity: 'critical' }); r.now += 15 * MIN; await post({ severity: 'critical' });
@@ -78,13 +79,47 @@ test('tried again within the hour it is one alert, sent once a try works; later 
 
   const late = await rig(), again = local(late, { took: n => (n >= 5 ? 1 : 0) });
   for (let i = 0; i < 5; i++) { await again(); late.now += 15 * MIN; }
-  assert.deepEqual(late.nums(), N({ alerts: 1, none: 1 }), 'it came an hour late');
+  assert.deepEqual([late.nums(), late.reached.view().last], [N({ alerts: 1, sent: 1, late: 1 }), null], 'it came an hour late');
   late.wait(SAME_MS); await again();
-  assert.deepEqual(late.nums(), N({ alerts: 2, sent: 1, none: 1 }), 'and then it is another alert');
+  assert.deepEqual(late.nums(), N({ alerts: 2, sent: 2, late: 1 }), 'and then it is another alert');
 
   const apart = await rig(), never = local(apart, { took: () => 0 });
-  await never(); apart.wait(SAME_MS); await never();
-  assert.deepEqual(apart.nums(), N({ alerts: 2, none: 2 }), 'an hour with no try between them');
+  await never(); apart.wait(LATE_MS); await never();
+  assert.deepEqual(apart.nums(), N({ alerts: 2, none: 2 }), 'two hours with no try between them');
+});
+test('held back and sent more than an hour later: sent late, on the day it was raised, and never so for a critical one', async () => {
+  // A script that tries once an hour, over the real limit: the two before it take the hour's pushes.
+  const r = await rig(), post = local(r);
+  till(r, at(18, 20)); await post({ title: 'One' }); await post({ title: 'Two' });
+  r.wait(MIN); await post(); assert.equal(r.nums().held, 1); assert.equal(r.reached.proof(NOW).waits, true, 'until then it is a miss');
+  r.wait(61 * MIN); assert.equal((await post()).body.push, 'on');
+  assert.deepEqual([r.nums(), r.reached.view().last], [N({ alerts: 3, sent: 3, late: 1 }), null]);
+  const { waits, miss, alerts, late } = r.reached.proof(NOW); assert.deepEqual([waits, miss, alerts, late], [false, null, 3, 1], 'and the days go on');
+  await r.reached.settled(); assert.deepEqual([r.file.days['2031-06-18'], r.file.missed], [{ mini: { sent: 3 }, late: { sent: 1 } }, []]);
+  await r.make(); assert.equal(r.reached.proof(NOW).late, 1, 'after a restart too');
+
+  // Seven hours of tries, and on the next day.
+  const q = await rig(), K = { source: 'mini', result: 'held', key: 'k' }; till(q, at(18, 19)); q.reached.note(K);
+  for (let i = 0; i < 6; i++) { q.wait(65 * MIN); q.reached.note(K); }
+  assert.deepEqual([q.nums(), q.reached.proof(NOW).miss.at], [N({ alerts: 1, held: 1 }), at(18, 19)]);
+  q.reached.landed('k'); q.reached.landed('k'); await q.reached.settled(); assert.deepEqual([q.nums(), short(q), Object.keys(q.file.days)], [N({ alerts: 1, sent: 1, late: 1 }), [1, 1, 0, false, 0], ['2031-06-18']]);
+
+  const later = async (o, wait, n) => { const x = await rig(); x.reached.note({ ...K, ...o }); x.wait(wait); x.reached.note({ ...K, result: 'sent', ...n }); return x.nums(); };
+  assert.deepEqual(await later({}, LATE_MS - 1), N({ alerts: 1, sent: 1, late: 1 }));
+  assert.deepEqual(await later({}, LATE_MS), N({ alerts: 2, sent: 1, held: 1 }), 'too long after its last try it is another');
+  assert.deepEqual(await later({}, 70 * MIN, { result: 'ntfy' }), N({ alerts: 1, ntfy: 1, late: 1 }), 'late by ntfy');
+  assert.deepEqual(await later({ result: 'ntfy' }, 50 * MIN), N({ alerts: 1, sent: 1 }));
+  assert.deepEqual(await later({ result: 'ntfy' }, 70 * MIN), N({ alerts: 2, sent: 1, ntfy: 1 }), 'one that ntfy took was not missed');
+  const t = await rig(); for (const [result, wait, critical] of [['ntfy', 40], ['ntfy', 40], ['sent', 0]]) { t.reached.note({ ...K, result, critical }); t.wait(wait * MIN); }
+  assert.deepEqual(t.nums(), N({ alerts: 1, ntfy: 1 }), 'nor is it late when a device takes it too');
+  const l = await rig(); l.reached.note(K); l.wait(70 * MIN); l.reached.note({ ...K, result: 'ntfy' }); l.reached.note({ ...K, result: 'sent', critical: true });
+  assert.deepEqual(l.nums(), N({ alerts: 2, sent: 1, ntfy: 1, late: 1, critical: 1, criticalSent: 1 }), 'over once it was late');
+  const p = await rig(); p.reached.note(K); p.wait(70 * MIN); p.reached.landed('k'); assert.deepEqual(p.nums(), N({ alerts: 1, sent: 1, late: 1 }), 'a slow push');
+  assert.deepEqual(await later({ words: 'a' }, 70 * MIN, { words: 'b' }), N({ alerts: 2, sent: 1, held: 1 }), 'other words');
+  assert.deepEqual(await later({ critical: true }, SAME_MS, { critical: true }), N({ alerts: 2, sent: 1, held: 1, critical: 2, criticalSent: 1, criticalHeld: 1 }), 'a critical one stays not sent');
+  assert.deepEqual(await later({}, SAME_MS, { critical: true }), N({ alerts: 2, sent: 1, held: 1, critical: 1, criticalSent: 1 }), 'and one that became critical is another');
+  const c = await rig(); c.reached.note({ ...K, critical: true }); for (let i = 0; i < 2; i++) { c.wait(40 * MIN); c.reached.note({ ...K, critical: true, result: i ? 'sent' : 'held' }); }
+  assert.deepEqual([c.nums(), short(c)[3]], [N({ alerts: 1, held: 1, critical: 1, criticalHeld: 1 }), true], 'nor tried all the while');
 });
 test('a push still going at the answer turns to sent when a device takes it', async () => {
   const r = await rig();
@@ -172,7 +207,7 @@ test('the server\'s own: counted where the device leg ran, once however often it
   await send({ covered: true });
   assert.deepEqual(r.nums(), N(), 'Discord on, or told by another push');
   await send();
-  await send({ priority: 'high', devices: async () => ({ delivered: false }), ntfy: async () => ({ sent: true }) });
+  await send({ priority: 'high', ntfyTitle: NTFY.pairDevices, devices: async () => ({ delivered: false }), ntfy: async () => ({ sent: true }) });
   assert.deepEqual(r.nums(), N({ alerts: 2, sent: 1, ntfy: 1, critical: 1, criticalNtfy: 1 }));
   assert.equal(r.reached.view().last, null, 'ntfy took it');
   const bad = { logKey: 'tunnel:down', devices: async () => ({ delivered: false }) };
@@ -181,6 +216,16 @@ test('the server\'s own: counted where the device leg ran, once however often it
   await send({ ...bad, ntfy: async () => ({ sent: true }) });
   assert.deepEqual(r.nums(), N({ alerts: 3, sent: 1, ntfy: 2, critical: 1, criticalNtfy: 1 }));
   assert.equal((await send({ counter: () => { throw new Error('x'); } })).sent, true, 'a count never fails an alert');
+});
+test('of the server\'s own only one that says something is wrong is critical: not the switch\'s own, nor a release\'s', async () => {
+  const critical = async o => { const r = await rig(); await sendAlert({ topic: null, title: TITLE, message: BODY, priority: 'high', log: () => {}, logError: () => {}, counter: r.reached.server, ntfy: async () => ({ sent: false }), discord: async () => ({ sent: false }), switchedOff: () => true, devices: async () => ({ delivered: true }), ...o }); assert.equal(r.nums().sent, 1); return r.reached.proof(NOW).critical; };
+  for (const ntfyTitle of WRONG) { assert.equal(await critical({ ntfyTitle }), 1, ntfyTitle); assert.equal(await critical({ ntfyTitle, priority: 'default' }), 0, ntfyTitle); }
+  for (const ntfyTitle of [...NEWS, null, 'A title nobody knows']) assert.equal(await critical({ ntfyTitle }), 0, String(ntfyTitle));
+  assert.deepEqual([NEWS.includes(NTFY.discordOff), NEWS.includes(NTFY.release), WRONG.filter(t => NEWS.includes(t) || !Object.values(NTFY).includes(t)), new Set([...WRONG, ...NEWS]).size], [true, true, [], 12]);
+  // Every place that sends at high, so that a new one is decided on. (The backup's test goes to a topic of its own.)
+  const files = (await readdir(new URL('..', import.meta.url), { recursive: true })).filter(f => f.endsWith('.mjs') && !/^(test|node_modules)\//.test(f)), found = {};
+  for (const f of files) { const n = (await readFile(new URL(`../${f}`, import.meta.url), 'utf8')).match(/priority: ['"](high|urgent|max)['"]/g)?.length; if (n) found[f] = n; }
+  assert.deepEqual(found, { 'lib/backup-topic.mjs': 1, 'lib/heal-missed.mjs': 1, 'lib/heal-restart.mjs': 1, 'server.mjs': 5 });
 });
 test('a repeat is counted for an alert that a device took again, and for nothing else', async () => {
   const r = await rig();
@@ -215,9 +260,9 @@ const till = (r, when) => r.wait(when - r.now);
 const short = (r, since = NOW) => { const p = r.reached.proof(since); return [p.clean, p.alerts, p.critical, p.waits, p.lost]; };
 test('the seven days: each counts when it is over, the first is the one the feeds left on', async () => {
   const r = await rig();
-  assert.deepEqual(r.reached.proof(NOW), { clean: 0, alerts: 0, critical: 0, waits: false, miss: null, lost: 0, stop: null, today: false });
+  assert.deepEqual(r.reached.proof(NOW), { clean: 0, alerts: 0, critical: 0, ntfy: 0, late: 0, waits: false, miss: null, lost: 0, stop: null, today: false });
   r.reached.note(SENT); r.reached.note({ ...LOST, result: 'ntfy' });
-  assert.deepEqual(short(r), [0, 2, 1, false, 0], 'by ntfy alone is sent too');
+  assert.deepEqual([short(r), r.reached.proof(NOW).ntfy], [[0, 2, 1, false, 0], 1], 'by ntfy alone is sent too');
   till(r, at(18, 23, 55)); assert.equal(short(r)[0], 0);
   till(r, at(19)); assert.equal(short(r)[0], 1);
   await r.reached.settled(); await r.make(); // an update
@@ -256,6 +301,33 @@ test('an alert that was not sent begins the days anew tomorrow, also when the co
   // One from before the feeds left is none of theirs.
   const b = await rig(); b.reached.note(LOST); b.wait(MIN); assert.equal(short(b, NOW + 1)[3], false);
 });
+test('the first day\'s numbers begin when the feeds left, not at midnight', async () => {
+  const r = await rig(); r.feeds = null; r.now = at(18, 9); await r.make(); r.reached.note(SENT); r.reached.note(SENT); r.reached.note(LOST);
+  till(r, NOW); r.feeds = NOW; assert.deepEqual(short(r), [0, 0, 0, false, 0], 'of that morning neither what was sent nor what was not');
+  r.wait(MIN); r.reached.note(SENT); assert.deepEqual([short(r), r.nums().sent], [[0, 1, 0, false, 0], 3]);
+  await r.reached.settled(); await r.make(); r.feeds = null; r.reached.note(SENT); r.feeds = NOW; // the switch not read yet
+  r.reached.note({ source: 'jarvis', critical: true, result: 'sent' }); assert.deepEqual(short(r), [0, 2, 1, false, 0], 'across a restart');
+  till(r, at(19, 8)); r.reached.note(SENT); assert.deepEqual(short(r), [1, 3, 1, false, 0], 'the next days are whole');
+  await r.reached.settled(); assert.deepEqual(r.file.left, { at: NOW, sums: { mini: { sent: 1 }, jarvis: { sent: 1 }, critical: { sent: 1 } } });
+  // Put back and moved again on the same day: from there.
+  r.feeds = r.now; r.wait(MIN); r.reached.note(SENT); assert.deepEqual(short(r, r.feeds), [0, 1, 0, false, 0]);
+  // A file that has no such numbers, and one whose numbers are not ones.
+  await r.reached.settled(); const { left, ...old } = r.file, bare = await rig({ file: old }); bare.now = r.now; assert.deepEqual([bare.aside, short(bare, r.feeds)[1]], [0, 0]);
+  for (const bad of [null, {}, { at: 'x', sums: {} }, { at: NOW, sums: { mini: 3 } }]) assert.equal((await rig({ file: { ...old, ran: NOW, left: bad } })).aside, 1, JSON.stringify(bad));
+  const deaf = createReached({ store: r.store, now: () => NOW, feeds: () => { throw new Error('x'); }, log: () => {} }); deaf.note(SENT); assert.equal(deaf.view().sent, 1, 'a switch that can\'t be read takes no alert\'s count');
+});
+test('a day whose own numbers hold a miss is never clean, also when the list of misses is full', async () => {
+  const burst = r => { for (let i = 0; i < MISSED_MAX; i++) r.reached.note({ source: 'mini', result: 'none', key: `b${i}` }); r.wait(MIN); for (let i = 0; i < MISSED_MAX; i++) r.reached.landed(`b${i}`); };
+  const r = await rig(); till(r, at(20, 10)); r.reached.note(LOST); till(r, at(27, 10)); burst(r); await r.reached.settled();
+  assert.deepEqual([r.file.missed, short(r)], [[], [6, MISSED_MAX, 0, false, 0]], 'the 20th is out of the list and still counts');
+  assert.deepEqual(r.reached.proof(NOW).miss, { at: null, source: null, critical: true, result: null }, 'when it was is not known any more');
+  await r.make(); assert.equal(short(r)[0], 6, 'after a restart too'); till(r, at(28)); assert.equal(short(r)[0], 7);
+  const b = await rig(); b.feeds = null; b.reached.note(LOST); till(b, at(19, 9)); b.feeds = b.now; b.reached.note(SENT);
+  assert.deepEqual([short(b, b.feeds), b.reached.proof(b.feeds).miss], [[0, 1, 0, false, 0], null], 'one from the day before the feeds left is none of theirs');
+  // On the first day the same, from when the feeds left.
+  const d = await rig(); d.reached.note({ source: 'mini', result: 'held' }); d.wait(MIN); burst(d);
+  assert.deepEqual([short(d)[3], d.reached.proof(NOW).miss.critical, d.reached.view().last], [true, false, null]);
+});
 test('a count newer than the feeds\' switch begins the day after its own first, whatever its file was', async () => {
   const p = r => { const v = r.reached.proof(NOW - 2 * DAY); return [v.waits, v.miss, v.clean]; };
   const r = await rig(); assert.deepEqual(p(r), [true, null, 0]);
@@ -270,7 +342,7 @@ test('a count newer than the feeds\' switch begins the day after its own first, 
 test('a clock that was ahead leaves nothing in the future, and the doubts have a bound', async () => {
   const r = await rig(); r.now = at(30, 9); r.reached.ran(); r.reached.note(LOST);
   r.now = at(18, 15); r.reached.ran(); await r.reached.settled();
-  assert.deepEqual([r.reached.proof(NOW).miss.at, r.file.doubts.every(d => d.to <= r.now)], [r.now, true]);
+  assert.deepEqual([r.reached.proof(NOW).miss.at, r.file.doubts.every(d => d.to <= r.now), Object.keys(r.file.days)], [r.now, true, []]);
   till(r, at(26)); assert.deepEqual(short(r), [7, 0, 0, false, 0]);
   // A count that began while the clock was ahead.
   const early = await rig({ file: { v: 1, started: at(30), first: at(30), ran: at(30), off: null, days: {}, missed: [], doubts: [] } });
@@ -511,6 +583,7 @@ test('the server: one count over the five, before any of them can send', async (
     'await reached.load();\nsetAlertCounter(reached.server);',
     'count: reachedFile === null ? null : reached, saidMs: reachedFile === null ? RETIRE_DAY_MS : SAID_FOR_MS,',
     'reached.landed(told.key, told.at);',
+    'feeds: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; }, log: line => console.log(oneLine(line)) });\nawait reached.load();',
     "tell: async fields => (events && !events.killed() && retireReads.channel?.()?.connected === true ? events.discord('counted', fields) : { status: 'away' }) });",
     'setInterval(retirePass, RETIRE_PASS_MS).unref();'
   ]) assert.equal(src.split(line).length, 2, line);

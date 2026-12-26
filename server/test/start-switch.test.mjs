@@ -26,7 +26,7 @@ const READY = Object.freeze({
   iphones: () => [{ name: 'Porch phone', push: true }],
   feeds: () => ({ on: true, why: 'on' }),
   drills: () => [{ darkAt: NOW - 90 * MIN, state: 'passed', alert: 'yes', closed: true }],
-  proof: () => ({ clean: 7, alerts: 12, critical: 1, waits: false, miss: null, lost: 0, stop: null, today: false })
+  proof: () => ({ clean: 7, alerts: 12, critical: 1, ntfy: 0, late: 0, waits: false,miss: null, lost: 0, stop: null, today: false })
 });
 
 const folders = [];

@@ -10,6 +10,7 @@
 - A held "Jarvis is down" that repeats one he already had is counted and not hidden: hiding it in code could hide the first alert of a new outage.
 - The last review's four small points are in (2026-12-26): an alert that goes just after a stop keeps its name, an open page says "can't tell" at once after a sleep, the event always says what "sent" means, and an import's line break.
 - Later, maybe: an id from the caller, since the routines send one text for every alert of a channel.
+- One that went over an hour late reads "more than an hour late" beside the sent ones since 2026-12-26; a critical one stays "not sent".
 - Not done: a critical alert that came almost an hour late reads as sent, like the others; a restart while a push is on its way leaves no trace of it.
 - Projects are one name, not one each: the page says nothing about which.
 - Not done: the count of each project, a list of every alert, what ntfy delivered, what happened while the server was down.

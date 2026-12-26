@@ -48,17 +48,18 @@ test('the feeds: done only while the switch reads plainly on', () => {
   for (const v of JUNK) states(feedsRow(v), 'unknown');
 });
 
-const PROOF = Object.freeze({ clean: CLEAN_DAYS, alerts: CLEAN_ALERTS, critical: 1, waits: false, miss: null, lost: 0, stop: null, today: false });
+const PROOF = Object.freeze({ clean: CLEAN_DAYS, alerts: CLEAN_ALERTS, critical: 1, ntfy: 2, late: 1, waits: false, miss: null, lost: 0, stop: null, today: false });
 test('the seven days: done only with all of them, enough alerts and a critical one; every doubt is "can\'t tell"', () => {
   assert.deepEqual([CLEAN_DAYS, CLEAN_ALERTS], [7, 10]);
-  assert.deepEqual(daysRow(FEEDS, PROOF), { id: 'days', state: 'done', of: 7, day: 7, alerts: 10, critical: 1, miss: null, lost: 0, stop: null, today: false });
+  assert.deepEqual(daysRow(FEEDS, PROOF), { id: 'days', state: 'done', of: 7, day: 7, clean: 7, alerts: 10, critical: 1, ntfy: 2, late: 1, miss: null, lost: 0, stop: null, today: false });
+  const more = daysRow(FEEDS, { ...PROOF, clean: 12, lost: 2 }); assert.deepEqual([more.state, more.clean, more.day, more.lost], ['done', 12, 7, 2], 'how many there are');
   states(daysRow({ on: false, why: 'missing' }, PROOF), 'open', 'feeds');
   states(daysRow({ on: false, why: 'link' }, PROOF), 'open', 'feeds');
   states(daysRow({ on: false, why: 'EACCES' }, PROOF), 'unknown');
   for (const [over, why, day] of [[{ clean: 6 }, 'days', 7], [{ clean: 0 }, 'days', 1], [{ alerts: 9 }, 'few', 7], [{ critical: 0 }, 'few', 7], [{ clean: 0, waits: true }, 'late', 1], [{ clean: 0, waits: true, miss: { at: NOW, critical: true } }, 'again', 1]]) {
     const row = daysRow(FEEDS, { ...PROOF, ...over }); states(row, 'open', why); assert.equal(row.day, day, why);
   }
-  for (const v of [...JUNK, { ...PROOF, clean: null }, { ...PROOF, alerts: -1 }, { ...PROOF, critical: 'x' }, { ...PROOF, lost: undefined }, { ...PROOF, waits: undefined }]) states(daysRow(FEEDS, v), 'unknown');
+  for (const v of [...JUNK, { ...PROOF, clean: null }, { ...PROOF, alerts: -1 }, { ...PROOF, critical: 'x' }, { ...PROOF, lost: undefined }, { ...PROOF, ntfy: undefined }, { ...PROOF, late: undefined },{ ...PROOF, waits: undefined }]) states(daysRow(FEEDS, v), 'unknown');
 });
 
 const drilled = (days, state, o = {}) => ({ darkAt: NOW - days * DAY_MS, state, alert: 'yes', closed: true, ...o });

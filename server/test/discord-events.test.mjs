@@ -113,13 +113,14 @@ test('one call is one event: source discord, its own type, fixed words, no alert
 
 test('the alerts since the switch: numbers in fixed words, a heads-up to the channel, and nothing half filled', async t => {
   const s = await setup(t);
-  const n = { since: T0, whole: true, days: 14, alerts: 11, sent: 8, ntfy: 1, held: 1, none: 1, critical: 4, criticalSent: 2, criticalNtfy: 1, criticalHeld: 1, criticalNone: 0, again: 2, gaps: [], stops: 0, other: false };
+  const n = { since: T0, whole: true, days: 14, alerts: 11, sent: 8, ntfy: 1, held: 1, none: 1, critical: 4, criticalSent: 2, criticalNtfy: 1, criticalHeld: 1, criticalNone: 0, again: 2, late: 0, gaps: [], stops: 0, other: false };
   assert.deepEqual(await s.events.discord('counted', { ...n, last: { source: 'mini' } }), { status: 'made' });
   // Asked again (a restart that forgot it was made): one event. Another switch day has its own.
   assert.deepEqual([await s.events.discord('counted', n), s.eventsOf().length], [{ status: 'made' }, 1]);
   await s.events.discord('counted', { ...n, since: T0 + 1 }); assert.equal(s.eventsOf().length, 2);
   const [m] = s.eventsOf();
   assert.equal(m.text, 'Alerts since Discord went off 14 days ago: 11. Sent to a device: 8. By ntfy alone: 1. Not sent to a device, held by a push limit: 1. Taken by no device: 1. Critical: 4, of which sent to a device: 2, by ntfy alone: 1, held by a push limit: 1, taken by no device: 0. A script\'s own ntfy is not counted here. Repeats of alerts nobody had opened: 2. Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down. The card on the Overview is gone now.');
+  assert.match(discordText('counted', { ...n, late: 2 }), / By ntfy alone: 1\. Of these, sent more than an hour late: 2\. Not sent to a device, /);
   assert.deepEqual([m.meta.event.type, m.meta.event.source], ['heads-up', 'discord']);
   assert.match(discordText('counted', { ...n, whole: false }), / Sent means that a push service took it, not that it was seen, .+ The count is not complete/, 'what sent means is said in both cases');
   const part = o => discordText('counted', { ...n, whole: false, other: true, ...o }).match(/The count is not complete.*(?= The card on)/)[0];

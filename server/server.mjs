@@ -730,7 +730,7 @@ if (staleSentTemps > 0) console.log(`notifier: removed ${staleSentTemps} temp fi
 // source test (test/reached.test.mjs).
 const reachedFile = reachedOn(config) ? createReminderFile(join(HERE, 'data', 'reached.json'), { maxBytes: REACHED_FILE_MAX_BYTES }) : null;
 if (reachedFile !== null) await reachedFile.sweep();
-const reached = createReached({ store: reachedFile, targets: () => remindTargets(), log: line => console.log(oneLine(line)) });
+const reached = createReached({ store: reachedFile, targets: () => remindTargets(), feeds: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; }, log: line => console.log(oneLine(line)) });
 await reached.load();
 setAlertCounter(reached.server);
 

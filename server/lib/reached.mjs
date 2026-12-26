@@ -14,9 +14,13 @@
 // - `held` (a push limit) and `none` were not sent. `ntfy` was sent there and to no device; only the
 //   limit warnings and the server's own say so, the others' callers keep that to themselves.
 // - One alert tried again is one alert: tries of the same key less than an hour apart, a local alert's
-//   with the same words too. It turns to sent when a try works within SAME_MS of the first; later than
-//   that it stays not sent. The keys are in memory only, so a restart in between counts the next try as
-//   another alert.
+//   with the same words too. It turns to sent when a try works within SAME_MS of the first. Later than that
+//   it was sent late (`late`, a part of the sent), as long as no more than LATE_MS lie between two tries: a
+//   script that tries once an hour is past SAME_MS each time. A critical one is never late: it stays not
+//   sent, like any that never went. The keys are in memory only, so a restart in between leaves the first
+//   not sent and counts the next try as another alert.
+// - Critical is a local or a project's alert that says so, the lead being down, a limit that is full, and
+//   of the server's own those that say that something is wrong (WRONG). News sent as loudly is not.
 // - `whole` is said only when nothing speaks against it, and never comes back for the same switch day.
 //   The page then says that it can't tell, and never that all were sent. Against it: the count was not
 //   seen running with Discord on just before the switch (a file or a switch day lost, a clock moved);
@@ -31,11 +35,13 @@
 // - `proof` says how far the days before the switch are: CLEAN_DAYS local days, the first the one the feeds
 //   left Discord, on which every alert was sent, to a device or by ntfy. A day with a doubt in it does not
 //   count and another takes its place; an alert that was not sent begins them anew on the next day. For that
-//   the doubts are kept with their times (`doubts`), and since when there is a count (`first`).
+//   the doubts are kept with their times (`doubts`), and since when there is a count (`first`). The first
+//   day's own numbers begin when the feeds left (`left`), not at midnight.
 // The file is server/data/reached.json (gitignored, 0600), through lib/reminders.mjs's store.
 import { localDay } from './put-off.mjs';
 import { FULL_BODY } from './limit-warnings.mjs';
 import { alertKey } from './local-alerts.mjs';
+import { NTFY } from './ntfy-note.mjs';
 
 export const SOURCES = Object.freeze(['jarvis', 'mini', 'project', 'limit', 'server']);
 export const RESULTS = Object.freeze(['sent', 'ntfy', 'held', 'none']);
@@ -43,6 +49,7 @@ export const REACHED_DAYS = 60;
 export const BEFORE_DAYS = 14;
 export const MISSED_MAX = 20;
 export const SAME_MS = 3600e3;
+export const LATE_MS = 2 * 3600e3;
 export const OPEN_MAX = 200;
 export const SLACK_MS = 10 * 60e3;   // the switch is looked for every few minutes
 export const GAP_MS = 15 * 60e3;     // `ran` is written every five minutes, and an update takes under one
@@ -51,6 +58,11 @@ export const CLEAN_DAYS = 7;         // the days before the switch, and what the
 export const CLEAN_ALERTS = 10;
 export const COUNT_MAX = 99_999;
 export const REACHED_FILE_MAX_BYTES = 128 * 1024;
+// The server's own alerts sent at high priority, by their fixed title: something is wrong, or only news. A
+// title in neither list is not critical, so a new one can't stand in for the critical alert that the days
+// before the switch must hold (test/reached.test.mjs has every place that sends at high).
+export const WRONG = Object.freeze([NTFY.missedRunPage, NTFY.restartPage, NTFY.killSwitch, NTFY.pairDevices, NTFY.pairPasskeys, NTFY.pairNote, NTFY.keepForeign, NTFY.keepStuck]);
+export const NEWS = Object.freeze([NTFY.discordOff, NTFY.discordOn, NTFY.release, NTFY.limit]);
 const VERSION = 1;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -62,9 +74,11 @@ const errorOf = err => err?.code ?? err?.name ?? 'error';
 export const reachedOn = config => config?.retire?.off !== true && config?.retire?.count !== false;
 
 // A bucket: { [source]: { [result]: n }, critical: { [result]: n }, again: n }. `critical` is the part
-// of the sources' alerts that was critical, `other` how many were sent while a push also went to a device
-// that is not called an iPhone or an iPad. A name this server does not know is skipped, not a fault.
-const PARTS = [...SOURCES, 'critical'], NUMBERS = ['again', 'other'];
+// of the sources' alerts that was critical, `late` the part sent late, `other` how many were sent while a
+// push also went to a device that is not called an iPhone or an iPad. A name this server does not know is
+// skipped, not a fault. (`late` has a result like the others and is no plain number, so that an older
+// server skips it too.)
+const PARTS = [...SOURCES, 'critical', 'late'], NUMBERS = ['again', 'other'];
 const goodBucket = b => isObject(b) && Object.entries(b).every(([k, v]) => (NUMBERS.includes(k) ? isCount(v) : isObject(v) && Object.values(v).every(isCount)));
 function knownBucket(b) {
   const out = {};
@@ -81,14 +95,16 @@ function bump(bucket, part, result, by) {
 // The numbers of some buckets together.
 const CRITICAL = { sent: 'criticalSent', ntfy: 'criticalNtfy', held: 'criticalHeld', none: 'criticalNone' };
 export function sumOf(buckets) {
-  const t = { alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalHeld: 0, criticalNone: 0, again: 0 };
+  const t = { alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalHeld: 0, criticalNone: 0, again: 0, late: 0 };
   for (const b of buckets) {
     for (const s of SOURCES) for (const r of RESULTS) { const n = b[s]?.[r] ?? 0; t[r] += n; t.alerts += n; }
     for (const r of RESULTS) { const n = b.critical?.[r] ?? 0; t.critical += n; t[CRITICAL[r]] += n; }
     t.again += b.again ?? 0;
+    t.late += b.late?.sent ?? 0;
   }
   return t;
 }
+const lacks = b => { const { held, none } = sumOf([b]); return held + none > 0; };
 
 const goodMissed = m => isObject(m) && isTime(m.at) && typeof m.source === 'string' && (m.result === 'held' || m.result === 'none') && typeof m.critical === 'boolean';
 const goodGaps = o => Array.isArray(o.gaps) && o.gaps.length <= GAPS_MAX && o.gaps.every(g => isObject(g) && isTime(g.from) && isTime(g.to) && g.from < g.to)
@@ -100,13 +116,15 @@ const goodDoubts = raw => (raw.first === undefined && raw.doubts === undefined)
 const nextDay = day => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + 1); return localDay(d.getTime()); };
 
 // `store` is lib/reminders.mjs's createReminderFile over data/reached.json, or null for no count: then
-// everything below hands on what it was given. `targets()` are the devices a push goes to now, [{ name }].
-export function createReached({ store, targets = () => [], now = Date.now, log = line => console.log(line) }) {
+// everything below hands on what it was given. `targets()` are the devices a push goes to now, [{ name }],
+// and `feeds()` when the feeds left Discord, null while they have not or nobody knows yet.
+export function createReached({ store, targets = () => [], feeds = () => null, now = Date.now, log = line => console.log(line) }) {
   let started = now();
   let first = started;      // since when there is a count; a doubt does not move it as it does `started`
   let doubts = [];          // { from, to }, the oldest first
   let days = new Map();     // local day -> bucket, the oldest first
   let off = null;           // since the switch: { at, whole, gaps, stops, other, sums }
+  let left = null;          // since the feeds left, for the rest of that day: { at, sums }
   let missed = [];          // { at, source, critical, result }, the oldest first
   let on = false;           // the count runs, and Discord was on when it was last told
   let ran = now();          // the last sign of it
@@ -116,10 +134,11 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
   const open = new Map();
   const going = new Set();  // { key, at }: a local alert's post that has not answered
 
-  const plain = () => ({ v: VERSION, started, first, ran, off, days: Object.fromEntries(days), missed, doubts });
+  const plain = () => ({ v: VERSION, started, first, ran, off, days: Object.fromEntries(days), missed, doubts, ...(left === null ? {} : { left }) });
   const valid = raw => raw.v === VERSION && isTime(raw.started) && goodDoubts(raw) && isObject(raw.days)
     && Object.entries(raw.days).every(([d, b]) => DAY.test(d) && goodBucket(b))
     && (raw.off === null || (isObject(raw.off) && isTime(raw.off.at) && typeof raw.off.whole === 'boolean' && goodGaps(raw.off) && goodBucket(raw.off.sums)))
+    && (raw.left === undefined || (isObject(raw.left) && isTime(raw.left.at) && goodBucket(raw.left.sums)))
     && Array.isArray(raw.missed) && raw.missed.every(goodMissed);
 
   async function load() {
@@ -136,6 +155,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     doubts = (raw.doubts ?? []).map(({ from, to }) => ({ from, to }));
     days = new Map(Object.keys(raw.days).sort().slice(-REACHED_DAYS).map(d => [d, knownBucket(raw.days[d])]));
     off = raw.off === null ? null : { at: raw.off.at, whole: raw.off.whole, gaps: raw.off.gaps.map(({ from, to }) => ({ from, to })), stops: raw.off.stops, other: raw.off.other, sums: knownBucket(raw.off.sums) };
+    left = raw.left === undefined ? null : { at: raw.left.at, sums: knownBucket(raw.left.sums) };
     missed = raw.missed.filter(m => SOURCES.includes(m.source)).slice(-MISSED_MAX).map(({ at, source, critical, result }) => ({ at, source, critical, result }));
     on = off === null;
     ran = raw.ran;
@@ -146,6 +166,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
   function suspect(from, to) {
     first = Math.min(first, to);
     for (const m of missed) m.at = Math.min(m.at, to);
+    for (const day of [...days.keys()]) if (day > localDay(to)) days.delete(day);
     doubts = doubts.map(d => ({ from: Math.min(d.from, to), to: Math.min(d.to, to) }));
     if (localDay(from) === localDay(to) && doubts.some(d => localDay(d.to) === localDay(to))) return;
     doubts.push({ from, to });
@@ -186,36 +207,45 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     return queue;
   }
 
-  // The day's bucket and, once Discord is off, the one since the switch.
+  const feedsLeft = () => { try { const at = feeds(); return isTime(at) && at <= now() ? at : null; } catch { return null; } };
+  // The day's bucket, on the day the feeds left the one since then, and once Discord is off the one since
+  // that switch.
   function buckets() {
-    const day = localDay(now());
+    const day = localDay(now()), at = feedsLeft();
     if (!days.has(day)) days = new Map([...days, [day, {}]].sort(([a], [b]) => a.localeCompare(b)).slice(-REACHED_DAYS));
-    return [days.get(day), off?.sums].filter(Boolean);
+    if (at !== null && left?.at !== at) left = { at, sums: {} };
+    return [days.get(day), at !== null && localDay(at) === day ? left.sums : null, off?.sums].filter(Boolean);
   }
   const phones = () => { try { const t = targets(); return t.length > 0 && t.every(d => /\b(iphone|ipad)\b/i.test(d.name)); } catch { return false; } };
   const more = (to, name) => { for (const b of to) b[name] = Math.min(COUNT_MAX, (b[name] ?? 0) + 1); };
   const put = (e, by) => { for (const b of e.to) { bump(b, e.source, e.result, by); if (e.critical) bump(b, 'critical', e.result, by); } if (by > 0 && e.result === 'sent' && !phones()) more(e.to, 'other'); };
   const miss = e => { if (e.result === 'held' || e.result === 'none') { e.miss = { at: e.first, source: e.source, critical: e.critical, result: e.result }; missed = [...missed, e.miss].slice(-MISSED_MAX); } };
 
-  // One try of one alert. `key` names the alert among the tries of the last hour, and `words` (memory
-  // only) tells two alerts of one key apart. `posted` is when the try began.
+  // How long after its last try an alert not sent yet is still the same one (the top of this file).
+  const sameFor = e => (e.miss !== null && !e.critical ? LATE_MS : SAME_MS);
+
+  // One try of one alert. `key` names the alert among its last tries, and `words` (memory only) tells two
+  // alerts of one key apart. `posted` is when the try began.
   function note({ source, critical = false, result, key = null, words = null, posted = now() }) {
     if (store === null) return;
     sign();
     const at = now();
-    for (const [k, e] of open) if (!(at - e.seen < SAME_MS)) open.delete(k);
+    for (const [k, e] of open) if (!(at - e.seen < sameFor(e))) open.delete(k);
     let was = key === null ? undefined : open.get(key);
-    if (was && was.words !== words) was = undefined; // other words: the first stays as it is
+    // Other words, or a critical one long after a try that was not: the first stays as it is.
+    if (was && (was.words !== words || (critical && !was.critical && !(at - was.seen < SAME_MS)))) was = undefined;
     if (was) {
       was.seen = at;
       if (critical && !was.critical) { put(was, -1); was.critical = true; if (was.miss) was.miss.critical = true; put(was, 1); void save(); }
       const better = result === 'sent' || (result === 'ntfy' && was.result !== 'ntfy');
-      if (better && at - was.first < SAME_MS) {
+      const late = !(at - was.first < SAME_MS);
+      if (better && (!late || (was.miss !== null && !was.critical))) {
         put(was, -1);
         missed = missed.filter(m => m !== was.miss);
         was.miss = null;
         was.result = result;
         put(was, 1);
+        if (late) { for (const b of was.to) bump(b, 'late', 'sent', 1); open.delete(key); }
         void save();
       }
       if (result === 'sent') open.delete(key);
@@ -231,10 +261,10 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
   const safely = fn => { try { fn(); } catch (err) { if (!noteSaid) log(`reached: an alert could not be counted (${errorOf(err)})`); noteSaid = true; if (store !== null) { doubt(); void save(); } } };
   // A push of `key`, begun at `at`, that a device took later than its answer (a slow push, one held back
   // at first). One whose answer is still to come is counted by that, one begun before the alert that
-  // is open now was another's, and one that comes over SAME_MS after the last try stays not sent.
+  // is open now was another's, and one that comes too long after the last try stays not sent.
   const landed = (key, at = now()) => safely(() => {
     const e = open.get(key);
-    if (e && now() - e.seen < SAME_MS && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ source: e.source, critical: e.critical, key, words: e.words, result: 'sent' });
+    if (e && now() - e.seen < sameFor(e) && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ source: e.source, critical: e.critical, key, words: e.words, result: 'sent' });
   });
   // What an alert's own call answers. One that throws may have been sent or not: a doubt, and thrown on.
   const answerOf = async run => { try { return await run(); } catch (err) { if (store !== null) safely(() => { throw err; }); throw err; } };
@@ -280,7 +310,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
       return r;
     },
     // One of the server's own whose device leg ran (notify.mjs, setAlertCounter).
-    server: ({ delivered, ntfy, priority, key }) => safely(() => note({ source: 'server', critical: ['high', 'urgent', 'max'].includes(priority), result: delivered ? 'sent' : ntfy ? 'ntfy' : 'none', key: key === null ? null : `server ${key}` })),
+    server: ({ delivered, ntfy, priority, key, name = null }) => safely(() => note({ source: 'server', critical: ['high', 'urgent', 'max'].includes(priority) && WRONG.includes(name), result: delivered ? 'sent' : ntfy ? 'ntfy' : 'none', key: key === null ? null : `server ${key}` })),
     // A re-send (lib/repush.mjs) of an alert nobody had opened.
     async resent(kind, sending) {
       const r = await sending;
@@ -308,18 +338,24 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     },
     // How far the days before the switch are, `since` the feeds left Discord; null when that can't be told.
     // `clean`: the whole days that count, today never one. `alerts` and `critical` are what was sent on
-    // them and today. `waits`: they begin tomorrow, after an alert of today that was not sent (`miss`, also
-    // the reason of an earlier beginning anew) or because the count itself is that new. `lost`: how many days
-    // did not count, `stop` why the last of them did not, and `today` that it is this one.
+    // them and today, `ntfy` those that went by ntfy alone and `late` those sent late. `waits`: they begin
+    // tomorrow, after an alert of today that was not sent (`miss`, also the reason of an earlier beginning
+    // anew) or because the count itself is that new. `lost`: how many days did not count, `stop` why the last
+    // of them did not, and `today` that it is this one. A day is judged by its own numbers as well as by the
+    // list of the last misses, which has a bound: `miss` has no time and no name when only the numbers know.
     proof(since) {
       const at = now(), today = localDay(at);
       if (store === null || !isTime(since) || since > at) return null;
       const spans = Math.abs(at - ran) <= GAP_MS ? doubts : [...doubts, { from: Math.min(ran, at), to: at }];
       let start = first > since ? nextDay(localDay(first)) : localDay(since), miss = null;
+      const day1 = localDay(since);
+      const numbers = day => (day === day1 ? left?.at === since ? left.sums : {} : days.get(day) ?? {});
       const bad = missed.filter(m => m.at >= since).sort((a, b) => a.at - b.at);
-      if (bad.length > 0) {
-        const day = localDay(bad.at(-1).at), of = bad.filter(m => localDay(m.at) === day);
-        if (nextDay(day) >= start) { start = nextDay(day); miss = of.findLast(m => m.critical) ?? of.at(-1); }
+      const spoiled = [...bad.map(m => localDay(m.at)), ...[day1, ...days.keys()].filter(d => d >= day1 && d <= today && lacks(numbers(d)))].sort().at(-1);
+      if (spoiled !== undefined && nextDay(spoiled) >= start) {
+        const of = bad.filter(m => localDay(m.at) === spoiled), { criticalHeld, criticalNone } = sumOf([numbers(spoiled)]);
+        start = nextDay(spoiled);
+        miss = of.findLast(m => m.critical) ?? of.at(-1) ?? { at: null, source: null, critical: criticalHeld + criticalNone > 0, result: null };
       }
       const doubtOf = day => spans.findLast(s => localDay(s.from) <= day && day <= localDay(s.to)) ?? null;
       const good = [];
@@ -327,12 +363,12 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
       for (let day = start; day <= today; day = nextDay(day)) {
         const d = doubtOf(day);
         if (d !== null) { lost++; stop = d; continue; }
-        if (days.has(day)) good.push(days.get(day));
+        good.push(numbers(day));
         if (day < today) clean++;
       }
       const sums = sumOf(good);
       return {
-        clean, alerts: sums.sent + sums.ntfy, critical: sums.criticalSent + sums.criticalNtfy, waits: start > today,
+        clean, alerts: sums.sent + sums.ntfy, critical: sums.criticalSent + sums.criticalNtfy, ntfy: sums.ntfy, late: sums.late, waits: start > today,
         miss: miss === null ? null : { ...miss }, lost, stop: stop === null ? null : { ...stop }, today: start <= today && doubtOf(today) !== null
       };
     },
