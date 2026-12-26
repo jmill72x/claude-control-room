@@ -219,6 +219,38 @@ def late_save(p, text):
         os.replace(p + '.new', p)
     return b
 mod.write_backup = late_save
+# After the rename: another session's save, one that a link or nothing follows, or a file of ours
+# that did not take what was written.
+real_replace = os.replace
+def after_replace(a, b, *r, **k):
+    real_replace(a, b, *r, **k)
+    os.replace = real_replace
+    if scenario in ('saved-after', 'saved-same-inode'):
+        with open(b, encoding='utf-8') as f:
+            now = f.read().replace('"opus"', '"sonnet"')
+        if scenario == 'saved-after':
+            with open(b + '.new', 'w', encoding='utf-8') as f:
+                f.write(now)
+            real_replace(b + '.new', b)
+        else:
+            with open(b, 'w', encoding='utf-8') as f:
+                f.write(now)
+    elif scenario == 'gone-after':
+        os.unlink(b)
+    elif scenario in ('bad-write', 'bad-then-saved'):
+        info = os.stat(b)
+        with open(b, 'r+', encoding='utf-8') as f:
+            f.write('#')
+        os.utime(b, ns=(info.st_atime_ns, info.st_mtime_ns))
+        if scenario == 'bad-then-saved':
+            real_write = mod.write_atomic
+            def late_write(p, text, mode, expect=None):
+                with open(p, 'w', encoding='utf-8') as f:
+                    f.write('{"saved": "meanwhile"}')
+                return real_write(p, text, mode, expect)
+            mod.write_atomic = late_write
+if scenario in ('saved-after', 'saved-same-inode', 'gone-after', 'bad-write', 'bad-then-saved'):
+    os.replace = after_replace
 err = io.StringIO()
 with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
     code = mod.main(['--settings', path, '--apply'])
@@ -281,6 +313,33 @@ test('the race windows (Ultron\'s L2): a symlink swapped in after the check is n
   assert.equal(await readFile(same.settings, 'utf8'), before);
   assert.notEqual((await stat(same.settings)).ino, ino, 'the other file stands, not ours');
   assert.deepEqual(await leftovers(same), []);
+});
+
+test('the put-back: only over this run\'s own file; one saved since is left, and the run says so', async t => {
+  if (skip(t)) return;
+  for (const scenario of ['saved-after', 'saved-same-inode']) {
+    const s = await setup();
+    const r = race(s, scenario);
+    assert.equal(r.code, 1, scenario);
+    assert.match(r.err, /^failed: .*changed right after it was written, by something else, and is left as it is.*settings\.json\.bak-/);
+    const kept = await readFile(s.settings, 'utf8');
+    assert.ok(kept.includes('"sonnet"') && kept.includes('agent_id,tool_name'), 'the other save stands');
+    assert.deepEqual(await leftovers(s), []);
+  }
+  const gone = await setup();
+  assert.match(race(gone, 'gone-after').err, /is left as it is/);
+  assert.equal(existsSync(gone.settings), false);
+  const raced = await setup();
+  assert.match(race(raced, 'bad-then-saved').err, /is left as it is/);
+  assert.equal(await readFile(raced.settings, 'utf8'), '{"saved": "meanwhile"}');
+  // Its own file, and not what was written: the old settings are back.
+  const bad = await setup();
+  const before = await readFile(bad.settings, 'utf8');
+  const r = race(bad, 'bad-write');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /^failed: the file read back differs from what was written; the old settings are put back/);
+  assert.equal(await readFile(bad.settings, 'utf8'), before);
+  assert.equal((await stat(bad.settings)).mode & 0o777, 0o644);
 });
 
 test('README spells out the undo: the cp of the backup the run named', async () => {

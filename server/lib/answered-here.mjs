@@ -85,6 +85,14 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
     return w ? [{ ...w, answer: { at: c.answeredAt, how: c.how, state: c.state } }] : [];
   });
 
+  // The threads of that session a card may be (null for its own thread), and whether each was found
+  // by the card's own command: nothing while they are not known.
+  const threadsIn = (c, sessionId) => {
+    const refs = known(c);
+    if (!Array.isArray(refs) || refs.length === 0) return {};
+    return { threads: refs.filter(r => r.sessionId === sessionId).map(r => r.agent ?? null), exact: refs.every(r => typeof r.key === 'string') };
+  };
+
   const runOf = c => {
     if (c === null) return null;
     const [w] = cardWaits([c], { ...waitParts(), pastOf: () => false, threadsOf: () => known(c) });
@@ -104,7 +112,7 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
         if (c.state === 'over') return false;
         const refs = known(c);
         return !Array.isArray(refs) || refs.length === 0 || refs.some(r => r.sessionId === sessionId);
-      }).map(c => ({ id: cardId(c), tool: c.tool, label: toolLabel(c.tool), run: Number.isFinite(c.answeredAt) ? runOf(c) : null, relayedAt: c.relayedAt, state: c.state, answeredAt: c.answeredAt ?? null, how: c.how ?? null }));
+      }).map(c => ({ id: cardId(c), tool: c.tool, label: toolLabel(c.tool), run: Number.isFinite(c.answeredAt) ? runOf(c) : null, relayedAt: c.relayedAt, state: c.state, answeredAt: c.answeredAt ?? null, how: c.how ?? null, ...threadsIn(c, sessionId) }));
     },
     noteReport,
     // The roster name of the subagent whose card a request still open here is, or null when it is

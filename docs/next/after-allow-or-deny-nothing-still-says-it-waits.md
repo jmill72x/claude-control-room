@@ -27,8 +27,31 @@ gone, the wait also lost its "the page can take it", so the words sent him to Di
   guards stay, since another kind may not end by itself; nothing more is built for it.
 - **L1:** an Allow is "taken" only if the channel's relay was still in allow mode by its last report. **L2:** a mark in
   `needs-you.json` needs the message log's word. **L4:** the restart sheet names the lead's own allowed command that still runs.
-- **L3, a condition: before hooks that name the tool (`PermissionRequest` entries) are installed, `judgeWait` needs a fresh
-  review.** Neither guard of M1 is asked for a named ask, so one with no card could take another's by its tool and time.
+- **L3, a condition, met on 2026-12-25 (round 3):** hooks that name the tool (`PermissionRequest` entries) needed a fresh
+  review of `judgeWait`, since neither guard of M1 was asked for a named ask.
+
+**Round 3, before the hooks that name the tool and the thread (2026-12-25, after Ultron's review; those hooks are not on yet)**
+
+- He found two ways to match an agent to another's card. **M1:** an ask with no card was answered by another agent's card of the
+  same tool up to two minutes later. **M2:** of two cards of one tool, the first answered, the one left was headed with the first
+  agent's name, also in the reminder and in the event to the lead.
+- **Asks now go by a rule of their own** (`judgeAsks`): a card is an ask's only when that was made from 2 s before the
+  card's relay to 5 s after it, the card watch's own window, now one constant for both; never when the card's known threads leave the ask's out; and nothing is marked
+  while a Notification of the session is `bare`.
+- **The seconds are not enough alone.** Two agents can ask inside one window. So an ask remembers that another thread made one
+  like it (`vied`, kept on file). Then only a card found by its own command, in that thread alone, is its. Without the memory a
+  card would pass to the other ask as soon as its own ask ended with its call.
+- **In doubt nobody is named:** "a subagent" when it is surely one's, with the card that is left; else a wait of the session, on no card.
+  An ask that surely waits is shown before one that may be answered.
+- **Do the seconds fit?** The log to 2026-12-25 has the command report and the card's arrival for one prompt: within 0.4 s of each
+  other, either way round, but for a few reports with no card near them. On ten cores with five of them busy, the hook's `jq` read its clock at most
+  10 ms late. The new hook itself has never run live, so its own lateness is not measured. A later one only leaves a wait standing.
+- **Also:** asks under three minutes old are on file before their wait opens and are put back after a restart beside newer ones;
+  a wait says its card's own time before a sessions pass, so Before bed and Stepping out do not count one card twice; the
+  settings script puts the old file back only over its own.
+- **Left out:** the card watch's fast close when an asker shows another command (his L1). A test pins the opposite, for a reason: that
+  other call may be older news while the asker's own line is not written yet. Telling the two apart needs the closed cards' commands
+  kept. The price of leaving it is a close by the next pass, up to a minute later.
 
 **Left**
 
@@ -51,6 +74,11 @@ gone, the wait also lost its "the page can take it", so the words sent him to Di
 - The lead's repo still names Discord: `jarvis/routine.py` ("answer it in Discord or the terminal") and
   `jarvis/answer_watch.py` ("Answer the card in JarvisOS chat, Discord or his window").
 
+- With the new hooks: two agents, one tool, asked within 7 s, and a tap before the first sessions pass: the first agent's ask may read as
+  waiting until its call ends, with nobody named. A tool other than Bash has no command to tell by, so there it stays in doubt.
+- With the new hooks: an ask whose post was lost is no rival, so an ask with no card, inside the same 7 s, could take that card. So could
+  a second ask of one agent for the same tool, which then has the right name but no longer waits.
+
 **To take it out:** `cardsFor` and `approvalsAnswered` in `server.mjs`. Without them the store marks nothing and the page says nothing of it.
 
 **Checked.** Web 771/771 (8 new), also in `TZ=Asia/Tokyo`. Server 3,454 tests (29 new), 81 failing in the sandbox, the same names as at 132b6cd
@@ -60,5 +88,7 @@ taken, on a second page, once the call has ended, and with an answer not known t
 The page at 132b6cd with the new server, and the new page with the server at 132b6cd: both work, with the old words where the old half says them.
 Round 2: web 773/773, server 3,471 tests with the same 81 failing in the sandbox; 41 more deliberate breakages, all caught (one only after
 a check was added); 258 browser checks, with a prompt that has no card (Discord on and off) and the restart sheet's line.
+Round 3: web 1,857 and server 4,941 tests, the same names failing in the sandbox as on main; 49 deliberate breakages, all caught (seven
+only after tests were added); the settings script only on scratch copies. Not seen with the new hooks on, nor with a real card.
 **Not checked:** a real iPhone or iPad, a real approval card from Claude Code, a push on a device, and Deny in the browser (it is in the tests).
 

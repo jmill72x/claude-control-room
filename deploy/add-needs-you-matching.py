@@ -38,7 +38,9 @@ written as two-space JSON, the layout Claude Code itself writes; when the old la
 another, the run says so. Every read opens the file without following a symlink
 (O_NOFOLLOW), and just before the rename the file must still be the one read (same inode,
 size, modification time and text), else nothing is renamed over it and the run says so
-(Ultron's L2 on NEXT.md section 28; the window left is the rename itself). To undo, copy
+(Ultron's L2 on NEXT.md section 28; the window left is the rename itself). When the file read
+back is not what was written, the old settings go back only if it is still this run's own file;
+one that something else saved since is left as it is, and the run says so. To undo, copy
 the backup the run named back over the file, in a terminal, with no session saving
 settings meanwhile:
 
@@ -234,7 +236,7 @@ def write_backup(path, text):
 def write_atomic(path, text, mode, expect=None):
     """Write `text` to a temp file beside `path` and rename it over. With `expect`
     (the text and stat read), the file is checked just before the rename and left alone
-    when it changed meanwhile (a Refusal)."""
+    when it changed meanwhile (a Refusal). Answers what lstat says of the new file."""
     folder = os.path.dirname(path) or '.'
     fd, tmp = tempfile.mkstemp(prefix='.settings.', suffix='.tmp', dir=folder)
     try:
@@ -245,7 +247,9 @@ def write_atomic(path, text, mode, expect=None):
         os.chmod(tmp, mode)
         if expect is not None:
             still_same(path, *expect)
+        ours = os.lstat(tmp)
         os.replace(tmp, path)
+        return ours
     except BaseException:
         try:
             os.unlink(tmp)
@@ -296,16 +300,26 @@ def main(argv):
         return 1
     backup = write_backup(settings_path, text)
     try:
-        write_atomic(settings_path, after_text, stat.S_IMODE(info.st_mode), expect=(text, read_info))
+        ours = write_atomic(settings_path, after_text, stat.S_IMODE(info.st_mode), expect=(text, read_info))
     except Refusal as why:
         print('refused: %s (the backup %s was made first and is left)' % (why, backup), file=sys.stderr)
         return 1
     try:
-        written, _ = read_nofollow(settings_path)
+        written, now_info = read_nofollow(settings_path)
     except Refusal:
-        written = None
+        written, now_info = None, None
     if written != after_text:
-        write_atomic(settings_path, text, stat.S_IMODE(info.st_mode))
+        # Put back only over the file this run wrote: one saved since by a session is that
+        # session's, and the old settings over it would lose what it saved.
+        put_back = now_info is not None and identity(now_info) == identity(ours)
+        if put_back:
+            try:
+                write_atomic(settings_path, text, stat.S_IMODE(info.st_mode), expect=(written, now_info))
+            except Refusal:
+                put_back = False
+        if not put_back:
+            print('failed: %s changed right after it was written, by something else, and is left as it is; check that its hooks are right (the settings from before this run: %s)' % (settings_path, backup), file=sys.stderr)
+            return 1
         print('failed: the file read back differs from what was written; the old settings are put back (backup %s)' % backup, file=sys.stderr)
         return 1
     print('changed 5 needs-you filters and appended 3 entries%s; backup: %s' % (' (the file was re-laid out as two-space JSON)' if relaid else '', backup))

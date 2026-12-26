@@ -60,16 +60,16 @@
 // call has ended, not when it is allowed: on 12-22 a call allowed at 11:42 ran for minutes, and
 // until it ended every place that reads a wait said it waited on the owner. So each prompt of a
 // wait (an ask, or with no asks the Notification that said so) is looked up among the chat's
-// cards (lib/wait-answers.mjs, judgeWait; `cardsFor`, server.mjs), and one whose answer the
+// cards (lib/wait-answers.mjs, judgeWait and judgeAsks; `cardsFor`, server.mjs), and one whose answer the
 // channel took is marked `ans`. The mark stays with it, also across a restart, until a clear
 // ends the ask or the wait. Everything that leaves this store (`view`, `permissionThread`)
 // leaves the marked ones out: a wait with none left is gone from it, and one with some left
-// begins at the oldest of those. `answered` lists the marked ones. The clears themselves work on
-// the whole wait, as before. A Notification whose prompt has no card (`bareFor`, asked as it
+// begins at the oldest of those (of asks, at the oldest that surely waits still). `answered`
+// lists the marked ones. The clears themselves work on the whole wait, as before. A Notification whose prompt has no card (`bareFor`, asked as it
 // comes) is kept as `bare` and never marked; a mark read back after a restart stays only if the
 // chat's log says the same (`markOk`), and one that was right is made again from there.
 import { createHash } from 'node:crypto';
-import { judgeWait, checkAnswer } from './wait-answers.mjs';
+import { judgeAsks, judgeWait, checkAnswer, markVied } from './wait-answers.mjs';
 
 // At most this many open waits; the oldest go first when there are more.
 export const NEEDS_YOU_MAX = 20;
@@ -192,7 +192,7 @@ export function noteAsks(asks, value, now, keep = null) {
   const when = value.at ?? now;
   let left = mine;
   if (ASK_EVENTS.has(value.event)) {
-    left = [...mine, { agent: thread, tool: value.tool ?? null, at: when, receivedAt: now }].slice(-ASKS_MAX);
+    left = markVied([...mine, { agent: thread, tool: value.tool ?? null, at: when, receivedAt: now }]).slice(-ASKS_MAX);
   } else if (TOOL_EVENTS.has(value.event) && given(value.tool)) {
     const start = startOf(value, now);
     let answered = false;
@@ -442,13 +442,24 @@ const SNAPSHOT_SKEW_MS = 5e3;
 const AGENT_KEY = /^[0-9a-f]{16}$/;
 const HINT = /^[A-Za-z ]{1,20}$/;
 
+// An ask with no wait yet: its Notification comes 6 s after it, and a restart in between must not
+// lose which thread asked. Kept this long, and put back without a wait.
+export const EARLY_ASK_MS = 3 * 60e3;
+const isEarly = (a, at) => at - a.at < EARLY_ASK_MS;
+const fileAsk = a => ({ agent: a.agent ?? null, tool: a.tool ?? null, at: a.at, ...(a.vied === true ? { vied: true } : {}), ...(a.ans ? { ans: a.ans } : {}) });
+
 // The permission waits and their sessions' asks, as data/needs-you.json holds them.
 export function snapshotOf(list, asks, now) {
   const waits = activeWaits(list, now).filter(w => w.kind === 'permission');
   const kept = {};
   for (const w of waits) {
     const mine = asks instanceof Map ? asks.get(w.sessionId) : undefined;
-    if (Array.isArray(mine) && mine.length > 0) kept[w.sessionId] = mine.map(a => ({ agent: a.agent ?? null, tool: a.tool ?? null, at: a.at, ...(a.ans ? { ans: a.ans } : {}) }));
+    if (Array.isArray(mine) && mine.length > 0) kept[w.sessionId] = mine.map(fileAsk);
+  }
+  for (const [sid, mine] of asks instanceof Map ? asks : []) {
+    if (Object.hasOwn(kept, sid)) continue;
+    const early = mine.filter(a => isEarly(a, now));
+    if (early.length > 0) kept[sid] = early.map(fileAsk);
   }
   return {
     version: SNAPSHOT_VERSION,
@@ -469,22 +480,27 @@ export function readSnapshot(snap, startAt, now) {
   const waits = [];
   const asks = new Map();
   const seenIds = new Set();
+  const ansOf = x => { const ans = checkAnswer(x.ans, snap.at); return ans ? { ans } : {}; };
+  const asksOf = sid => (isObject(snap.asks) && Array.isArray(snap.asks[sid]) ? snap.asks[sid] : []).filter(a => isObject(a)
+    && (a.agent === null || (typeof a.agent === 'string' && AGENT_KEY.test(a.agent)))
+    && (a.tool === null || (typeof a.tool === 'string' && MATCH_TOOL_NAME.test(a.tool)))
+    && Number.isSafeInteger(a.at) && a.at <= snap.at).slice(-ASKS_MAX).map(a => ({ agent: a.agent, tool: a.tool, at: a.at, ...(a.vied === true ? { vied: true } : {}), ...ansOf(a) }));
   for (const w of Array.isArray(snap.waits) ? snap.waits.slice(0, NEEDS_YOU_MAX) : []) {
     if (!isObject(w) || typeof w.sessionId !== 'string' || !SESSION_ID.test(w.sessionId) || seenIds.has(w.sessionId)) continue;
     if (!Number.isSafeInteger(w.since) || w.since > snap.at || now - w.since >= PERMISSION_MAX_MS) continue;
     seenIds.add(w.sessionId);
     const hintOf = x => (typeof x.hint === 'string' && HINT.test(x.hint) ? { hint: x.hint } : {});
-    const ansOf = x => { const ans = checkAnswer(x.ans, snap.at); return ans ? { ans } : {}; };
     const listed = Array.isArray(w.opens) ? w.opens : null;
     const opens = (listed ?? []).slice(0, OPENS_MAX).filter(o => isObject(o) && Number.isSafeInteger(o.at) && o.at <= snap.at).map(o => ({ at: o.at, ...hintOf(o), ...(o.bare === true ? { bare: true } : ansOf(o)) }));
     const crowded = w.crowded === true || (listed !== null && (opens.length < listed.length || opens.length === 0));
     waits.push({ sessionId: w.sessionId, since: w.since, ...hintOf(w), ...(opens.length > 0 ? { opens } : {}), ...(crowded ? { crowded: true } : {}) });
-    const raw = isObject(snap.asks) && Object.hasOwn(snap.asks, w.sessionId) ? snap.asks[w.sessionId] : null;
-    const mine = (Array.isArray(raw) ? raw : []).filter(a => isObject(a)
-      && (a.agent === null || (typeof a.agent === 'string' && AGENT_KEY.test(a.agent)))
-      && (a.tool === null || (typeof a.tool === 'string' && MATCH_TOOL_NAME.test(a.tool)))
-      && Number.isSafeInteger(a.at) && a.at <= snap.at).slice(-ASKS_MAX);
-    if (mine.length > 0) asks.set(w.sessionId, mine.map(a => ({ agent: a.agent, tool: a.tool, at: a.at, ...ansOf(a) })));
+    const mine = Object.hasOwn(snap.asks ?? {}, w.sessionId) ? asksOf(w.sessionId) : [];
+    if (mine.length > 0) asks.set(w.sessionId, mine);
+  }
+  for (const sid of (isObject(snap.asks) ? Object.keys(snap.asks) : []).slice(0, NEEDS_YOU_MAX)) {
+    if (seenIds.has(sid) || !SESSION_ID.test(sid)) continue;
+    const early = asksOf(sid).filter(a => isEarly(a, now));
+    if (early.length > 0) asks.set(sid, early);
   }
   return { waits, asks };
 }
@@ -529,14 +545,19 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
       const byAsk = mine.length > 0;
       let cards = [], known = false; // `known`: the cards were read, so none there means none
       if (typeof cardsFor === 'function') try { cards = cardsFor(w.sessionId, now) ?? []; known = true; } catch { cards = []; }
-      const j = judgeWait(byAsk ? mine : opensOf(w), cards, { byAsk });
+      const j = byAsk
+        ? judgeAsks(mine, cards, { bare: opensOf(w).some(o => o.bare === true), runOf: a => { try { return detailFor?.(w, [a])?.run ?? null; } catch { return null; } } })
+        : judgeWait(opensOf(w), cards);
       if (j.fresh.length > 0) {
         if (byAsk) asks = new Map(asks).set(w.sessionId, j.prompts);
         else list = list.map(x => (x.sessionId === w.sessionId && x.kind === 'permission' ? { ...x, opens: j.prompts } : x));
         for (const ans of j.fresh) try { onAnswered?.(ans); } catch { /* a log line's problem */ }
       }
       // (A crowded wait has a prompt that is not in the list, so it is never all answered.)
-      const at = w.crowded === true ? 0 : j.prompts.findIndex(p => !p.ans);
+      // (With asks, judgeAsks says which one shows; crowded and all answered, nobody is named.)
+      const full = byAsk && w.crowded === true && j.at < 0;
+      const at = byAsk ? (full ? 0 : j.at) : w.crowded === true ? 0 : j.prompts.findIndex(p => !p.ans);
+      const unsure = full ? 'any' : j.unsure;
       const { opens, crowded, ...bare } = w;
       void opens; void crowded;
       if (at > 0) {
@@ -544,8 +565,8 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
         if (!byAsk) { delete bare.hint; if (j.prompts[at].hint) bare.hint = j.prompts[at].hint; }
       }
       out.push({
-        whole: w, prompts: j.prompts, left: byAsk ? j.prompts.filter(p => !p.ans) : [],
-        w: at < 0 ? null : { ...bare, ...(j.card ? { card: j.card } : {}), ...(j.answer ? { answer: j.answer } : {}), ...(j.noCard && known ? { noCard: true } : {}) }
+        whole: w, prompts: j.prompts, left: byAsk ? [...j.prompts.slice(at, at + 1), ...j.prompts.filter((p, i) => i !== at && !p.ans)] : [],
+        w: at < 0 ? null : { ...bare, ...(byAsk && known ? { judged: true } : {}), ...(unsure ? { unsure } : {}), ...(j.card ? { card: j.card } : {}), ...(j.answer ? { answer: j.answer } : {}), ...(j.noCard && known ? { noCard: true } : {}) }
       });
     }
     changed(now);
@@ -624,11 +645,15 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
         taken.add(w.sessionId);
         active.push({ sessionId: w.sessionId, kind: 'permission', since: w.since, heldAt: now, ...(w.hint ? { hint: w.hint } : {}), ...(w.opens ? { opens: w.opens.map(keepMark) } : {}), ...(w.crowded ? { crowded: true } : {}) });
         restored++;
-        const mine = checked.asks.get(w.sessionId);
-        if (mine && !asks.has(w.sessionId)) {
-          asks.set(w.sessionId, mine.map(a => ({ ...keepMark(a), receivedAt: now })));
-          n += mine.length;
-        }
+        n += (checked.asks.get(w.sessionId) ?? []).length;
+      }
+      // Beside the ones asked since this start, whose hooks came before this. A session idle since
+      // then, or at a question, is past its asks.
+      for (const [sid, mine] of checked.asks) {
+        if (active.some(w => w.sessionId === sid && w.kind !== 'permission')) continue;
+        const since = asks.get(sid) ?? [];
+        const old = mine.filter(a => !since.some(b => b.agent === a.agent && b.tool === a.tool && b.at === a.at)).map(a => ({ ...keepMark(a), receivedAt: now }));
+        asks.set(sid, markVied([...old, ...since]).slice(-ASKS_MAX));
       }
       active.sort((a, b) => a.since - b.since);
       list = active.slice(Math.max(0, active.length - NEEDS_YOU_MAX));
@@ -648,7 +673,7 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
     // allowed call itself makes finds it on file.
     settle: (now = Date.now()) => { judged(now); },
     // The permission wait the view's `key` names, for server.mjs's reminder words (board
-    // 88c1d4ec, Ultron's L4): { sessionId, asks: [{ agent, tool }] (its open asks, oldest
+    // 88c1d4ec, Ultron's L4): { sessionId, asks: [{ agent, tool }] (its open asks, the one shown
     // first: the tool's own name and the thread's hash, null for the session's own), hint },
     // or null. Kept in this process: the view never carries an id or a tool's name.
     permissionThread: (key, now = Date.now()) => {
@@ -664,6 +689,9 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
         since: w.since,
         // The one card of the chat this prompt can be (cardId), when there is just one.
         ...(typeof w.card === 'string' ? { card: w.card } : {}),
+        // Its asks were weighed against the chat's cards, and whose prompt is left can't be told.
+        ...(w.judged === true ? { judged: true } : {}),
+        ...(w.unsure ? { unsure: w.unsure } : {}),
         // It has no card in the chat (lib/wait-answers.mjs), so no card there answers it.
         ...(w.noCard === true ? { noCard: true } : {})
       };

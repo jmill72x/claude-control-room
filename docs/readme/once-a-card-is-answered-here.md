@@ -27,6 +27,12 @@ run's row, Needs you, counts and alerts, reminders and pushes, the idle wake-up'
   already another prompt's and was relayed at most 15 s before the Notification (`CLOSE_MS`), and
   the Notification came before the answer. In any doubt it waits until its call ends, as before; so
   does a card that was queued behind another.
+- **With hooks that name the tool and the thread** (`deploy/add-needs-you-matching.py`) each prompt is an ask, and an agent is
+  only ever matched to its own card (`judgeAsks`, same file). A card can be an ask's when it has its tool, was relayed from 5 s
+  before to 2 s after it, and its known threads include the ask's. When another thread asked for the same tool within 7 s
+  (`vied`), only a card found by its own command in that thread alone is its. Nothing is marked while a prompt of the session is
+  known to have no card. When it can't be told whose card is left, nobody is named: the run is "a subagent", or none when the
+  session's own thread may be the one. An ask that surely waits is shown before one that may be answered.
 - **A prompt with no card here.** Some prompts are never relayed. A Bash one shows itself: the
   exact-command hook reports it, and no Bash card was relayed within a second or two of that
   report (`bareAt`; one card goes with one report). The Notification in the 15 s after it is then

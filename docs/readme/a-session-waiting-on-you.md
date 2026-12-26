@@ -77,9 +77,9 @@ its thread), nor can the transcripts alone (a thread stopped at a prompt and one
 long tool both end in a tool use with no result). So the store writes what it knows of its
 permission waits to `server/data/needs-you.json` (0600, through a temp file and a rename, on
 each change and each sessions pass): `{ version: 1, at, waits: [{ sessionId, since, hint }],
-asks: { <session id>: [{ agent, tool, at }] } }`, the session id, the wait's start, the tool
+asks: { <session id>: [{ agent, tool, at, vied? }] } }`, the session id, the wait's start, the tool
 hint, and that session's asks (the thread's hash, the tool's name, when), never a tool's
-input. At start the file is read before anything can write it, and the first sessions pass
+input. An ask under three minutes old is kept before its wait opens too, and comes back beside newer ones. At start the file is read before anything can write it, and the first sessions pass
 puts back the waits of a file written at most 3 minutes before this start (a longer gap
 means hook events may have been lost while the server was down), each marked held, for a
 session with no wait of its own yet; the same pass's transcript check then judges each as

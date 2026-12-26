@@ -96,6 +96,7 @@ import { CARD_NEAR_MS, CARD_SKEW_MS } from './approval-wait.mjs';
 import { callKey, callIsCards } from './call-match.mjs';
 import { agentKey } from './needs-you.mjs';
 import { createAlertSchedule } from './alert-retry.mjs';
+import { ASK_BEFORE_MS, ASK_AFTER_MS } from './wait-answers.mjs';
 
 const MIB = 1024 * 1024;
 export const WATCH_EVERY_MS = 2e3;
@@ -106,11 +107,8 @@ export const TICK_READ_MAX = 32 * MIB;
 export const LINE_MAX = 64 * MIB;
 export const READ_CHUNK = MIB;
 export const SUBAGENT_FILES_MAX = 500;
-// An ask (the PermissionRequest hook, which runs as the prompt opens) is a card's when it
-// came from ASK_BEFORE_MS before the card was relayed to ASK_AFTER_MS after (the slack is
-// for clocks and the hooks' async posts): `askWindow(card)` answers [from, to].
-export const ASK_BEFORE_MS = 2e3;
-export const ASK_AFTER_MS = 5e3;
+// When an ask is a card's (lib/wait-answers.mjs says why): `askWindow(card)` answers [from, to].
+export { ASK_BEFORE_MS, ASK_AFTER_MS };
 export const askWindow = c => [c.relayedAt - ASK_BEFORE_MS, c.relayedAt + ASK_AFTER_MS];
 // More open calls than this in one thread: something is off, and the thread is not judged.
 export const TRACK_OPEN_MAX = 200;

@@ -151,12 +151,19 @@ test('restore: nothing from a stale or odd file; never over a wait a hook since 
   busy.record(post('Notification', { notification_type: 'idle_prompt', at: start + 1e3 }), start + 1e3);
   assert.deepEqual(busy.restore(snap, start, start + 2e3), { restored: 0, asks: 0 });
   assert.equal(busy.view(start + 2e3)[0].kind, 'idle');
-  // Its asks from since this start stand too, and the wait keeps the hint it had.
+  assert.deepEqual(busy.snapshot(start + 2e3).asks, {}, 'nor its asks');
+  // Its asks from since this start stand too, beside the ones from before, and the wait keeps the
+  // hint it had. An ask that is in both is one.
   const asked = createNeedsYouStore();
   asked.record(post('PermissionRequest', { tool_name: 'Edit', at: start + 1e3 }), start + 1e3);
+  asked.record(post('PermissionRequest', { tool_name: 'Bash', at: NOW - 3e3 }), start + 1e3);
   asked.restore({ ...snap, waits: [{ ...snap.waits[0], hint: 'Bash' }] }, start, start + 2e3);
   assert.deepEqual(asked.snapshot(start + 2e3).waits, [{ sessionId: SID, since: NOW, hint: 'Bash' }]);
-  assert.deepEqual(asked.snapshot(start + 2e3).asks[SID].map(a => a.tool), ['Edit']);
+  assert.deepEqual(asked.snapshot(start + 2e3).asks[SID].map(a => a.tool), ['Edit', 'Bash']);
+  const newer = createNeedsYouStore();
+  newer.record(post('PermissionRequest', { tool_name: 'Edit', at: start + 1e3 }), start + 1e3);
+  newer.restore(snap, start, start + 2e3);
+  assert.deepEqual(newer.snapshot(start + 2e3).asks[SID].map(a => a.tool), ['Bash', 'Edit'], 'the older first');
   // An unjudged wait older than the lapse lives the held window, then goes.
   const old = { ...snap, waits: [{ sessionId: SID, since: NOW - 40 * MIN }] };
   const unread = createNeedsYouStore();
@@ -174,7 +181,8 @@ test('onChange: called when what the file would hold changes, never for the same
   let n = 0;
   const store = createNeedsYouStore({ onChange: () => { n++; } });
   store.record(post('PermissionRequest', { tool_name: 'Bash', at: NOW - 1e3 }), NOW - 1e3);
-  assert.equal(n, 0, 'an ask alone, with no wait: the file is unchanged');
+  assert.equal(n, 1, 'an ask alone, before its wait: on file, for a restart in between');
+  n = 0;
   store.record(post('Notification', { at: NOW }), NOW);
   assert.equal(n, 1);
   store.record(post('Notification', { at: NOW + 1e3 }), NOW + 1e3);

@@ -16,7 +16,9 @@ import { agentKey, createNeedsYouStore, checkNeedsYou, needsYouAlerts, readSnaps
 import { createAnsweredElsewhere } from '../lib/answered-elsewhere.mjs';
 import { createAnsweredHere } from '../lib/answered-here.mjs';
 import { createChatStore, VERDICT_FRESH_MS } from '../lib/chat-store.mjs';
-import { bareAt, CLOSE_MS } from '../lib/wait-answers.mjs';
+import { bareAt, judgeAsks, judgeWait, markVied, ASK_AFTER_MS, ASK_BEFORE_MS, CLOSE_MS } from '../lib/wait-answers.mjs';
+import { askWindow } from '../lib/card-watch.mjs';
+import { commandKey } from '../lib/call-match.mjs';
 import { waitsCovered } from '../lib/alert-covered.mjs';
 import { runsAtRisk, ownCallOf, createRecover } from '../lib/jarvis-recover.mjs';
 import { morningWords } from '../lib/morning-words.mjs';
@@ -70,9 +72,19 @@ async function world({ dir = null, clock = { t: T0 }, prior = null } = {}) {
     stuck: () => stuckCards(w.waits(), clock.t, { refsOf, pastOf: past, rowOf }),
     hasCard,
     hook: (event, extra = {}) => needsYou.record(checkNeedsYou({ session_id: SID, at: clock.t, hook_event_name: event, ...(event === 'Notification' ? { notification_type: 'permission_prompt' } : {}), ...extra }).value, clock.t),
+    // The hooks that name the tool and the thread (deploy/add-needs-you-matching.py), as a prompt opens.
+    ask: (agent, tool = 'Bash') => w.hook('PermissionRequest', { tool_name: tool, ...(agent ? { agent_id: agent } : {}) }),
     // The exact-command hook's report of a Bash prompt, card or none.
     report: () => here.noteReport(SID, clock.t),
-    relay: (requestId, tool = 'Bash') => { if (tool === 'Bash') w.report(); return store.openPermission({ requestId, tool, description: 'Run secretcmd', inputPreview: '{"command":"secretcmd"}', relayedAt: clock.t }); },
+    relay: (requestId, tool = 'Bash', cmd = 'secretcmd') => { if (tool === 'Bash') w.report(); return store.openPermission({ requestId, tool, description: 'Run secretcmd', inputPreview: JSON.stringify({ command: cmd }), relayedAt: clock.t }); },
+    // A call that asks, with its card (`requestId`) or none, and the new hooks' word of it.
+    async asks(requestId, agent, { tool = 'Bash', cmd = null } = {}) {
+      w.open.push({ agent, name: tool, at: clock.t, ...(cmd ? { key: commandKey(cmd) } : {}) });
+      if (requestId) await w.relay(requestId, tool, cmd ?? undefined);
+      else if (tool === 'Bash') w.report();
+      clock.t += 40;
+      w.ask(agent, tool);
+    },
     // Six seconds after the prompt shows, Claude Code's Notification.
     async prompt(requestId, { agent = null, tool = 'Bash' } = {}) { w.open.push({ agent, name: tool, at: clock.t }); await w.relay(requestId, tool); clock.t += 6 * SEC; w.hook('Notification'); },
     async tap(requestId, how = 'allow') { const r = await store.answerPermission(requestId, how, 'an invented phone'); assert.equal(r.ok, true, r.error); },
@@ -83,7 +95,7 @@ async function world({ dir = null, clock = { t: T0 }, prior = null } = {}) {
       const t = (agent, type) => {
         const mine = w.open.filter(o => o.agent === agent);
         const last = mine.length ? Math.max(...mine.map(o => o.at)) : T0 - MIN;
-        return { sessionId: SID, subagent: agent !== null, meta: agent ? { agentType: type, description: 'd' } : null, agentSetting: null, agentName: agent ? null : LEAD, filePath: file(agent), records: [{ ts: last - 1, tokens: 1, model: 'claude-opus-5' }], lastLineTs: last, ended: false, openTools: mine.map(o => ({ name: o.name, at: o.at })) };
+        return { sessionId: SID, subagent: agent !== null, meta: agent ? { agentType: type, description: 'd' } : null, agentSetting: null, agentName: agent ? null : LEAD, filePath: file(agent), records: [{ ts: last - 1, tokens: 1, model: 'claude-opus-5' }], lastLineTs: last, ended: false, openTools: mine.map(o => ({ name: o.name, at: o.at, ...(o.key ? { key: o.key } : {}) })) };
       };
       const list = [t(null), t(AGENT, 'inventrun'), t(AGENT2, 'otherrun')];
       pass.threads = threadTimes(list, clock.t);
@@ -692,6 +704,253 @@ test('the §28 hooks name the tool: of two asks the answered one goes, by its to
   }
   post('PostToolUse', { at: now, tool_name: 'Bash', duration_ms: MIN - 200 });
   assert.deepEqual([store.view(now).length, store.answered(now).length], [1, 0], 'its call ended');
+});
+
+// ---- hooks that name the tool and the thread: an agent is only ever matched to its own card ----
+
+// Every place that names whose card waits: the page, the reminder and the lead's event.
+const told = async w => {
+  const pushes = [];
+  const reminders = createApprovalReminders({ push: async body => { pushes.push(body); return { delivered: 1 }; }, quiet: () => false, hasCard: w.hasCard, discord: () => w.discord, log: () => {} });
+  minutes(w, 11);
+  w.pass();
+  await reminders.step(w.waits(), w.clock.t);
+  return { page: w.page().map(x => [x.run, x.cardSince]), pushes: pushes.join(' '), stuck: w.stuck().map(x => [x.id, x.run, x.row]) };
+};
+
+run('two agents, one tool, seconds apart, the first card answered first: the second card is never the first agent\'s', async w => {
+  w.pass();
+  await w.asks('firs1', AGENT, { cmd: 'one' });
+  w.clock.t += 2 * SEC;
+  const at2 = w.clock.t;
+  await w.asks('secd2', AGENT2, { cmd: 'two' });
+  w.clock.t += 4 * SEC;
+  w.hook('Notification');
+  // Before a sessions pass has found whose they are: the first agent waits, on neither card.
+  assert.deepEqual(w.page().map(x => [x.run, x.cardSince]), [['Inventrun', null]]);
+  await w.tap('firs1');
+  await w.ack();
+  // One is left and it can't be told whose: nobody is named, no row, and the card that is left is known.
+  assert.deepEqual(w.marks, []);
+  assert.deepEqual(w.page().map(x => [x.run, x.tool, x.row, x.cardSince, x.chat]), [['a subagent', 'Bash', null, at2, true]]);
+  const { page, pushes, stuck } = await told(w);
+  assert.deepEqual(page, [['Otherrun', at2]], 'once the pass has found it');
+  assert.match(pushes, /^Otherrun /);
+  assert.doesNotMatch(pushes, /Inventrun/);
+  assert.deepEqual(stuck, [['secd2', 'Otherrun', w.row(AGENT2)]]);
+});
+
+run('the same once the pass knows whose each is: the first is answered by its own card, and the second waits by its own name', async w => {
+  w.pass();
+  await w.asks('firs1', AGENT, { cmd: 'one' });
+  const at1 = w.clock.t - 40;
+  w.clock.t += 2 * SEC;
+  const at2 = w.clock.t;
+  await w.asks('secd2', AGENT2, { cmd: 'two' });
+  w.clock.t += 4 * SEC;
+  w.hook('Notification');
+  minutes(w, 1);
+  w.pass();
+  assert.deepEqual(w.page().map(x => [x.run, x.cardSince]).sort(), [['Inventrun', at1], ['Otherrun', at2]]);
+  await w.tap('firs1');
+  await w.ack();
+  assert.deepEqual(w.marks.map(a => [a.tool, a.run]), [['Bash', 'Inventrun']]);
+  assert.deepEqual(w.answered().map(x => [x.run, x.row]), [['Inventrun', w.row(AGENT)]]);
+  const { page, pushes, stuck } = await told(w);
+  assert.deepEqual(page, [['Otherrun', at2]]);
+  assert.match(pushes, /^Otherrun /);
+  assert.deepEqual(stuck, [['secd2', 'Otherrun', w.row(AGENT2)]]);
+  await w.tap('secd2');
+  await w.ack();
+  quiet(w, 'both answered');
+});
+
+// Ultron's M1 (12-25): a prompt that never got a card, and another agent's that comes `gap` later.
+for (const [name, gap, tool] of [['a minute later', MIN, 'Bash'], ['a minute later, a tool nothing reports', MIN, 'Edit'], ['two seconds later', 2 * SEC, 'Bash'], ['two seconds later, a tool nothing reports', 2 * SEC, 'Edit']]) {
+  run(`an ask with no card is not answered by another agent's card: ${name}`, async w => {
+    w.pass();
+    await w.asks(null, AGENT, { tool, cmd: tool === 'Bash' ? 'one' : null });
+    w.clock.t += 6 * SEC;
+    w.hook('Notification');
+    w.clock.t += gap - 6 * SEC;
+    const at2 = w.clock.t;
+    await w.asks('subcd', AGENT2, { tool, cmd: tool === 'Bash' ? 'two' : null });
+    w.clock.t += 6 * SEC;
+    w.hook('Notification');
+    for (const x of w.page()) assert.notDeepEqual([x.run, x.cardSince], ['Inventrun', at2]);
+    await w.tap('subcd');
+    await w.ack();
+    // Its own end ends the other's ask: its card must not pass to the one left.
+    w.clock.t += SEC;
+    w.open = w.open.filter(o => o.agent === AGENT);
+    w.hook('PostToolUse', { tool_name: tool, agent_id: AGENT2, duration_ms: 500 });
+    assert.equal(w.marks.some(a => a.run !== 'Otherrun'), false, JSON.stringify(w.marks));
+    assert.equal(w.needsYou.view(w.clock.t).length, 1, 'the first still waits');
+    const n = await w.restart();
+    n.pass();
+    assert.equal(n.needsYou.view(n.clock.t).length, 1, 'over a restart too');
+    const { page, pushes, stuck } = await told(n);
+    assert.equal(page.length, 1);
+    assert.ok(page[0][0] === 'Inventrun' || page[0][0] === 'a subagent', String(page[0][0]));
+    assert.equal(page[0][1], null, 'on no card');
+    assert.doesNotMatch(pushes, /Otherrun/);
+    assert.match(pushes, /in the terminal at the Mac mini\.$/);
+    assert.deepEqual(stuck, []);
+  });
+}
+
+run('the lead\'s own ask among them: his name is on no card that may be another\'s, and its card is found by the pass', async w => {
+  w.pass();
+  await w.asks('ownc1', null, { cmd: 'one' });
+  w.clock.t += SEC;
+  const at2 = w.clock.t;
+  await w.asks('subc2', AGENT, { cmd: 'two' });
+  w.clock.t += 5 * SEC;
+  w.hook('Notification');
+  await w.tap('ownc1');
+  await w.ack();
+  assert.deepEqual(w.page().map(x => [x.run, x.cardSince, x.row]), [[null, null, null]], 'a wait of the session, on no card');
+  const { page, stuck } = await told(w);
+  assert.deepEqual(page, [['Inventrun', at2]]);
+  assert.deepEqual(stuck, [['subc2', 'Inventrun', w.row(AGENT)]]);
+});
+
+run('one agent, one card: its name and its card\'s own time at once, before any pass, and over at the tap', async w => {
+  w.pass();
+  const at = w.clock.t;
+  await w.asks('ozbmq', AGENT, { cmd: 'one' });
+  w.clock.t += 6 * SEC;
+  w.hook('Notification');
+  assert.deepEqual(w.page().map(x => [x.run, x.tool, x.cardSince, x.chat]), [['Inventrun', 'Bash', at, true]]);
+  await w.tap('ozbmq');
+  await w.ack();
+  assert.deepEqual(w.marks.map(a => [a.run, a.how]), [['Inventrun', 'allow']], 'its own name, though no pass has found its thread');
+  quiet(w, 'answered');
+});
+
+test('asks: which card surely is whose', () => {
+  const card = (id, at, extra = {}) => ({ id, tool: 'Bash', label: 'Bash', relayedAt: at, state: 'open', answeredAt: null, how: null, ...extra });
+  const taken = { state: 'taken', answeredAt: T0 + MIN, how: 'allow' };
+  const ask = (agent, at, extra = {}) => ({ agent, tool: 'Bash', at, ...extra });
+  const judge = (asks, cards, o) => { const j = judgeAsks(markVied(asks), cards, o); return [j.prompts.map(p => p.ans?.card ?? null), j.at, j.card, j.unsure, j.noCard]; };
+  // The window is the card watch's.
+  const c = card('a', T0);
+  assert.deepEqual(askWindow(c), [T0 - ASK_BEFORE_MS, T0 + ASK_AFTER_MS]);
+  for (const at of askWindow(c)) assert.equal(judge([ask(KEY, at)], [c])[2], 'a');
+  for (const at of [T0 - ASK_BEFORE_MS - 1, T0 + ASK_AFTER_MS + 1]) {
+    assert.deepEqual(judge([ask(KEY, at)], [c]), [[null], 0, null, null, false]);
+    assert.deepEqual(judge([ask(KEY, at)], [{ ...c, ...taken }]), [[null], 0, null, null, false], 'near, so not said to have none');
+  }
+  // Another thread's by the transcripts; its own; one of several it may be.
+  assert.deepEqual(judge([ask(KEY, T0)], [card('a', T0, { ...taken, threads: [KEY2], exact: true })])[0], [null]);
+  assert.deepEqual(judge([ask(KEY, T0)], [card('a', T0, { ...taken, threads: [KEY], exact: true })])[0], ['a']);
+  assert.deepEqual(judge([ask(KEY, T0)], [card('a', T0, { ...taken, threads: [KEY2, KEY], exact: false })])[0], ['a'], 'the other did not ask');
+  assert.deepEqual(judge([ask(null, T0)], [card('a', T0, { ...taken, threads: [null], exact: true })])[0], ['a']);
+  // Two that asked: only the command tells, and only in one thread.
+  const two = [ask(KEY, T0), ask(KEY2, T0 + SEC)];
+  assert.deepEqual(judge(two, [card('a', T0, taken)]), [[null, null], 0, null, 'sub', false]);
+  assert.deepEqual(judge(two, [card('a', T0, { ...taken, threads: [KEY], exact: false })])[0], [null, null]);
+  assert.deepEqual(judge(two, [card('a', T0, { ...taken, threads: [KEY, KEY2], exact: true })])[0], [null, null]);
+  assert.deepEqual(judge(two, [card('a', T0, { ...taken, threads: [KEY], exact: true })]), [['a', null], 1, null, null, false]);
+  assert.deepEqual(judge([ask(null, T0), ask(KEY, T0)], [card('a', T0, taken), card('b', T0)]), [[null, null], 0, null, 'any', false]);
+  assert.deepEqual(judge(two, [card('a', T0, taken), card('b', T0 + SEC)]), [[null, null], 0, 'b', 'sub', false]);
+  // The one that surely waits is shown before one that may be answered.
+  assert.deepEqual(judge(two, [card('a', T0, taken), card('b', T0 + SEC, { threads: [KEY2], exact: true })]), [[null, null], 1, 'b', null, false]);
+  // Both open: the oldest waits, and which card is its own is not said.
+  assert.deepEqual(judge(two, [card('a', T0), card('b', T0 + SEC)]), [[null, null], 0, null, null, false]);
+  // Another tool, or seconds apart, is no rival. A mark's card is nobody else's.
+  assert.deepEqual(markVied([ask(KEY, T0), { ...ask(KEY2, T0), tool: 'Edit' }, ask(KEY2, T0 + 7001), ask(KEY, T0 + 1)]).map(a => a.vied), [undefined, undefined, true, true]);
+  assert.deepEqual(judge([ask(KEY, T0, { ans: { card: 'a' } }), ask(KEY, T0 + 1)], [card('a', T0, taken)]).slice(0, 2), [['a', null], 1]);
+  // Answered before it asked: not its card. `bare`: nothing is marked.
+  assert.deepEqual(judge([ask(KEY, T0 + 3 * SEC)], [card('a', T0, { ...taken, answeredAt: T0 + 2 * SEC })])[0], [null]);
+  assert.deepEqual(judge([ask(KEY, T0)], [card('a', T0, taken)], { bare: true }), [[null], 0, null, 'sub', false]);
+  assert.deepEqual(judge([ask(KEY, T0)], [card('b', T0 + MIN)], { bare: true }), [[null], 0, null, null, true]);
+  assert.deepEqual(judge([ask(KEY, T0)], []), [[null], 0, null, null, true]);
+  // On its way, or not known to have arrived: named, with the answer.
+  const sent = judgeAsks([ask(KEY, T0)], [card('a', T0, { ...taken, state: 'sent' })]);
+  assert.deepEqual([sent.card, sent.answer, sent.unsure], ['a', { at: T0 + MIN, how: 'allow', state: 'sent' }, null]);
+});
+
+test('asks and the chat\'s cards as one list: no name goes on a card that may be another\'s, and no wait hides behind one', () => {
+  const hook = extra => ({ key: 'needs-you:a', who: LEAD, run: 'Inventrun', tool: 'Edit', since: T0 + 6 * SEC, own: false, thread: 'sub', judged: true, ...extra });
+  const card = extra => ({ key: 'card:secd2', requestId: 'secd2', who: LEAD, tool: 'Edit', since: T0 + MIN, run: 'Otherrun', runs: ['Otherrun'], own: false, ...extra });
+  const list = (h, c) => mergeCardWaits([h], [c]).map(x => [x.run, x.cardSince ?? null]);
+  const at = T0 + MIN;
+  // Its card is not known, and one that two runs may be is near: two waits.
+  assert.deepEqual(list(hook(), card({ run: 'a subagent', runs: ['Inventrun', 'Otherrun'] })), [['Inventrun', null], ['a subagent', at]]);
+  assert.deepEqual(list(hook(), card({ run: 'Inventrun', runs: ['Inventrun'] })), [['Inventrun', at]], 'its thread\'s alone');
+  assert.deepEqual(list(hook({ judged: undefined }), card({ run: 'a subagent', runs: ['Inventrun', 'Otherrun'] })), [['Inventrun', at]], 'not weighed against the cards: as before');
+  // Nobody named, no thread: beside a run's card it stays a wait of its own.
+  assert.deepEqual(list(hook({ run: null, own: true, thread: null, unsure: 'any' }), card()), [[null, null], ['Otherrun', at]]);
+  // Nobody named, and the card that is left is found to be one run's: that one's words.
+  assert.deepEqual(list(hook({ run: 'a subagent', unsure: 'sub', card: `card:secd2:${at}` }), card()), [['Otherrun', at]]);
+  for (const x of mergeCardWaits([hook({ unsure: 'sub', card: 'card:gone:5' })], [])) assert.deepEqual([x.cardSince, 'judged' in x, 'unsure' in x, 'card' in x], [5, false, false, false]);
+  // The oldest ask is a run's, and the lead's own may be the one left: no thread is said.
+  const [w] = approvalWaits([{ key: 'k', kind: 'permission', who: LEAD, run: null, tool: 'Edit', since: T0 }], LEAD, { threadOf: () => ({ sessionId: SID, asks: [{ agent: KEY, tool: 'Edit' }], judged: true, unsure: 'any' }) });
+  assert.deepEqual([w.thread, w.own, w.unsure], [null, true, 'any']);
+});
+
+test('asks: a prompt of the session with no card, or a Notification too many, and a card that another session has too', () => {
+  const card = { id: 'card:a:1', tool: 'Bash', label: 'Bash', run: null, relayedAt: T0, state: 'taken', answeredAt: T0 + 5 * MIN, how: 'allow' };
+  const make = o => {
+    const store = createNeedsYouStore({ whoFor: () => LEAD, detailFor: (x, asks) => describeWait(x, asks, { typeOf: () => 'x', rosterName: () => 'Inventrun' }), cardsFor: () => [card], ...o });
+    store.record(checkNeedsYou({ session_id: SID, at: T0, hook_event_name: 'PermissionRequest', tool_name: 'Bash', agent_id: AGENT }).value, T0);
+    return store;
+  };
+  const notify = (store, at) => store.record(checkNeedsYou({ session_id: SID, at, hook_event_name: 'Notification', notification_type: 'permission_prompt' }).value, at);
+  const plain = make();
+  notify(plain, T0 + 6 * SEC);
+  assert.deepEqual(plain.view(T0 + 7 * SEC), []);
+  const bare = make({ bareFor: () => true });
+  notify(bare, T0 + 6 * SEC);
+  assert.deepEqual(bare.view(T0 + 7 * SEC).map(x => x.run), ['a subagent'], 'never marked, and nobody is named');
+  const many = make();
+  for (let i = 0; i <= OPENS_MAX; i++) notify(many, T0 + 6 * SEC + i);
+  assert.deepEqual(many.view(T0 + 7 * SEC).map(x => x.run), [null], 'its one ask is answered, so whose is left is not known');
+  // The threads are that session's alone.
+  const OTHER = 'a1b2c3d4-0000-4000-8000-0000000000bb';
+  const here = createAnsweredHere({ store: { requestStates: () => [{ requestId: 'ozbmq', tool: 'Bash', relayedAt: T0, state: 'open' }] }, isLead: () => true, refsOf: () => [{ sessionId: OTHER, agent: null, key: 'k' }, { sessionId: SID, agent: KEY, key: 'k' }] });
+  assert.deepEqual([here.cards(SID)[0].threads, here.cards(OTHER)[0].threads], [[KEY], [null]]);
+});
+
+test('today\'s hooks: with no ask, a wait goes by its Notifications alone, and a card\'s threads say nothing there', () => {
+  const card = { id: 'card:a:1', tool: 'Bash', label: 'Bash', run: null, relayedAt: T0, state: 'open', answeredAt: null, how: null };
+  const plain = judgeWait([{ at: T0 + 6 * SEC }], [card]);
+  assert.deepEqual(plain, { prompts: [{ at: T0 + 6 * SEC }], fresh: [], card: 'card:a:1', answer: null, noCard: false });
+  assert.deepEqual(judgeWait([{ at: T0 + 6 * SEC }], [{ ...card, threads: [KEY], exact: true }]), plain);
+  for (const extra of [{}, { threads: [KEY2], exact: true }]) {
+    const store = createNeedsYouStore({ whoFor: () => LEAD, detailFor: (x, asks) => describeWait(x, asks), cardsFor: () => [{ ...card, ...extra }] });
+    store.record(checkNeedsYou({ session_id: SID, at: T0 + 6 * SEC, hook_event_name: 'Notification', notification_type: 'permission_prompt' }).value, T0 + 6 * SEC);
+    const now = T0 + 7 * SEC;
+    assert.deepEqual(store.permissionThread(store.view(now)[0].key, now), { sessionId: SID, asks: [], hint: null, since: T0 + 6 * SEC, card: 'card:a:1' });
+    assert.deepEqual(store.snapshot(now), { version: 1, at: now, waits: [{ sessionId: SID, since: T0 + 6 * SEC }], asks: {} });
+  }
+});
+
+test('an ask whose wait has not opened is on file for three minutes, and is put back beside the ones since', () => {
+  const store = createNeedsYouStore();
+  const post = (event, at, extra = {}) => checkNeedsYou({ session_id: SID, hook_event_name: event, at, ...extra }).value;
+  store.record(post('PermissionRequest', T0, { tool_name: 'Bash', agent_id: AGENT }), T0);
+  store.record(post('PermissionRequest', T0 + SEC, { tool_name: 'Bash', agent_id: AGENT2 }), T0 + SEC);
+  const at = T0 + 2 * SEC;
+  const snap = JSON.parse(JSON.stringify(store.snapshot(at)));
+  assert.deepEqual(snap.waits, []);
+  assert.deepEqual(snap.asks[SID], [{ agent: KEY, tool: 'Bash', at: T0, vied: true }, { agent: KEY2, tool: 'Bash', at: T0 + SEC, vied: true }]);
+  assert.deepEqual(store.snapshot(T0 + 3 * MIN + SEC).asks, {}, 'then it is no more');
+  const next = createNeedsYouStore({ detailFor: (x, asks) => describeWait(x, asks, { typeOf: (sid, k) => k, rosterName: k => (k === KEY ? 'Inventrun' : 'Otherrun') }) });
+  assert.deepEqual(next.restore(snap, at + SEC, at + SEC), { restored: 0, asks: 0 });
+  assert.deepEqual(next.view(at + SEC), [], 'no wait of its own');
+  next.record(post('Notification', at + 4 * SEC, { notification_type: 'permission_prompt' }), at + 4 * SEC);
+  assert.equal(next.view(at + 4 * SEC)[0].run, 'Inventrun');
+  assert.equal(next.snapshot(at + 4 * SEC).asks[SID].every(a => a.vied === true), true);
+  // One since the start is a rival of one from before.
+  const late = createNeedsYouStore();
+  late.record(post('PermissionRequest', at + SEC, { tool_name: 'Bash', agent_id: AGENT2 }), at + SEC);
+  late.restore({ ...snap, asks: { [SID]: [{ agent: KEY, tool: 'Bash', at: T0 }] } }, at, at + SEC);
+  assert.deepEqual(late.snapshot(at + SEC).asks[SID].map(a => [a.agent, a.vied]), [[KEY, true], [KEY2, true]]);
+  // An odd one is left out.
+  const odd = readSnapshot({ version: 1, at, waits: [], asks: { [SID]: [{ agent: 'x', tool: 'Bash', at: T0 }, { agent: null, tool: 'Bash', at: T0 - 4 * MIN }], 'not a session/': [{ agent: null, tool: null, at: T0 }] } }, at, at);
+  assert.equal(odd.asks.size, 0);
 });
 
 test('the file: a mark that is not one is none, a notice that is not one means one is missing, and more than are kept is never answered', () => {

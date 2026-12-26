@@ -253,8 +253,11 @@ export const hasCardFor = ({ waitThread, openCards, canAllow, threadsOf }) => w 
 // oldest open ask's (lib/needs-you.mjs), else the chat card's hint the wait opened with.
 // `typeOf(sessionId, agentKey)` answers a subagent's type; `rosterName(word)` the
 // roster's name for it or null. A subagent not on the roster is "a subagent".
+// `w.unsure` (lib/wait-answers.mjs, judgeAsks): whose prompt is left can't be told, so nobody is
+// named: "a subagent" when it is surely one's, else no run, as for a card that may be the lead's.
 export function describeWait(w, asks, { typeOf = () => null, rosterName = () => null } = {}) {
   const first = (Array.isArray(asks) ? asks : []).find(a => isObject(a));
+  if (first && w.unsure) return { tool: toolLabel(first.tool), run: w.unsure === 'sub' ? 'a subagent' : null };
   if (first) {
     const run = first.agent === null || first.agent === undefined ? null : (safeName(rosterName(typeOf(w.sessionId, first.agent))) ?? 'a subagent');
     return { tool: toolLabel(first.tool), run };
@@ -279,7 +282,9 @@ export function approvalWaits(view, leadName, { threadOf } = {}) {
   if (typeof leadName !== 'string' || leadName === '') return [];
   const threadFor = key => { try { return threadOf(key); } catch { return null; } };
   const cardOf = t => (typeof t?.card === 'string' ? { card: t.card } : t?.noCard === true ? { noCard: true } : {});
+  const judgedOf = t => (t?.judged === true ? { judged: true, ...(t.unsure ? { unsure: t.unsure } : {}) } : {});
   const threadWord = t => {
+    if (t?.unsure) return t.unsure === 'sub' ? 'sub' : null;
     const first = (isObject(t) && Array.isArray(t.asks) ? t.asks : []).find(a => isObject(a));
     if (!first) return null;
     return typeof first.agent === 'string' && first.agent !== '' ? 'sub' : 'own';
@@ -287,7 +292,7 @@ export function approvalWaits(view, leadName, { threadOf } = {}) {
   return (Array.isArray(view) ? view : [])
     .filter(w => isObject(w) && w.kind === 'permission' && w.who === leadName && Number.isFinite(w.since))
     .map(w => [w, typeof threadOf === 'function' ? threadFor(w.key) : null])
-    .map(([w, t]) => ({ key: w.key, who: w.who, run: typeof w.run === 'string' ? w.run : null, tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, since: w.since, own: typeof w.run !== 'string', ...(typeof threadOf === 'function' ? { thread: threadWord(t) } : {}), ...cardOf(t), ...answerOf(w) }))
+    .map(([w, t]) => ({ key: w.key, who: w.who, run: typeof w.run === 'string' ? w.run : null, tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, since: w.since, own: typeof w.run !== 'string', ...(typeof threadOf === 'function' ? { thread: threadWord(t) } : {}), ...cardOf(t), ...judgedOf(t), ...answerOf(w) }))
     .sort((a, b) => a.since - b.since);
 }
 
@@ -399,6 +404,10 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
 // and no other, before any of the above (board 383b8656): with two cards seconds apart, one of
 // them answered, the nearest was not always the one that is left. One known to have no card
 // (`noCard`) pairs with none: beside a subagent's card it was hidden behind that card.
+// An ask of hooks that name the thread was weighed against the cards already (`judged`): with no
+// `card` it pairs only with one that can be that thread's alone, since a card two threads may be
+// would take its name (Ultron's M1 and M2, 12-25). With one that no sessions pass has found the
+// threads of yet, it says that card's time itself, so the page does not count the two apart.
 export const waitId = w => `${w.key}:${w.since}`;
 // A chat card's own id, from its request (`{ requestId, relayedAt }`): the waitId of the wait
 // cardWaits makes of it, so a hooks wait kept for the pair names it too (`twin`). The time is
@@ -431,15 +440,18 @@ export function mergeCardWaits(hookWaits, cardList) {
   for (const h of hooks) {
     if (h.noCard === true) { out.set(h, h); continue; }
     const c = typeof h.card === 'string' ? free(x => waitId(x) === h.card) : undefined;
-    if (c) pair(h, c, named(h) || c.own === true ? h : c);
+    if (c) pair(h, c, (named(h) && !h.unsure) || c.own === true ? h : c);
+    else if (h.judged === true && typeof h.card === 'string') out.set(h, { ...h, cardSince: Number(h.card.slice(h.card.lastIndexOf(':') + 1)) });
   }
   for (const h of hooks.filter(x => !out.has(x) && named(x))) {
     const sub = h.thread === 'sub' || (h.thread === undefined && typeof h.run === 'string');
-    const twin = sub ? free(c => near(c, h) && typeof h.run === 'string' && mayBe(c, h.run)) : free(c => near(c, h) && c.own === true);
+    const alone = c => h.judged !== true || (Array.isArray(c.runs) ? c.runs : []).length === (sub ? 1 : 0);
+    const twin = sub ? free(c => near(c, h) && alone(c) && typeof h.run === 'string' && mayBe(c, h.run)) : free(c => near(c, h) && alone(c) && c.own === true);
     if (twin) pair(h, twin, h);
     else out.set(h, h);
   }
   for (const h of hooks.filter(x => !out.has(x) && !named(x))) {
+    if (h.judged === true) { out.set(h, h); continue; }
     const close = h.thread === null ? nearInTime : near;
     const subCard = free(c => close(c, h) && c.own !== true);
     const ownCard = free(c => close(c, h) && c.own === true);
@@ -447,7 +459,7 @@ export function mergeCardWaits(hookWaits, cardList) {
     else if (ownCard) pair(h, ownCard, h);
     else out.set(h, h);
   }
-  const strip = ({ runs, card, ...w }) => { void runs; void card; return w; };
+  const strip = ({ runs, card, judged, unsure, ...w }) => { void runs; void card; void judged; void unsure; return w; };
   const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)).map(c => ({ ...c, cardSince: c.since })));
   return kept.map(strip).sort((a, b) => a.since - b.since);
 }
@@ -513,7 +525,7 @@ export function pageWaits(waits, { view = [], leadName = null, rowOf = () => nul
     }
     if (w.thread !== 'sub') return null;
     const t = tryOr(() => threadOf(w.key), null);
-    const first = (isObject(t) && Array.isArray(t.asks) ? t.asks : []).find(a => isObject(a));
+    const first = (isObject(t) && !t.unsure && Array.isArray(t.asks) ? t.asks : []).find(a => isObject(a));
     return isObject(t) && typeof t.sessionId === 'string' && typeof first?.agent === 'string' && first.agent !== '' ? { sessionId: t.sessionId, agent: first.agent } : null;
   };
   const lead = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && Number.isFinite(w.since));
