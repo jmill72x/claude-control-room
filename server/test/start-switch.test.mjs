@@ -25,7 +25,8 @@ const READY = Object.freeze({
   backup: () => ({ topic: 'here', provenAt: NOW - 60 * MIN }),
   iphones: () => [{ name: 'Porch phone', push: true }],
   feeds: () => ({ on: true, why: 'on' }),
-  drills: () => [{ darkAt: NOW - 90 * MIN, state: 'passed', alert: 'yes', closed: true }]
+  drills: () => [{ darkAt: NOW - 90 * MIN, state: 'passed', alert: 'yes', closed: true }],
+  proof: () => ({ clean: 7, alerts: 12, critical: 1, waits: false, miss: null, lost: 0, stop: null, today: false })
 });
 
 const folders = [];
@@ -61,7 +62,8 @@ test('one constant shows the row; it is last, off, and its file is the one his s
     "hears: () => channelLine?.().connected === true, allows: () => approvals?.status().mode === 'on',",
     'plugin: () => readPluginSwitch(pluginSwitchPath),',
     'own: { day: updatesDay.row, start: startSwitch.row }',
-    'switches, stepUp, devices: chatDevices, start: startSwitch,'
+    'switches, stepUp, devices: chatDevices, start: startSwitch,',
+    'drills: () => retireReads.drills?.(), proof: () => retireReads.proof?.() }'
   ]) assert.ok(src.includes(line), line);
   assert.equal(src.split('PLUGIN_SWITCH_NAME)').length, 2, 'the path is put together once');
   // Nothing may hold the row back both ways: `available` has no word on it.
@@ -201,12 +203,15 @@ test('how things stand comes from the file and his last start, both ways', () =>
 
 test('what is only not ready is shown in the card\'s own rows, and every doubt there is "can\'t tell"', async () => {
   const r = rig();
-  assert.deepEqual((await r.start.cards()).map(c => [c.id, c.state]), [['backup', 'done'], ['iphone', 'done'], ['feeds', 'done'], ['drill', 'done']]);
+  assert.deepEqual((await r.start.cards()).map(c => [c.id, c.state]), [['backup', 'done'], ['iphone', 'done'], ['feeds', 'done'], ['drill', 'done'], ['days', 'done']]);
   assert.deepEqual(knowingOf(await r.start.cards()), []);
   Object.assign(r.reads, { backup: () => { throw new Error('locked'); }, iphones: () => [], feeds: () => new Promise(() => {}), drills: () => [] });
-  assert.deepEqual(knowingOf(await r.start.cards()), ['backup:unknown', 'iphone:none', 'feeds:unknown', 'drill:none']);
+  assert.deepEqual(knowingOf(await r.start.cards()), ['backup:unknown', 'iphone:none', 'feeds:unknown', 'drill:none', 'days:unknown'], 'and the days without the feeds are nothing');
   for (const k of Object.keys(r.reads)) delete r.reads[k];
-  assert.deepEqual(knowingOf(await r.start.cards()), ['backup:unknown', 'iphone:unknown', 'feeds:unknown', 'drill:unknown']);
+  assert.deepEqual(knowingOf(await r.start.cards()), ['backup:unknown', 'iphone:unknown', 'feeds:unknown', 'drill:unknown', 'days:unknown']);
+  // The day count stands in none of what Face ID signs: midnight does not take the picture away.
+  Object.assign(r.reads, READY, { proof: () => ({ ...READY.proof(), clean: 2 }) });
+  assert.deepEqual(knowingOf(await r.start.cards()), ['days:days']);
   // None of it stops the change by itself.
   assert.deepEqual(await r.start.stops(), []);
   assert.equal((await r.start.row.set('on')).ok, true);

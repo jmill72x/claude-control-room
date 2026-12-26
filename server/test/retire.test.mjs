@@ -7,9 +7,10 @@ import { chmod, mkdtemp, readFile, rm, symlink, mkdir, writeFile, utimes } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  readRetireConfig, backupRow, iphoneRow, feedsRow, drillRow, channelRow, agentsRow, stepRow, lanesOf, switchOf, ledgerPlain, fileGone,
+  readRetireConfig, backupRow, iphoneRow, feedsRow, drillRow, daysRow, channelRow, agentsRow, stepRow, lanesOf, switchOf, ledgerPlain, fileGone,
   readPluginSwitch, readLaunch, LAUNCH_MAX_BYTES, createRetire, ROWS, DAY_MS, DRILL_FOR_MS, FEED_FOR_MS, SAID_FOR_MS, AHEAD_MS, KEEP_MS, STEPS_MAX, SEEN_MAX, RETIRE_FILE_MAX_BYTES
 } from '../lib/retire.mjs';
+import { CLEAN_ALERTS, CLEAN_DAYS } from '../lib/reached.mjs';
 import { createRetireRoutes, RETIRE_PATH } from '../lib/retire-routes.mjs';
 import { createDrill } from '../lib/drill.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
@@ -45,6 +46,19 @@ test('the feeds: done only while the switch reads plainly on', () => {
   for (const why of ['link', 'folder', 'fifo', 'not-a-file', 'not-mine']) states(feedsRow({ on: false, why }), 'open', 'odd');
   for (const why of ['EACCES', 'error', undefined, 'toString']) states(feedsRow({ on: false, why }), 'unknown');
   for (const v of JUNK) states(feedsRow(v), 'unknown');
+});
+
+const PROOF = Object.freeze({ clean: CLEAN_DAYS, alerts: CLEAN_ALERTS, critical: 1, waits: false, miss: null, lost: 0, stop: null, today: false });
+test('the seven days: done only with all of them, enough alerts and a critical one; every doubt is "can\'t tell"', () => {
+  assert.deepEqual([CLEAN_DAYS, CLEAN_ALERTS], [7, 10]);
+  assert.deepEqual(daysRow(FEEDS, PROOF), { id: 'days', state: 'done', of: 7, day: 7, alerts: 10, critical: 1, miss: null, lost: 0, stop: null, today: false });
+  states(daysRow({ on: false, why: 'missing' }, PROOF), 'open', 'feeds');
+  states(daysRow({ on: false, why: 'link' }, PROOF), 'open', 'feeds');
+  states(daysRow({ on: false, why: 'EACCES' }, PROOF), 'unknown');
+  for (const [over, why, day] of [[{ clean: 6 }, 'days', 7], [{ clean: 0 }, 'days', 1], [{ alerts: 9 }, 'few', 7], [{ critical: 0 }, 'few', 7], [{ clean: 0, waits: true }, 'late', 1], [{ clean: 0, waits: true, miss: { at: NOW, critical: true } }, 'again', 1]]) {
+    const row = daysRow(FEEDS, { ...PROOF, ...over }); states(row, 'open', why); assert.equal(row.day, day, why);
+  }
+  for (const v of [...JUNK, { ...PROOF, clean: null }, { ...PROOF, alerts: -1 }, { ...PROOF, critical: 'x' }, { ...PROOF, lost: undefined }, { ...PROOF, waits: undefined }]) states(daysRow(FEEDS, v), 'unknown');
 });
 
 const drilled = (days, state, o = {}) => ({ darkAt: NOW - days * DAY_MS, state, alert: 'yes', closed: true, ...o });
@@ -230,7 +244,7 @@ test('the drill hands out what is over, with his answer on the backup alert and 
 
 const ALL = () => ({
   backup: () => ({ topic: 'here', provenAt: NOW - 1 }), iphones: () => [{ name: 'A phone', push: true }], feeds: () => FEEDS, feedsSince: () => NOW - 7,
-  drills: () => [drilled(1, 'passed')], channel: () => ({ connected: true, version: '9.8.7' }), feed: async () => feedOf(AGENTS.map(a => post(a.key, 1))),
+  drills: () => [drilled(1, 'passed')], proof: () => PROOF, channel: () => ({ connected: true, version: '9.8.7' }), feed: async () => feedOf(AGENTS.map(a => post(a.key, 1))),
   board: async () => [{ id: A, lane: 'done' }], archived: async () => [], plugin: () => ({ on: false, why: 'missing', at: null }), launch: () => LEFT_OUT
 });
 function rig({ reads = {}, steps = [step(A)], kept = {}, ...opts } = {}) {
@@ -251,16 +265,17 @@ test('all read: every row in its order, the step last, and nothing written', asy
   assert.deepEqual(r.saved, []);
 });
 test('each source alone: gone, thrown or too slow makes its own row "can\'t tell" and no other', async () => {
-  const rowOf = { backup: 'backup', iphones: 'iphone', feeds: 'feeds', drills: 'drill', channel: 'channel', feed: 'agents', board: 'step-1' };
+  const rowOf = { backup: 'backup', iphones: 'iphone', feeds: 'feeds', drills: 'drill', proof: 'days', channel: 'channel', feed: 'agents', board: 'step-1' };
   for (const [name, id] of Object.entries(rowOf)) for (const how of [undefined, () => { throw new Error('x'); }, async () => { throw new Error('x'); }, () => new Promise(() => {}), () => null]) {
     const v = await rig({ reads: { [name]: how } }).retire.view();
-    assert.deepEqual(v.rows.filter(x => x.state !== 'done').map(x => [x.id, x.state]), [[id, 'unknown']], `${name} ${how}`);
+    // The days are counted from the feeds' switch, so with that unread they can't be told either.
+    assert.deepEqual(v.rows.filter(x => x.state !== 'done').map(x => [x.id, x.state]), [[id, 'unknown'], ...(id === 'feeds' ? [['days', 'unknown']] : [])], `${name} ${how}`);
   }
 });
 test('without steps the board is never read, and the answer says that there are none', async () => {
   let asked = 0;
   const v = await rig({ steps: [], reads: { board: () => { asked++; }, archived: () => { asked++; } } }).retire.view();
-  assert.deepEqual([v.steps, v.rows.length, asked], [false, 6, 0]);
+  assert.deepEqual([v.steps, v.rows.length, asked], [false, 7, 0]);
 });
 test('asks close together share one look, one at a time, and a clock set back asks again', async () => {
   let n = 0;
@@ -371,7 +386,7 @@ test('the switch made, and not yet counted: the rows stay, and the answer says w
   for (const [discord, word] of [[null, 'unsaid'], [true, 'kept']]) {
     const r = rig({ reads: { plugin: () => FILE, launch: () => ({ at: 1001, discord }) } });
     const v = await r.retire.view();
-    assert.deepEqual([v.state, v.switch, v.rows.length], ['left', word, 7]);
+    assert.deepEqual([v.state, v.switch, v.rows.length], ['left', word, 8]);
     // Off, and then such a start: the rows are back.
     r.reads.launch = () => LEFT_OUT; assert.equal((await r.retire.view()).state, 'off');
     r.reads.launch = () => ({ at: 1002, discord }); assert.equal((await r.retire.view()).state, 'left');
@@ -500,6 +515,7 @@ test('the server: the parts\' own answers, the board from its file, and nothing 
     'channel: () => socketRouter.channelLine()',
     'feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH),',
     'feedsSince: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; },',
+    'proof: () => reached.proof(retireReads.feedsSince()),',
     'feed: () => feedReader.read(),',
     "board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')),",
     'archived: async () => (await todos.archived()).items,',
@@ -515,7 +531,7 @@ test('the server: the parts\' own answers, the board from its file, and nothing 
   assert.equal(/retire/i.test(await read('../routes.mjs')), false, '/api/dashboard and the rest of the API know nothing of it');
   // It writes one small file of its own through its store, and has no way to anything else.
   const lib = await read('../lib/retire.mjs');
-  assert.deepEqual([...lib.matchAll(/from '([^']+)'/g)].map(m => m[1]).sort(), ['./channel-health.mjs', './discord-switch.mjs', './own-file.mjs', './roster.mjs', 'node:fs']);
+  assert.deepEqual([...lib.matchAll(/from '([^']+)'/g)].map(m => m[1]).sort(), ['./channel-health.mjs', './discord-switch.mjs', './own-file.mjs', './reached.mjs', './roster.mjs', 'node:fs']);
   assert.deepEqual([...lib.matchAll(/import \{ ([^}]+) \} from 'node:fs'/g)].map(m => m[1]), ['lstatSync']);
   assert.deepEqual(readRetireConfig(JSON.parse(await read('../config.example.json'))).problems, []);
 });

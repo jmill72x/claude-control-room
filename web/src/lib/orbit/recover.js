@@ -34,13 +34,20 @@ export function leadDownAlert(alerts, services, leadName) {
   return (Array.isArray(alerts) ? alerts : []).find(a => isLeadDownAlert(a, services, leadName)) ?? null;
 }
 
-// A run's result in two words, and whether it counts as OK. "OK, degraded" is OK: he is
-// back, missing what the line names.
-export function verdictWords(verdict) {
-  if (verdict === 'ok' || verdict === 'degraded') return { ok: true, label: 'OK' };
+// A run's result in a few words, and whether it counts as OK. "OK, degraded" is OK, for he is
+// back, but its title says that something is missing; the line names it. On Remote Control only
+// he can be reached in the Claude app and nowhere else, so the title says that.
+export const NOT_IN_FULL = 'OK, but not in full';
+export const APP_ONLY = 'OK, but only in the Claude app';
+export function verdictWords(verdict, line = '') {
+  if (verdict === 'ok') return { ok: true, label: 'OK' };
+  if (verdict === 'degraded') return { ok: true, label: /\bon Remote Control only\b/.test(line ?? '') ? APP_ONLY : NOT_IN_FULL };
   if (verdict === 'not-ok') return { ok: false, label: 'NOT OK' };
   return { ok: false, label: 'No answer' };
 }
+
+// Its colour: green for a plain OK alone, none for one with something missing.
+export const toneOf = v => (!v.ok ? 'bad' : v.label === 'OK' ? 'ok' : 'part');
 
 // What the status read says the button may do. `status` is null before the read, or
 // `{ usable: false }` when the read was refused (an unpaired or non-approver device, the
@@ -64,9 +71,9 @@ export function recoverCard({ down = null, status = null, now = Date.now(), dism
   }
   const last = usable ? status.last : null;
   if (last && Number.isFinite(last.finishedAt) && now - last.finishedAt < RESULT_SHOW_MS && last.id !== dismissed) {
-    const v = verdictWords(last.verdict);
+    const v = verdictWords(last.verdict, last.line);
     return {
-      phase: 'done', ok: v.ok, runId: last.id,
+      phase: 'done', ok: v.ok, tone: toneOf(v), runId: last.id,
       title: `Jarvis restart: ${v.label}`,
       line: last.line || '(no line)',
       text: `Asked from ${last.by} at ${clock(last.startedAt)}, ended ${clock(last.finishedAt)}.`,

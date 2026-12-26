@@ -3,14 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanRetire, retireView, dayWords, STATE_WORDS, PLACES, FOOT, NO_STEPS, OFF_LINE, RETIRE_OLD_MS, countLines, SENT_MEANS, CANT_COUNT } from '../src/lib/orbit/retire.js';
+import { briefName, cleanRetire, retireView, dayWords, STATE_WORDS, PLACES, FOOT, NO_STEPS, OFF_LINE, RETIRE_OLD_MS, countLines, SENT_MEANS, CANT_COUNT } from '../src/lib/orbit/retire.js';
 import { ROWS } from '../../server/lib/retire.mjs';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const at = (d, h = 9) => new Date(2031, 5, d, h).getTime();
 const NOW = at(18, 14); // Wed, June 18
 const DONE = {
-  backup: { at: at(12) }, iphone: { name: 'A phone' }, feeds: { at: at(17) }, drill: { at: at(15), alert: 'yes' }, channel: { version: '9.8.7' }, agents: { of: 3, quietest: { name: 'Quill', at: at(8), since: at(1) } },
+  backup: { at: at(12) }, iphone: { name: 'A phone' }, feeds: { at: at(17) }, drill: { at: at(15), alert: 'yes' }, days: { of: 7, day: 7, alerts: 23, critical: 2, lost: 0, miss: null, stop: null, today: false }, channel: { version: '9.8.7' }, agents: { of: 3, quietest: { name: 'Quill', at: at(8), since: at(1) } },
   'step-1': { name: 'The kiln runs alone', of: 2, ready: 2, missing: 0 }
 };
 const row = (id, o = {}) => ({ id, state: 'done', ...DONE[id], ...o });
@@ -20,22 +20,22 @@ const say = (id, o) => view({ [id]: o }).rows.find(r => r.key === id);
 
 test('the one line: what is done, and the first thing that is not', () => {
   const v = view({ drill: { state: 'open', why: 'none' }, agents: { state: 'open', why: 'never', never: ['Moss'] }, 'step-1': { state: 'open' } });
-  assert.equal(v.line, 'Switching Discord off: 4 of 7 done. Next: the fire drill, 15 minutes on your phone.');
-  assert.deepEqual(v.rows.map(r => r.mark), ['Done', 'Done', 'Done', 'Not yet', 'Done', 'Not yet', 'Not yet']);
+  assert.equal(v.line, 'Switching Discord off: 5 of 8 done. Next: the fire drill, 15 minutes on your phone.');
+  assert.deepEqual(v.rows.map(r => r.mark), ['Done', 'Done', 'Done', 'Not yet', 'Done', 'Done', 'Not yet', 'Not yet']);
 });
 test('a row that can\'t be read is never counted, and never named as the next step', () => {
   const v = view({ backup: { state: 'unknown' }, 'step-1': { state: 'open' } });
-  assert.equal(v.line, 'Switching Discord off: 5 of 7 done. Next: Jarvis\'s step, "The kiln runs alone".');
-  assert.equal(view({ backup: { state: 'unknown' }, feeds: { state: 'unknown' } }).line, 'Switching Discord off: 5 of 7 done. Can\'t tell now: Backup alerts and Feeds and alerts in JarvisOS only.');
-  assert.equal(view({ backup: { state: 'unknown' }, feeds: { state: 'unknown' }, drill: { state: 'unknown' } }).line, 'Switching Discord off: 4 of 7 done. Can\'t tell about 3 of them now.');
+  assert.equal(v.line, 'Switching Discord off: 6 of 8 done. Next: Jarvis\'s step, "The kiln runs alone".');
+  assert.equal(view({ backup: { state: 'unknown' }, feeds: { state: 'unknown' } }).line, 'Switching Discord off: 6 of 8 done. Can\'t tell now: Backup alerts and Feeds and alerts in JarvisOS only.');
+  assert.equal(view({ backup: { state: 'unknown' }, feeds: { state: 'unknown' }, drill: { state: 'unknown' } }).line, 'Switching Discord off: 5 of 8 done. Can\'t tell about 3 of them now.');
   // A state this page does not know, or none, is not a tick either.
-  for (const state of ['ready', 'toString', undefined, true]) assert.match(view({ backup: { state } }).line, /6 of 7 done\. Can't tell now/, String(state));
+  for (const state of ['ready', 'toString', undefined, true]) assert.match(view({ backup: { state } }).line, /7 of 8 done\. Can't tell now/, String(state));
 });
 test('all done says no more than that: when to switch is his, and nothing says that it is enough', () => {
-  assert.equal(view().line, 'Switching Discord off: 7 of 7 done. When to switch is yours to say.');
-  assert.equal(view({}, { switch: 'waits' }).line, 'Switching Discord off: 7 of 7 done. Next: Jarvis\'s next start.');
+  assert.equal(view().line, 'Switching Discord off: 8 of 8 done. When to switch is yours to say.');
+  assert.equal(view({}, { switch: 'waits' }).line, 'Switching Discord off: 8 of 8 done. Next: Jarvis\'s next start.');
   // No all-clear for a list without its steps, or a switch that is odd, unread, unknown here or not counted.
-  const all = 'Switching Discord off: 7 of 7 done.';
+  const all = 'Switching Discord off: 8 of 8 done.';
   assert.equal(view({}, { steps: false }).line, `${all} Jarvis's own steps are not in this list yet.`);
   assert.deepEqual(view({}, { steps: false }).notes, [FOOT], 'said once');
   for (const [s, end] of [
@@ -49,7 +49,7 @@ test('all done says no more than that: when to switch is his, and nothing says t
     assert.deepEqual(v.notes, steps ? [FOOT] : [NO_STEPS, FOOT]);
   }
   assert.equal(/yours to say/.test(view({}, { steps: false, switch: 'waits' }).line), false);
-  assert.equal(view({}, { switch: 'again' }).line, 'Switching Discord off: 7 of 7 done. Discord\'s own switch was made again. Jarvis\'s last start had already left Discord out.');
+  assert.equal(view({}, { switch: 'again' }).line, 'Switching Discord off: 8 of 8 done. Discord\'s own switch was made again. Jarvis\'s last start had already left Discord out.');
   const words = [src('lib/orbit/retire.js'), src('orbit/Retire.jsx')].join('\n').replace(/^\s*\/\/.*$/gm, '');
   assert.equal(/proven|condition|safe to|ready to switch|enough/i.test(words), false);
 });
@@ -60,13 +60,34 @@ test('each row in words, and where it was read', () => {
     ['Your iPhone counts for notifications', 'A phone is counted.'],
     ['Feeds and alerts in JarvisOS only', 'They left Discord yesterday.'],
     ['Fire drill', 'Passed on Sun 06-15. The backup alert arrived.'],
+    ['Seven days with every alert sent', '7 days, 23 alerts, 2 critical, all sent.'],
     ['Jarvis connected through JarvisOS', 'Connected, channel 9.8.7.'],
     ['Every agent\'s posts arrive in JarvisOS', 'All 3 have posted here. The quietest, Quill, last posted on Sun 06-08.'],
     ['The kiln runs alone', '2 of its 2 items on the board are done.']
   ]);
   for (const over of [{}, Object.fromEntries([...ROWS, 'step-1'].map(id => [id, { state: 'unknown' }])), Object.fromEntries([...ROWS, 'step-1'].map(id => [id, { state: 'open', why: 'new' }]))])
     for (const r of view(over).rows) assert.ok(r.from.length > 3 && r.line.endsWith('.') && !/undefined|null|NaN/.test(JSON.stringify([r.line, r.name, r.from, r.next ?? ''])), JSON.stringify(r));
-  assert.ok(view(Object.fromEntries(ROWS.map(id => [id, { state: 'unknown' }]))).rows.slice(0, 6).every(r => r.mark === 'Can\'t tell' && r.button === null && r.next === null));
+  assert.ok(view(Object.fromEntries(ROWS.map(id => [id, { state: 'unknown' }]))).rows.slice(0, 7).every(r => r.mark === 'Can\'t tell' && r.button === null && r.next === null));
+});
+test('the seven days: how far they are, and what spoiled one', () => {
+  const clock = (d, h, m) => new Date(2031, 5, d, h, m).getTime(), miss = { at: clock(17, 17, 35), critical: true, source: 'jarvis' };
+  const said = o => { const v = view({ days: { state: 'open', day: 3, alerts: 6, critical: 1, ...o } }); return [v.rows[4].line, v.line.split('Next: ')[1]]; };
+  assert.deepEqual(said({ why: 'days' }), ['Day 3 of 7. 6 alerts so far, all sent, 1 critical.', 'seven days with every alert sent, day 3 of 7.']);
+  assert.equal(said({ why: 'days', day: 1, alerts: 0, critical: 0 })[0], 'Day 1 of 7. No alert so far.');
+  assert.equal(said({ why: 'days', alerts: 1, critical: 0 })[0], 'Day 3 of 7. 1 alert so far, sent.');
+  assert.equal(said({ why: 'days', day: 1, alerts: 1, critical: 0, miss })[0], 'Day 1 of 7. 1 alert so far, sent. They began again: a critical alert was not sent to a device yesterday at 5:35 PM.');
+  assert.equal(said({ why: 'days', critical: 0, lost: 1, stop: { from: clock(16, 15, 10), to: clock(16, 15, 31) } })[0], 'Day 3 of 7. 6 alerts so far, all sent. One day did not count: the count did not run Mon 06-16 from 3:10 PM to 3:31 PM.');
+  assert.match(said({ why: 'days', lost: 2, today: true, stop: { from: clock(18, 9, 0), to: clock(18, 9, 0) } })[0], / Today does not count: whether every alert was counted can't be told\.$/);
+  assert.match(said({ why: 'days', lost: 2, stop: null })[0], / 2 days did not count: whether/);
+  assert.deepEqual(said({ why: 'again', day: 1, alerts: 0, critical: 0, miss: { ...miss, at: clock(18, 9, 5), critical: false } }), ['They begin again tomorrow: an alert was not sent to a device today at 9:05 AM. A script\'s own ntfy is not counted here.', 'seven days with every alert sent, from tomorrow.']);
+  assert.deepEqual(said({ why: 'late' }), ['They begin tomorrow. The count itself began only today.', 'seven days with every alert sent, from tomorrow.']);
+  assert.deepEqual(said({ why: 'few', critical: 0, least: 10 }), ['The days are there, but too few alerts: 6, 0 critical. It takes 10, one of them critical.', 'more alerts, 10 with a critical one among them.']);
+  assert.deepEqual(said({ why: 'few', alerts: 14, critical: 0, least: 10 }), ['The days are there, but none of the 14 alerts was critical. It takes one that is.', 'a critical alert that is sent.']);
+  assert.match(briefName({ id: 'days', state: 'open', why: 'few', alerts: 10, critical: 0, least: 10 }), /\(no critical alert yet\)$/);
+  assert.deepEqual(said({ why: 'feeds' }), ['They begin the day the feeds and alerts leave Discord.', 'seven days with every alert sent.']);
+  assert.equal(view({ days: { state: 'unknown' } }).line, 'Switching Discord off: 7 of 8 done. Can\'t tell now: Seven days with every alert sent.', 'can\'t tell is no tick');
+  assert.deepEqual([['days', 3], ['few', 7], ['again', 1], ['late', 1], ['feeds', 1], ['new', 1]].map(([why, day]) => briefName({ id: 'days', state: 'open', why, day, of: 7 }).replace('Seven days with every alert sent', '')), [' (day 3 of 7)', ' (too few alerts)', ' (from tomorrow)', ' (from tomorrow)', '', '']);
+  assert.deepEqual([briefName({ id: 'days', state: 'unknown' }), briefName({ id: 'toString', state: 'open' })], ['Seven days with every alert sent', 'Something this page doesn\'t know']);
 });
 test('the drill\'s row is its record: the day, the result, and the backup alert only when the record says', () => {
   assert.equal(say('drill', { alert: null }).line, 'Passed on Sun 06-15.');
@@ -173,8 +194,8 @@ test('the notes: the switch only when there is something to say, no steps said, 
   assert.equal(view({}, { switch: 'waits' }).notes.length, 2);
   // Made, and he has started since: on the closed card too, whatever is open, and once.
   const v = view(some, { switch: 'unsaid' });
-  assert.equal(v.line, 'Switching Discord off: 6 of 7 done. Next: the fire drill, 15 minutes on your phone. Discord\'s switch is made and Jarvis has started since. Check that the bot shows offline.');
-  assert.deepEqual([v.notes, v.rows.length], [[FOOT], 7]);
+  assert.equal(v.line, 'Switching Discord off: 7 of 8 done. Next: the fire drill, 15 minutes on your phone. Discord\'s switch is made and Jarvis has started since. Check that the bot shows offline.');
+  assert.deepEqual([v.notes, v.rows.length], [[FOOT], 8]);
   assert.match(view({ drill: { state: 'unknown' } }, { switch: 'kept' }).line, /Can't tell now: Fire drill\. Discord's switch is made, but Jarvis's last start kept Discord on\.$/);
   const old = answer({}, { at: NOW - RETIRE_OLD_MS - 1 });
   assert.match(retireView(cleanRetire(old), NOW).line, / As of 1:54 PM\.$/);

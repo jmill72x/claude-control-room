@@ -8,7 +8,7 @@ import { recoverStatus, restartJarvis } from './recoverApi.js';
 import { setUpFaceId } from './stopApi.js';
 import { faceIdError, setupWords, pendingWords, askedWords } from '../lib/orbit/stop.js';
 import { askedNote } from '../lib/orbit/machine-ask.js';
-import { RECOVER_COMMAND, RECOVER_WHERE, POLL_MS, RESTART_JARVIS, RESTART_JARVIS_SAYS, RUNS_CHANGED, buttonState, recoverCard, sheetPhase, sheetNotes, runsWarning, verdictWords } from '../lib/orbit/recover.js';
+import { RECOVER_COMMAND, RECOVER_WHERE, POLL_MS, RESTART_JARVIS, RESTART_JARVIS_SAYS, RUNS_CHANGED, buttonState, recoverCard, sheetPhase, sheetNotes, runsWarning, toneOf, verdictWords } from '../lib/orbit/recover.js';
 import { clock } from '../lib/orbit/page.js';
 import { RunbookLink } from './Runbook.jsx';
 
@@ -86,7 +86,7 @@ export function RecoverCard({ now }) {
   if (!card) return null;
   const btn = buttonState(ctx.status);
   const offer = card.phase === 'down' || card.down === true;
-  const tone = card.phase === 'done' ? (card.ok ? 'ok' : 'bad') : card.phase;
+  const tone = card.phase === 'done' ? card.tone : card.phase;
   return (
     <section className={`o-recover o-recover-${tone}`} aria-labelledby="o-recover-title">
       <div className="o-wrap o-recover-inner">
@@ -213,7 +213,7 @@ function RecoverSheet({ onClose }) {
     return () => clearInterval(t);
   }, [waitingAsk, readStatus]);
   const last = status?.last ?? null;
-  const result = phase === 'done' && last ? verdictWords(last.verdict) : null;
+  const result = phase === 'done' && last ? verdictWords(last.verdict, last.line) : null;
   const pendingUntil = Number.isFinite(status?.pendingUntil) ? clock(status.pendingUntil) : null;
   return (
     <div className="o-chat o-chat-sheet-back" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
@@ -252,7 +252,7 @@ function RecoverSheet({ onClose }) {
           <p className="o-stop-detail" role="status">Restarting Jarvis… asked from {status.running.by} at {clock(status.running.startedAt)}. It takes a minute or two. You can close this: the card at the top shows the result.</p>
         )}
         {phase === 'done' && result && (
-          <div className={`o-recover-result o-recover-result-${result.ok ? 'ok' : 'bad'}`} role="status">
+          <div className={`o-recover-result o-recover-result-${toneOf(result)}`} role="status">
             <p className="o-recover-result-label">{result.label}</p>
             <p className="o-mono o-recover-line">{last.line || '(no line)'}</p>
           </div>

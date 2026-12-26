@@ -99,7 +99,8 @@ import { killFileThere } from './kill-file.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { prune as pruneKeys } from './push-alerts.mjs';
-import { clockTime } from './chat-socket.mjs';import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
+import { clockTime } from './chat-socket.mjs';
+import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 import { backText, hereWords } from './here.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
@@ -459,7 +460,7 @@ export function discordText(what, fields, { changes = 1, firstAt = null } = {}) 
   const f = checkDiscord(what, fields);
   if (f === null) return null;
   const t = clockTime(f.since);
-  if (what === 'counted') return `Alerts since Discord went off ${f.days} days ago: ${f.alerts}. Sent to a device: ${f.sent}. By ntfy alone: ${f.ntfy}. Not sent to a device, held by a push limit: ${f.held}. Taken by no device: ${f.none}. Critical: ${f.critical}, of which sent to a device: ${f.criticalSent}, by ntfy alone: ${f.criticalNtfy}, held by a push limit: ${f.criticalHeld}, taken by no device: ${f.criticalNone}. A script's own ntfy is not counted here. Repeats of alerts nobody had opened: ${f.again}. ${f.whole ? 'Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down.' : notWhole(f)} The card on the Overview is gone now.`;
+  if (what === 'counted') return `Alerts since Discord went off ${f.days} days ago: ${f.alerts}. Sent to a device: ${f.sent}. By ntfy alone: ${f.ntfy}. Not sent to a device, held by a push limit: ${f.held}. Taken by no device: ${f.none}. Critical: ${f.critical}, of which sent to a device: ${f.criticalSent}, by ntfy alone: ${f.criticalNtfy}, held by a push limit: ${f.criticalHeld}, taken by no device: ${f.criticalNone}. A script's own ntfy is not counted here. Repeats of alerts nobody had opened: ${f.again}. Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down.${f.whole ? '' : ` ${notWhole(f)}`} The card on the Overview is gone now.`;
   const posts = n => `${n} feed post${n === 1 ? '' : 's'}`;
   if (what === 'disagree-posting') return `Discord switch: Discord reads switched off since ${t} (the discord-feeds-off file), but ${posts(f.n)} since then went to Discord all the same; the poster may not be reading the switch. The JarvisOS log has the line.`;
   if (what === 'disagree-skipping') return `Discord switch: Discord reads on since ${t} (no discord-feeds-off file), but ${posts(f.n)} since then were kept from Discord as if it were switched off. The JarvisOS log has the line.`;

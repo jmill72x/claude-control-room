@@ -121,6 +121,7 @@ test('the alerts since the switch: numbers in fixed words, a heads-up to the cha
   const [m] = s.eventsOf();
   assert.equal(m.text, 'Alerts since Discord went off 14 days ago: 11. Sent to a device: 8. By ntfy alone: 1. Not sent to a device, held by a push limit: 1. Taken by no device: 1. Critical: 4, of which sent to a device: 2, by ntfy alone: 1, held by a push limit: 1, taken by no device: 0. A script\'s own ntfy is not counted here. Repeats of alerts nobody had opened: 2. Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down. The card on the Overview is gone now.');
   assert.deepEqual([m.meta.event.type, m.meta.event.source], ['heads-up', 'discord']);
+  assert.match(discordText('counted', { ...n, whole: false }), / Sent means that a push service took it, not that it was seen, .+ The count is not complete/, 'what sent means is said in both cases');
   const part = o => discordText('counted', { ...n, whole: false, other: true, ...o }).match(/The count is not complete.*(?= The card on)/)[0];
   assert.equal(part(), 'The count is not complete, so there may have been more. What it missed, and when, is not known.');
   const gaps = [{ from: new Date(2031, 5, 18, 15, 10).getTime(), to: new Date(2031, 5, 18, 15, 31).getTime() }, { from: new Date(2031, 5, 20, 1, 0).getTime(), to: new Date(2031, 5, 20, 9, 5).getTime() }];

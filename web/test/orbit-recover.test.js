@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  RECOVER_COMMAND, RECOVER_WHAT, RESULT_SHOW_MS, POLL_MS, OK_GRACE_MS, STOPPED_NOTE, LOOKS_UP_NOTE, leadDownAlert, verdictWords, buttonState, recoverCard, sheetPhase, sheetNotes,
+  RECOVER_COMMAND, RECOVER_WHAT, RESULT_SHOW_MS, POLL_MS, OK_GRACE_MS, STOPPED_NOTE, LOOKS_UP_NOTE, leadDownAlert, toneOf, verdictWords, buttonState, recoverCard, sheetPhase, sheetNotes,
   UNSEEN, RUN_NAMES_SHOWN, RUNS_CHANGED, runNames, runsWarning
 } from '../src/lib/orbit/recover.js';
 import { waitingCards } from '../src/lib/orbit/waiting.js';
@@ -42,7 +42,13 @@ test('the lead down: his session\'s alert or a "jarvis-down" local alert, never 
 
 test('verdict words: OK and OK, degraded are OK; NOT OK; anything else is no answer', () => {
   assert.deepEqual(verdictWords('ok'), { ok: true, label: 'OK' });
-  assert.deepEqual(verdictWords('degraded'), { ok: true, label: 'OK' });
+  for (const line of [undefined, null, 'OK, degraded: Jarvis is back with Discord, but without JarvisOS chat: x.', 'OK, degraded: Jarvis is up, but whether he hears JarvisOS is not shown: x. See if he answers there; if not, reach him in the Claude app.'])
+    assert.deepEqual(verdictWords('degraded', line), { ok: true, label: 'OK, but not in full' });
+  for (const line of ['OK, degraded: Jarvis is up on Remote Control only: no JarvisOS chat, and no Discord. Reach him in the Claude app.', 'OK, degraded: Jarvis is already running, on Remote Control only (no JarvisOS chat, no Discord): reach him in the Claude app.'])
+    assert.deepEqual(verdictWords('degraded', line), { ok: true, label: 'OK, but only in the Claude app' });
+  assert.deepEqual(['ok', 'degraded', 'not-ok', 'unknown'].map(v => toneOf(verdictWords(v))), ['ok', 'part', 'bad', 'bad'], 'green for a plain OK alone');
+  const part = recoverCard({ down: null, status: status({ last: run({ verdict: 'degraded', line: 'OK, degraded: Jarvis is up on Remote Control only: no JarvisOS chat, and no Discord.' }) }), now: T0 });
+  assert.deepEqual([part.title, part.tone], ['Jarvis restart: OK, but only in the Claude app', 'part']);
   assert.deepEqual(verdictWords('not-ok'), { ok: false, label: 'NOT OK' });
   assert.deepEqual(verdictWords('unknown'), { ok: false, label: 'No answer' });
   assert.deepEqual(verdictWords(undefined), { ok: false, label: 'No answer' });

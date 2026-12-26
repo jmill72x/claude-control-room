@@ -1135,7 +1135,7 @@ const pluginSwitchPath = join(stateDir, PLUGIN_SWITCH_NAME);
 const startSwitch = createStartSwitch({
   path: pluginSwitchPath, launchPath: join(stateDir, LAUNCH_NAME), channelPath: join(stateDir, CHANNEL_FLAG_NAME), approvalsPath: join(stateDir, APPROVALS_FLAG_NAME),
   hears: () => channelLine?.().connected === true, allows: () => approvals?.status().mode === 'on',
-  reads: { backup: () => retireReads.backup?.(), iphones: () => retireReads.iphones?.(), feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH), drills: () => retireReads.drills?.() }
+  reads: { backup: () => retireReads.backup?.(), iphones: () => retireReads.iphones?.(), feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH), drills: () => retireReads.drills?.(), proof: () => retireReads.proof?.() }
 });
 const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row, start: startSwitch.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
 // "A tap is coming" (lib/coming.mjs; NEXT §203): what the ingest socket's route is told, one line at
@@ -2176,6 +2176,7 @@ if (retireSettings.on) {
   Object.assign(retireReads, {
     feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH),
     feedsSince: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; },
+    proof: () => reached.proof(retireReads.feedsSince()),
     feed: () => feedReader.read(),
     board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')),
     archived: async () => (await todos.archived()).items,

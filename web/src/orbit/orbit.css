@@ -238,7 +238,7 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
    its red in both themes). */
 .o-recover { background: var(--accent-soft); color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
 .o-recover-ok { background: #E3F4EA; }
-.o-recover-running { background: var(--chip-soft); }
+.o-recover-running, .o-recover-part { background: var(--chip-soft); }
 .o-recover-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-top: 12px; padding-bottom: 12px; }
 .o-recover-main { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .o-recover-main p { margin: 0; }

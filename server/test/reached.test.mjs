@@ -203,8 +203,91 @@ test('since the switch: from zero, whole, gone when Discord is back, and new wit
   r.reached.mark(NOW);
   assert.deepEqual([r.reached.view().whole, r.nums().alerts], [true, 1], 'across a restart');
   r.reached.mark(null); assert.equal(r.reached.view().off, false);
-  r.now += DAY; r.reached.mark(r.now);
+  r.wait(DAY); r.reached.mark(r.now);
   assert.deepEqual([r.reached.view().whole, r.nums().alerts], [true, 0]);
+});
+
+// ---- the days before the switch ----
+
+const SENT = { source: 'mini', result: 'sent' }, LOST = { source: 'jarvis', critical: true, result: 'none' };
+const at = (d, h = 0, m = 0) => new Date(2031, 5, d, h, m).getTime(); // NOW is June 18, 14:00
+const till = (r, when) => r.wait(when - r.now);
+const short = (r, since = NOW) => { const p = r.reached.proof(since); return [p.clean, p.alerts, p.critical, p.waits, p.lost]; };
+test('the seven days: each counts when it is over, the first is the one the feeds left on', async () => {
+  const r = await rig();
+  assert.deepEqual(r.reached.proof(NOW), { clean: 0, alerts: 0, critical: 0, waits: false, miss: null, lost: 0, stop: null, today: false });
+  r.reached.note(SENT); r.reached.note({ ...LOST, result: 'ntfy' });
+  assert.deepEqual(short(r), [0, 2, 1, false, 0], 'by ntfy alone is sent too');
+  till(r, at(18, 23, 55)); assert.equal(short(r)[0], 0);
+  till(r, at(19)); assert.equal(short(r)[0], 1);
+  await r.reached.settled(); await r.make(); // an update
+  till(r, at(24, 23, 55)); assert.equal(short(r)[0], 6);
+  till(r, at(25)); assert.deepEqual(short(r), [7, 2, 1, false, 0]);
+  for (const since of [null, undefined, NaN, 0, r.now + 1]) assert.equal(r.reached.proof(since), null, String(since));
+  assert.equal(createReached({ store: null }).proof(NOW), null, 'no count is no proof');
+  r.reached.mark(null); assert.equal(short(r, at(24, 9))[0], 1, 'the feeds put back and moved again: from there');
+});
+test('a day the count did not run the whole of does not count, and another takes its place', async () => {
+  const r = await rig(); r.reached.note(SENT);
+  till(r, at(19, 23)); r.now = at(20, 7);
+  // Seen before any look of the timer's, and the same after it.
+  for (let i = 0; i < 2; i++) { const p = r.reached.proof(NOW); assert.deepEqual([p.clean, p.lost, p.today, p.stop], [1, 2, true, { from: at(19, 23), to: at(20, 7) }]); r.reached.ran(); }
+  await r.reached.settled(); await r.make();
+  till(r, at(21, 9)); assert.deepEqual([short(r), r.reached.proof(NOW).today], [[1, 1, 0, false, 2], false]);
+  till(r, at(27)); assert.equal(short(r)[0], 7);
+  // A doubt with no times, on a day that has one already, adds nothing.
+  const q = await rig(); for (let i = 0; i < 3; i++) await q.reached.local(null, async () => ({ status: 200, body: {} }));
+  await q.reached.settled(); assert.deepEqual([q.file.doubts, short(q)[4]], [[{ from: NOW, to: NOW }], 1]);
+});
+test('an alert that was not sent begins the days anew tomorrow, also when the count stops later that day', async () => {
+  const r = await rig(); r.reached.note(SENT); till(r, at(20, 10));
+  assert.equal(short(r)[0], 2);
+  r.reached.note(LOST); r.reached.note({ source: 'mini', result: 'held' });
+  const miss = { at: at(20, 10), source: 'jarvis', critical: true, result: 'none' };
+  assert.deepEqual([short(r), r.reached.proof(NOW).miss], [[0, 0, 0, true, 0], miss], 'the critical one of that day is named');
+  r.now = at(20, 12); r.reached.ran();
+  assert.deepEqual([short(r), r.reached.proof(NOW).miss], [[0, 0, 0, true, 0], miss]);
+  await r.reached.settled(); await r.make();
+  till(r, at(21, 9)); r.reached.note(SENT); assert.deepEqual([short(r), r.reached.proof(NOW).miss], [[0, 1, 0, false, 0], miss]);
+  till(r, at(28)); assert.equal(short(r)[0], 7);
+  // Sent after all within the hour: nothing was lost.
+  const q = await rig(); till(q, at(20, 10)); q.reached.note({ ...LOST, key: 'k' }); assert.equal(short(q)[3], true);
+  q.wait(10 * MIN); q.reached.landed('k'); assert.deepEqual(short(q), [2, 1, 1, false, 0]);
+  // One from before the feeds left is none of theirs.
+  const b = await rig(); b.reached.note(LOST); b.wait(MIN); assert.equal(short(b, NOW + 1)[3], false);
+});
+test('a count newer than the feeds\' switch begins the day after its own first, whatever its file was', async () => {
+  const p = r => { const v = r.reached.proof(NOW - 2 * DAY); return [v.waits, v.miss, v.clean]; };
+  const r = await rig(); assert.deepEqual(p(r), [true, null, 0]);
+  till(r, at(20, 1)); assert.deepEqual(p(r), [false, null, 1]);
+  const bad = await rig({ file: { v: 9 } }); assert.deepEqual(p(bad), [true, null, 0], 'set aside');
+  // From before these fields: what it began with, and a doubt it had moves that.
+  const old = { v: 1, started: NOW - DAY, ran: NOW - MIN, off: null, days: {}, missed: [] };
+  const o = await rig({ file: old }); assert.deepEqual([p(o), o.aside], [[false, null, 0], 0]);
+  await o.reached.ran(); await o.reached.settled(); assert.deepEqual([o.file.first, o.file.doubts], [NOW - DAY, []]);
+  for (const over of [{ first: 'x', doubts: [] }, { first: NOW }, { doubts: [] }, { first: NOW, doubts: [{ from: 2, to: 1 }] }, { first: NOW, doubts: [{ from: 'x', to: 1 }] }, { first: NOW, doubts: Array(REACHED_DAYS + 1).fill({ from: 1, to: 1 }) }]) assert.equal((await rig({ file: { ...old, ...over } })).aside, 1, JSON.stringify(over).slice(0, 60));
+});
+test('a clock that was ahead leaves nothing in the future, and the doubts have a bound', async () => {
+  const r = await rig(); r.now = at(30, 9); r.reached.ran(); r.reached.note(LOST);
+  r.now = at(18, 15); r.reached.ran(); await r.reached.settled();
+  assert.deepEqual([r.reached.proof(NOW).miss.at, r.file.doubts.every(d => d.to <= r.now)], [r.now, true]);
+  till(r, at(26)); assert.deepEqual(short(r), [7, 0, 0, false, 0]);
+  // A count that began while the clock was ahead.
+  const early = await rig({ file: { v: 1, started: at(30), first: at(30), ran: at(30), off: null, days: {}, missed: [], doubts: [] } });
+  assert.equal(early.aside, 0); till(early, at(20, 1)); assert.deepEqual(short(early), [1, 0, 0, false, 1], 'the day it was put right is lost, and no more');
+  const q = await rig(); for (let i = 0; i < REACHED_DAYS + 9; i++) { q.now += DAY; q.reached.ran(); }
+  await q.reached.settled(); assert.deepEqual([q.file.doubts.length, q.file.first > NOW, (await q.make(), q.aside)], [REACHED_DAYS, true, 0]);
+  assert.equal(short(q)[0], 0);
+});
+test('one held back that goes just after a stop before the switch is counted under its own name', async () => {
+  const r = await rig(); r.reached.note({ source: 'jarvis', result: 'held', critical: true, key: 'k' });
+  r.now += GAP_MS + MIN; r.reached.landed('k'); await r.reached.settled();
+  assert.deepEqual([r.nums(), r.file.days], [N({ alerts: 1, sent: 1, critical: 1, criticalSent: 1 }), { '2031-06-18': { jarvis: { sent: 1 }, critical: { sent: 1 } } }]);
+});
+test('after a sleep an open page is not told "all" before the timer looks', async () => {
+  const r = await counting(); r.now += GAP_MS; assert.equal(whole(r), true);
+  r.now += 1; assert.equal(whole(r), false);
+  const before = await rig(); before.now += 2 * GAP_MS; assert.equal(whole(before), true, 'before the switch it is no claim');
 });
 test('the count began after the switch, or its file was damaged or lost: never whole', async () => {
   const at = async (when, seenOn = true) => { const r = await rig(); if (seenOn) r.reached.mark(null); r.reached.mark(when); return r.reached.view().whole; };

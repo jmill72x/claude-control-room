@@ -11,8 +11,8 @@ import { STOPS as SERVER_STOPS, knowingOf as serverKnowing, START_WORDS } from '
 
 const src = p => readFile(new URL(`../src/${p}`, import.meta.url), 'utf8');
 const NOW = new Date(2027, 2, 4, 9, 30).getTime(), MIN = 60e3;
-const DONE = [{ id: 'backup', state: 'done', at: NOW }, { id: 'iphone', state: 'done', name: 'Porch phone' }, { id: 'feeds', state: 'done', at: null }, { id: 'drill', state: 'done', at: NOW }];
-const LEFT = [{ id: 'backup', state: 'unknown' }, DONE[1], { id: 'feeds', state: 'open', why: 'both' }, { id: 'drill', state: 'open', why: 'none' }];
+const DONE = [{ id: 'backup', state: 'done', at: NOW }, { id: 'iphone', state: 'done', name: 'Porch phone' }, { id: 'feeds', state: 'done', at: null }, { id: 'drill', state: 'done', at: NOW }, { id: 'days', state: 'done', of: 7, alerts: 23, critical: 2 }];
+const LEFT = [{ id: 'backup', state: 'unknown' }, DONE[1], { id: 'feeds', state: 'open', why: 'both' }, { id: 'drill', state: 'open', why: 'none' }, { id: 'days', state: 'open', why: 'feeds' }];
 const start = over => ({ stand: 'with', stops: [], cards: DONE, ...over });
 const row = over => ({ id: 'start', value: 'off', from: 'own', at: null, by: null, odd: false, can: true, ...over });
 const status = (r, s, over) => ({ store: 'none', approver: true, passkey: true, rows: [row(r)], notReady: [], start: s, ...over });
@@ -22,7 +22,21 @@ test('off: what it does, and the way to it', () => {
   const r = one({}, start());
   assert.deepEqual([r.name, r.state, r.lines, r.restart, r.source], ['Start Jarvis without Discord', 'off', [START_ABOUT], false, null]);
   assert.deepEqual(r.choices.map(c => choiceLabel(r, c)), ['Turn it on…']);
-  assert.deepEqual(one({}, start({ cards: LEFT })).lines, [START_ABOUT, 'Not ready yet: Backup alerts; Feeds and alerts in JarvisOS only; Fire drill.']);
+  assert.deepEqual(one({}, start({ cards: LEFT })).lines, [START_ABOUT, 'Not ready yet: Backup alerts; Feeds and alerts in JarvisOS only; Fire drill; Seven days with every alert sent.']);
+});
+
+test('before the seven days are there nothing calls it ready, and it can still be turned on', () => {
+  const days = o => start({ cards: [...DONE.slice(0, 4), { id: 'days', state: 'open', of: 7, day: 3, alerts: 6, critical: 1, lost: 0, miss: null, stop: null, today: false, ...o }] });
+  const s = days({ why: 'days' }), r = one({}, s), ask = startAsk(s, NOW);
+  assert.deepEqual([r.lines, r.choices.length], [[START_ABOUT, 'Not ready yet: Seven days with every alert sent (day 3 of 7).'], 1]);
+  assert.deepEqual([ask.notReady, ask.ready, ask.go, ask.knowing], [['Seven days with every alert sent: not yet. Day 3 of 7. 6 alerts so far, all sent, 1 critical.'], 'That is still missing. You can turn it on all the same. It is your call.', 'Turn it on anyway', ['days:days']]);
+  assert.match(one({}, days({ why: 'few', day: 7 })).lines[1], /\(too few alerts\)\.$/);
+  assert.match(startAsk(days({ state: 'unknown', why: undefined }), NOW).notReady[0], /^Seven days with every alert sent: can't tell\./);
+  // A server that does not know them sends four rows: never all ready, and only what it sent goes back.
+  const old = start({ cards: DONE.slice(0, 4) });
+  assert.deepEqual([one({}, old).lines.length, startAsk(old, NOW).go, startAsk(old, NOW).knowing], [2, 'Turn it on anyway', []]);
+  assert.equal(startAsk(start(), NOW).ready, 'Backup alerts, your iPhone, the feeds, the fire drill and the seven days are ready.');
+  assert.match(startAsk(start({ cards: LEFT }), NOW).ready, /^Those are still missing\./);
 });
 
 test('what stops it is said, and there is no way to turn it on; the words are the server\'s', () => {
@@ -121,9 +135,9 @@ test('before Face ID: what changes, what he can lose, what is not ready in the c
   assert.match(ask.changes, /next start.*This tap restarts nothing/);
   assert.match(ask.lose, /You lose one of your ways to reach him when this page is down/);
   assert.match(ask.lose, /Claude app.*Termius.*open both once before/);
-  assert.deepEqual(ask.notReady, ['Backup alerts: can\'t tell. The Mac mini could not look.', `Feeds and alerts in JarvisOS only: not yet. ${cardRow(LEFT[2], NOW).line}`, `Fire drill: not yet. ${cardRow(LEFT[3], NOW).line}`]);
+  assert.deepEqual(ask.notReady, ['Backup alerts: can\'t tell. The Mac mini could not look.', `Feeds and alerts in JarvisOS only: not yet. ${cardRow(LEFT[2], NOW).line}`, `Fire drill: not yet. ${cardRow(LEFT[3], NOW).line}`, `Seven days with every alert sent: not yet. ${cardRow(LEFT[4], NOW).line}`]);
   assert.equal(ask.go, 'Turn it on anyway');
-  assert.deepEqual(ask.knowing, ['backup:unknown', 'feeds:both', 'drill:none']);
+  assert.deepEqual(ask.knowing, ['backup:unknown', 'feeds:both', 'drill:none', 'days:feeds']);
   assert.deepEqual(knowingOf(LEFT), serverKnowing(LEFT));
   const all = startAsk(start(), NOW);
   assert.deepEqual([all.go, all.notReady, all.knowing], ['Turn it on', [], []]);

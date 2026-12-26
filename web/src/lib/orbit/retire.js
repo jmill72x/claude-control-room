@@ -51,6 +51,21 @@ const quietest = (q, now) => {
   return Number.isFinite(q.since) ? ` The quietest, ${name}, was first seen${on(q.since, now)} and has no post left to show.` : '';
 };
 
+// The seven days: how far they are, and what spoiled one. "All sent" is said only of the days that count.
+const alertsWord = n => `${n} ${n === 1 ? 'alert' : 'alerts'}`;
+const missWords = (m, now) => (isObject(m) ? `${m.critical === true ? 'a critical alert' : 'an alert'} was not sent to a device${on(m.at, now)}${Number.isFinite(m.at) ? ` at ${clock(m.at)}` : ''}` : '');
+const stopWhy = (s, now) => (isObject(s) && Number.isFinite(s.from) && Number.isFinite(s.to) && s.from < s.to ? `the count did not run ${stopWords(s, now)}` : 'whether every alert was counted can\'t be told');
+const dayOf = r => (count(r.day) === null || count(r.of) === null ? '' : `day ${r.day} of ${r.of}`);
+const noCritical = r => r.critical === 0 && count(r.alerts) >= (count(r.least) ?? 10);
+const DAYS_AGAIN ='They begin again tomorrow';
+function daysLine(r, now) {
+  const n = count(r.alerts) ?? 0, critical = count(r.critical) ?? 0, lost = count(r.lost) ?? 0, day = dayOf(r), miss = missWords(r.miss, now);
+  const out = [`${day === '' ? 'They have begun' : day.replace('d', 'D')}. ${n === 0 ? 'No alert so far' : `${alertsWord(n)} so far, ${n === 1 ? '' : 'all '}sent`}${n > 0 && critical > 0 ? `, ${critical} critical` : ''}.`];
+  if (miss !== '') out.push(`They began again: ${miss}.`);
+  if (lost > 0) out.push(`${r.today === true ? 'Today does' : lost === 1 ? 'One day did' : `${lost} days did`} not count: ${stopWhy(r.stop, now)}.`);
+  return out.join(' ');
+}
+
 // Each of the server's own rows: its name, where it is read, what it says when it can't be told, its
 // line when done, its line for each reason it is not, what to do next, and its button.
 const ROWS = {
@@ -85,6 +100,21 @@ const ROWS = {
     },
     next: r => (r.why === 'answers' ? 'your answers to the fire drill' : 'the fire drill, 15 minutes on your phone'), button: r => ({ label: r.why === 'answers' ? 'Answer the drill' : 'Start the drill', to: PLACES.drill })
   },
+  days: {
+    name: 'Seven days with every alert sent', from: 'the count of the alerts, since the feeds left Discord', lost: 'The count could not be read, or it does not run.',
+    done: r => `${count(r.of) ?? 7} days, ${alertsWord(count(r.alerts) ?? 0)}, ${count(r.critical) ?? 0} critical, all sent.`,
+    open: {
+      feeds: () => 'They begin the day the feeds and alerts leave Discord.',
+      again: (r, now) => `${DAYS_AGAIN}: ${missWords(r.miss, now)}. ${OWN_NTFY}`,
+      late: () => 'They begin tomorrow. The count itself began only today.',
+      days: daysLine,
+      few: r => (noCritical(r) ? `The days are there, but none of the ${r.alerts} alerts was critical. It takes one that is.`
+        : `The days are there, but too few alerts: ${count(r.alerts) ?? 0}, ${count(r.critical) ?? 0} critical. It takes ${count(r.least) ?? 10}, one of them critical.`)
+    },
+    // For a line that has only names.
+    brief: r => (r.why === 'days' ? dayOf(r) : r.why === 'few' ? (noCritical(r) ? 'no critical alert yet' : 'too few alerts') : r.why === 'again' || r.why === 'late' ? 'from tomorrow' : ''),
+    next: r => (r.why === 'few' ? noCritical(r) ? 'a critical alert that is sent' : `more alerts, ${count(r.least) ?? 10} with a critical one among them` : `seven days with every alert sent${r.why === 'days' && dayOf(r) !== '' ? `, ${dayOf(r)}` : r.why === 'again' || r.why === 'late' ? ', from tomorrow' : ''}`)
+  },
   channel: {
     name: 'Jarvis connected through JarvisOS', from: 'his connection, as it is now', lost: 'The server can\'t say.',
     done: r => (text(r.version) === null ? 'Connected. He did not say which version of the channel.' : `Connected, channel ${r.version}.`),
@@ -105,7 +135,10 @@ function stepLine(r) {
   return of === 1 ? (r.state === 'done' ? 'Its item on the board is done.' : r.state === 'open' ? 'Its item on the board is not done yet.' : 'Its item is not on the board.') : `${ready} of its ${of} items on the board ${ready === 1 ? 'is' : 'are'} done.${gone}`;
 }
 
-// (The Switches' last row shows four of these before Discord's own switch is made: start-switch.js.)
+// A row's name with how far it is, for the line in Switches that lists what is not ready.
+export const briefName = r => { const known = Object.hasOwn(ROWS, r.id) ? ROWS[r.id] : null, more = known?.brief?.(r) ?? ''; return `${cardRow(r, 0).name}${more === '' ? '' : ` (${more})`}`; };
+
+// (The Switches' last row shows five of these before Discord's own switch is made: start-switch.js.)
 export function cardRow(r, now) {
   const known = Object.hasOwn(ROWS, r.id) ? ROWS[r.id] : null;
   const base = { key: r.id, state: r.state, mark: STATE_WORDS[r.state], button: null, next: null };

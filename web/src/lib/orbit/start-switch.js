@@ -3,7 +3,7 @@
 // told before Face ID, and what a restart that did not end OK leaves to do. Plain functions, checked
 // by web/test/orbit-start-switch.test.js; drawn by Switches.jsx and StartAsk.jsx.
 import { dayTime } from './day-times.js';
-import { cardRow } from './retire.js';
+import { briefName, cardRow } from './retire.js';
 import { RECOVER_COMMAND, RESULT_SHOW_MS, verdictWords } from './recover.js';
 
 export const START_ROW = 'start';
@@ -40,7 +40,10 @@ export const FAILED_KEEP = 'Or turn this on again to keep it so.'; // while it c
 
 const WAITS = ['waits-on', 'waits-off', 'kept'];
 const rowsOf = start => (Array.isArray(start?.cards) ? start.cards : []).filter(c => c !== null && typeof c === 'object' && typeof c.id === 'string');
-const open = start => rowsOf(start).filter(c => c.state !== 'done');
+// What must be there before all of it is called ready. One the server did not send is "can't tell", so an
+// older server's four never read as all.
+const READY_ROWS = ['backup', 'iphone', 'feeds', 'drill', 'days'];
+const open = start => { const rows = rowsOf(start); return [...rows, ...READY_ROWS.filter(id => !rows.some(c => c.id === id)).map(id => ({ id, state: 'unknown' }))].filter(c => c.state !== 'done'); };
 
 // The row under its name: `lines`, whether it may be turned on, and whether a restart is what is left
 // (`restart`); `back` while it is on, for the line that goes back without this page. `s` is the row as the server sent it and `start` its picture; `last` is how the last Restart
@@ -66,7 +69,7 @@ export function startLines(s, start, { last = null, restarting = false, now = Da
   if (stand === 'waits-off' && failed) lines.push(on ? `${FAILED_OFF} ${FAILED_KEEP}` : FAILED_OFF);
   for (const k of stops) lines.push(Object.hasOwn(STOPS, k) ? STOPS[k] : STOPPED);
   const left = open(start);
-  if (stops.length === 0 && left.length > 0) lines.push(`Not ready yet: ${left.map(c => cardRow(c, now).name).join('; ')}.`);
+  if (stops.length === 0 && left.length > 0) lines.push(`Not ready yet: ${left.map(briefName).join('; ')}.`);
   return { lines, on, restart: stand === 'waits-off' };
 }
 
@@ -86,7 +89,7 @@ export function startAsk(start, now = Date.now()) {
     changes: 'From his next start Jarvis runs without Discord: #jarvis goes quiet, and JarvisOS is your way to him. This tap restarts nothing.',
     lose: 'You lose one of your ways to reach him when this page is down. What is left then is the Claude app and a terminal on the Mac mini (Termius): open both once before you turn this on.',
     notReady: left.map(c => { const r = cardRow(c, now); return `${r.name}: ${c.state === 'open' ? 'not yet. ' : 'can\'t tell. '}${r.line}`; }),
-    ready: left.length === 0 ? 'Backup alerts, your iPhone, the feeds and the fire drill are ready.' : 'You can still turn it on. It is your call.',
+    ready: left.length === 0 ? 'Backup alerts, your iPhone, the feeds, the fire drill and the seven days are ready.' : `${left.length === 1 ? 'That is' : 'Those are'} still missing. You can turn it on all the same. It is your call.`,
     back: 'To go back, turn it off here and restart him. If this page is what is down, this line does both. Copy it now, somewhere you can reach without this page.',
     go: left.length === 0 ? 'Turn it on' : 'Turn it on anyway',
     knowing: knowingOf(rowsOf(start))

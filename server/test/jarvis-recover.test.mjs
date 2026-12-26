@@ -835,7 +835,7 @@ test('the events: an ask and a result are alerted, in one line each', () => {
   assert.ok(ALERTED_KINDS.includes('recover-done'));
   assert.ok(ALERTED_KINDS.includes('recover-refused'));
   assert.equal(chatEventLine({ kind: 'recover-done', device: 'iPhone', verdict: 'ok', line: 'OK: back.' }), 'the Jarvis restart asked from iPhone ended: OK. Its last line: OK: back.');
-  assert.match(chatEventLine({ kind: 'recover-done', device: 'iPad', verdict: 'degraded', line: 'OK, degraded: x' }), /ended: OK\./);
+  assert.match(chatEventLine({ kind: 'recover-done', device: 'iPad', verdict: 'degraded', line: 'OK, degraded: x' }), /ended: OK, degraded\./);
   assert.match(chatEventLine({ kind: 'recover-done', device: 'iPad', verdict: 'not-ok', line: 'NOT OK: x' }), /ended: NOT OK\./);
   assert.match(chatEventLine({ kind: 'recover-done', device: 'iPad', verdict: 'unknown', line: 'x' }), /ended: no verdict\./);
   assert.ok(!chatEventLine({ kind: 'recover-done', device: 'a\nb', verdict: 'ok', line: 'c\nd' }).includes('\n'));

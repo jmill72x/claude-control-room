@@ -137,7 +137,8 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   down** (from the strip's own alert: the lead's session five minutes down, or a local
   `jarvis-down` alert; `leadDownAlert`), with Restart Jarvis, Bring Jarvis Back, and the
   line to paste with a Copy button; **Restarting Jarvis…** (who asked, when; read every 3 s);
-  and **Jarvis restart: OK / NOT OK** with the script's last line, for 30 minutes or until
+  and **Jarvis restart: OK / NOT OK** (for `OK, degraded` "OK, but not in full", or "OK, but only in the Claude
+  app" on Remote Control only, neither in green; the sheet says the same) with the script's last line, for 30 minutes or until
   Done. After a NOT OK, or down again 5 minutes after an OK, the button is back (right after
   an OK the alert can outlive him being back by a health poll or two). The Chat banner's
   offline and stuck states get a Restart Jarvis button beside Bring Jarvis Back, and the

@@ -8,6 +8,7 @@
 - One reboot of twenty minutes ends "all" for the rest of the 14 days. So the first three stops are kept with their times and shown: a person can judge what the count can't. Many stops of under 15 minutes in a row still don't add up.
 - The closed card has the numbers alone, and the rest is behind it, so that it stays short on a phone.
 - A held "Jarvis is down" that repeats one he already had is counted and not hidden: hiding it in code could hide the first alert of a new outage.
+- The last review's four small points are in (2026-12-26): an alert that goes just after a stop keeps its name, an open page says "can't tell" at once after a sleep, the event always says what "sent" means, and an import's line break.
 - Later, maybe: an id from the caller, since the routines send one text for every alert of a channel.
 - Not done: a critical alert that came almost an hour late reads as sent, like the others; a restart while a push is on its way leaves no trace of it.
 - Projects are one name, not one each: the page says nothing about which.

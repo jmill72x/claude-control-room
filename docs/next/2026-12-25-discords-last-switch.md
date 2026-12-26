@@ -20,6 +20,14 @@ A row in Switches, "Start Jarvis without Discord", off: a tap and Face ID make o
 - The terminal line has `rm -f` and stands under the row while it is on. A failure reads "the last restart". The Discord card says "made again" when the switch went off and on over a start that had left Discord out. The two readings behind `GET /api/switches` run side by side.
 - Its word in "Take me there" is in: `open:start`.
 
+**The seven days (2026-12-26, staged)**
+
+- The row and the Discord card go by five things now, not four: the fifth is seven days, from the one the feeds left Discord, with every alert sent. It is shown and does not stop the switch, like the other four; "ready" is said only with all five.
+- A day that can't be told is not counted, where the written order of the days lets one pass: stricter, by one day at most each time. An alert that was not sent begins the days anew, critical or not, since the page can't see a script's own ntfy.
+- The restart's title says "OK, but not in full" or "OK, but only in the Claude app" for `OK, degraded`.
+- Before the plugin is removed: `START_ROW_ON = false`, live, and both switch files stay.
+- Not done: the page does not know the rest of what must be true on the day (a login that lasts, no run going, his own word that the Claude app will do).
+
 **Left**
 
 - `approvals-allow` taken away since his last start: the server goes by what his channel says in its hello and, by its source, with each heartbeat, so the row should say it within a minute or so. That was read in the code, not tried.

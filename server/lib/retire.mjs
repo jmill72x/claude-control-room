@@ -3,13 +3,15 @@
 // makes no switch, no start setting, no board write and no event. The page's words are
 // web/src/lib/orbit/retire.js; who may read it is lib/retire-routes.mjs.
 //
-// Six rows this server reads itself, in the order they are done in (the fire drill passes only with
-// the three above it in place, lib/drill-text.mjs):
+// Seven rows this server reads itself, in the order they are done in (the fire drill passes only with
+// the three above it in place, lib/drill-text.mjs, and is held in one of the seven days):
 //
 //   backup   the lead's backup alerts are set up, and the owner said that a test arrived
 //   iphone   an iPhone is counted for notifications, and has them on
 //   feeds    the feeds' switch reads "JarvisOS only" (lib/discord-switch.mjs)
 //   drill    the newest fire drill with a verdict passed, in the last DRILL_FOR_MS
+//   days     CLEAN_DAYS counted days since the feeds left Discord, every alert on them sent, at least
+//            CLEAN_ALERTS of them and one critical (lib/reached.mjs, proof)
 //   channel  the lead is connected through JarvisOS now, with his channel's version
 //   agents   every agent on the roster has posted in the Feed, at any time, and the Feed got a post
 //            from one of them in the last FEED_FOR_MS: that posts arrive, not that each was busy
@@ -39,6 +41,7 @@ import { PLAIN_VERSION } from './channel-health.mjs';
 import { readDiscordSwitch, SWITCH_WHY_WORDS } from './discord-switch.mjs';
 import { readOwnFile } from './own-file.mjs';
 import { AGENT_KEY } from './roster.mjs';
+import { CLEAN_ALERTS, CLEAN_DAYS } from './reached.mjs';
 
 export const PLUGIN_SWITCH_NAME = 'discord-plugin-off';
 export const LAUNCH_NAME = 'launch.json';
@@ -56,7 +59,7 @@ export const STEP_ITEMS_MAX = 12;
 export const STEP_NAME_MAX = 80;
 export const RETIRE_FILE_MAX_BYTES = 4096;
 export const SEEN_MAX = 60;      // agents kept as seen; that many of the longest keys fit in the file
-export const ROWS = Object.freeze(['backup', 'iphone', 'feeds', 'drill', 'channel', 'agents']);
+export const ROWS = Object.freeze(['backup', 'iphone', 'feeds', 'drill', 'days', 'channel', 'agents']);
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const errorOf = err => err?.code ?? err?.name ?? 'error';
@@ -64,7 +67,7 @@ const ITEM_ID = /^[0-9A-Za-z-]{8,64}$/;
 const isName = v => typeof v === 'string' && v.trim() !== '' && v.length <= STEP_NAME_MAX && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v);
 
 // config.json's optional `retire` block: `{ "steps": [{ "name": "…", "items": ["<board id>", …] }] }`
-// adds a row for each step; `{ "off": true }` takes the card out. No block: the server's own six. A
+// adds a row for each step; `{ "off": true }` takes the card out. No block: the server's own seven. A
 // step that can't be read stays as a row that can't be told (`items` null), so that a slip in config
 // never makes the list look shorter than it is.
 export function readRetireConfig(config) {
@@ -133,6 +136,19 @@ export function drillRow(list, now) {
   if (last.closed !== true) return open('drill', 'answers', facts(last));
   if (said !== null) return open('drill', 'failed', facts(said));
   return open('drill', last.state === 'practice' ? 'practice' : 'unfinished', facts(last));
+}
+
+// `r` is the feeds' switch's { on, why }, and `p` the count's proof since then (lib/reached.mjs), or null
+// for one that can't tell or does not run. Whether `day` counts is told when it is over, so on the first
+// it is day 1 with none clean yet.
+export function daysRow(r, p) {
+  const feeds = feedsRow(r).state;
+  if (feeds === 'open') return open('days', 'feeds');
+  if (feeds !== 'done' || !isObject(p) || ![p.clean, p.alerts, p.critical, p.lost].every(n => Number.isInteger(n) && n >= 0) || typeof p.waits !== 'boolean') return unknown('days');
+  const facts = { of: CLEAN_DAYS, day: Math.min(p.clean + 1, CLEAN_DAYS), alerts: p.alerts, critical: p.critical, miss: p.miss ?? null, lost: p.lost, stop: p.stop ?? null, today: p.today === true };
+  if (p.waits) return open('days', facts.miss === null ? 'late' : 'again', facts);
+  if (p.clean < CLEAN_DAYS) return open('days', 'days', facts);
+  return p.alerts < CLEAN_ALERTS || p.critical < 1 ? open('days', 'few', { ...facts, least: CLEAN_ALERTS }) : done('days', facts);
 }
 
 // `line` is lib/chat-socket.mjs's channelLine. The version is the channel's own text: a plain one or none.
@@ -247,7 +263,7 @@ export async function inTime(fn, ms) {
 }
 
 // `reads` has one function a source, each asked only when the page asks; any may throw, wait or be
-// missing: backup(), iphones(), feeds(), feedsSince(), drills(), channel(), feed(), board(),
+// missing: backup(), iphones(), feeds(), feedsSince(), drills(), proof(), channel(), feed(), board(),
 // archived(), plugin(), launch(). `count` is lib/reached.mjs's, or null for none; `tell(fields)` the lead's
 // one event of its numbers, `{ status }`. `store` is lib/sent-store.mjs's on data/retire.json, `gone`
 // whether that file is plainly not there (fileGone). The file: { offAt?, seen: { "<agent>": ms },
@@ -300,13 +316,13 @@ export function createRetire({ steps = [], agents = [], reads = {}, store, gone 
     const { sw, feeds } = await stand(at);
     const counted = count === null ? {} : { count: count.view() };
     if (offAt !== null) return at - offAt < saidMs ? { state: 'off', at, rows: [], ...counted } : { state: 'gone', at, rows: [] };
-    const [backup, iphones, since, drills, channel, feed, board, archived] = await Promise.all(
-      ['backup', 'iphones', 'feedsSince', 'drills', 'channel', 'feed', ...(steps.length > 0 ? ['board', 'archived'] : [])].map(ask));
+    const [backup, iphones, since, drills, proof, channel, feed, board, archived] = await Promise.all(
+      ['backup', 'iphones', 'feedsSince', 'drills', 'proof', 'channel', 'feed', ...(steps.length > 0 ? ['board', 'archived'] : [])].map(ask));
     noteSeen(feed, at);
     await save();
     const lanes = steps.length > 0 ? lanesOf(board, archived) : null;
     const rows = [
-      backupRow(backup, at), iphoneRow(iphones), feedsRow(feeds, since), drillRow(drills, at),
+      backupRow(backup, at), iphoneRow(iphones), feedsRow(feeds, since), drillRow(drills, at), daysRow(feeds, proof),
       channelRow(channel), agentsRow(feed, agents, at, seen, sure && seen.size < SEEN_MAX), ...steps.map((s, i) => stepRow(s, i, lanes))
     ];
     return { state: 'left', at, switch: sw, steps: steps.length > 0, rows, ...counted };

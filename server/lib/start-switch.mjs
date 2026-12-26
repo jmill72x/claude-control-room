@@ -15,7 +15,7 @@
 // - Nothing here starts, stops or restarts the lead. The change counts from his next start.
 import { open, unlink } from 'node:fs/promises';
 import { readDiscordSwitch, isOddSwitch } from './discord-switch.mjs';
-import { readPluginSwitch, readLaunch, backupRow, iphoneRow, feedsRow, drillRow, inTime, READ_MS } from './retire.mjs';
+import { readPluginSwitch, readLaunch, backupRow, iphoneRow, feedsRow, drillRow, daysRow, inTime, READ_MS } from './retire.mjs';
 
 export const CHANNEL_FLAG_NAME = 'channel-enabled';
 export const APPROVALS_FLAG_NAME = 'approvals-enabled';
@@ -51,14 +51,14 @@ export function standOf(plugin, launch) {
   return launch.at > plugin.at ? 'kept' : 'waits-on';
 }
 
-// The four rows of the Discord card he is shown and not stopped by, and what goes back with his tap: each
+// The five rows of the Discord card he is shown and not stopped by, and what goes back with his tap: each
 // that is not done, with why. A row that can't be read is "can't tell", never left out.
 export const knowingOf = cards => cards.filter(c => c.state !== 'done').map(c => `${c.id}:${c.state === 'open' ? c.why : 'unknown'}`);
 
 // `hears()`: whether the lead is connected through JarvisOS now, as GET /api/health reads it. `allows()`:
 // whether the server would take an Allow on a card now, its own answer (approvals.status().mode), which has
 // config, the kill file, a test's cap and what his channel says it delivers in it. The two flag files are for
-// his next start, which reads them. `reads`: the Discord card's own sources (backup, iphones, feeds, drills);
+// his next start, which reads them. `reads`: the Discord card's own sources (backup, iphones, feeds, drills, proof);
 // any may throw, wait or be missing.
 export function createStartSwitch({ path, launchPath, channelPath, approvalsPath, hears, allows = () => false, reads = {}, now = Date.now, uid = process.getuid(), readMs = READ_MS }) {
   const file = () => readPluginSwitch(path, { uid });
@@ -76,8 +76,8 @@ export function createStartSwitch({ path, launchPath, channelPath, approvalsPath
 
   async function cards() {
     const at = now();
-    const [backup, iphones, feeds, drills] = await Promise.all(['backup', 'iphones', 'feeds', 'drills'].map(name => inTime(() => reads[name]?.(), readMs)));
-    return [backupRow(backup, at), iphoneRow(iphones), feedsRow(feeds), drillRow(drills, at)];
+    const [backup, iphones, feeds, drills, proof] = await Promise.all(['backup', 'iphones', 'feeds', 'drills', 'proof'].map(name => inTime(() => reads[name]?.(), readMs)));
+    return [backupRow(backup, at), iphoneRow(iphones), feedsRow(feeds), drillRow(drills, at), daysRow(feeds, proof)];
   }
 
   const refused = (status, code, error) => ({ ok: false, status, code, error });

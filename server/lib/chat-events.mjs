@@ -212,7 +212,7 @@ export function chatEventLine(event) {
         ? `a start of a release from ${event.device ?? 'a device'} was refused: that device is not marked approver`
         : `a start of a release from ${event.device ?? 'a device'} was refused: Face ID did not pass (${event.error ?? 'no reason given'})`,
     // The script's own last line, already one line, cleaned and capped (lib/jarvis-recover.mjs, cleanLine).
-    'recover-done': `the Jarvis restart asked from ${event.device ?? 'a device'} ended: ${event.verdict === 'ok' || event.verdict === 'degraded' ? 'OK' : event.verdict === 'unknown' ? 'no verdict' : 'NOT OK'}. Its last line: ${event.line ?? '(none)'}`,
+    'recover-done': `the Jarvis restart asked from ${event.device ?? 'a device'} ended: ${event.verdict === 'ok' ? 'OK' : event.verdict === 'degraded' ? 'OK, degraded' : event.verdict === 'unknown' ? 'no verdict' : 'NOT OK'}. Its last line: ${event.line ?? '(none)'}`,
     // The Mac's admin socket (chat-pair, or any process of this user), or a paired device's page: an ask waits for Face ID on an approver device.
     'machine-ask': `${askerWords(event)} asked to ${machineAskWords(event)}; nothing happens unless an approver device confirms it with Face ID in the next 5 minutes. ${event.from ? 'If you did not just do that there' : 'If nobody just ran chat-pair'}, refuse the card`,
     'machine-ask-ended': `${event.from ? `the ask from ${event.from}'s page` : 'this Mac\'s ask'} to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${(event.outcome === 'failed' || event.outcome === 'done') && event.error ? `: ${event.error}` : ''}`,
