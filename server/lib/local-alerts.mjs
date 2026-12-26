@@ -67,13 +67,15 @@
 //     phone), as for a project's alert: an iPad at home that took it is no reason to stop
 //     trying the phone. Those later tries go to the counted devices alone, so a phone that
 //     can't be reached makes no other device ring again. While no counted device takes
-//     pushes any device will do, so nothing is tried for ever for want of one. The caps go on
-//     counting every push that any device took.
+//     pushes any device will do, so nothing is tried for ever for want of one, and one that
+//     has been on no device yet goes to any. The caps go on counting every push that any
+//     device took.
 //   - What that leaves somebody who posts false "jarvis-down" alerts (whoever can open the
 //     socket; the agents' sandbox can't): DOWN_REPEAT_HOUR an hour and DOWN_REPEAT_DAY a day
-//     while the lead writes nothing, whatever the titles, clears and "jarvis-back"s; with the
-//     lead writing between them DOWN_PER_HOUR an hour up to DOWN_PER_DAY in the day, then
-//     DOWN_PER_HOUR_LATE an hour. That second bound is the real one: a process that can open
+//     while the lead writes nothing, whatever the titles, clears and "jarvis-back"s, and one
+//     more, to the phone alone, when it missed the earlier ones; with the lead writing between
+//     them DOWN_PER_HOUR an hour up to DOWN_PER_DAY in the day, then DOWN_PER_HOUR_LATE an
+//     hour. That second bound is the real one: a process that can open
 //     the chat's socket too can write as the lead. The re-sends (lib/repush.mjs) keep caps of
 //     their own, and the intake (PER_HOUR) stays shared: false down alerts can fill it, and
 //     then an alert of another kind is shown and not pushed.
@@ -433,14 +435,17 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
     if (!entry) return;
     let next = HELD_CHECK_MS;
     if (await ask(isAcked, view1(entry))) entry.held = false; // he knows
-    else if (!(await ask(killed)) && kept.get(entry.key) === entry && entry.held && downRoom(mono(), missedHim())) {
-      const countedOnly = missedHim();
-      entry.held = false;
+    else if (!(await ask(killed)) && kept.get(entry.key) === entry && entry.held && downRoom(mono(), !entry.anyone && missedHim())) {
+      const countedOnly = !entry.anyone && missedHim();
+      entry.held = entry.anyone = false;
       const out = await sendOut(entry, mono(), now(), `Raised ${raisedAt(entry.at, mono() - entry.seen)}, and nobody has said it is over. This push is late.\n`, countedOnly);
       if (!countedOnly) entry.last = out;
-      log(`local-alert: jarvis-down alert ${entry.id}, ${countedOnly ? 'not yet on a counted device' : 'not pushed when it came'}, ${out.devices.reached > 0 ? `went to ${out.devices.reached} of ${out.devices.tried} device${out.devices.tried === 1 ? '' : 's'}${out.told ? '' : ', none of them counted; it is tried again'}` : out.told ? 'stops: no device is counted now' : 'reached no device; it is tried again'}`);
+      // No counted device is left, and this alert has been on no device at all: any will do, at
+      // the next look and within the caps.
+      const anyone = countedOnly && out.told && out.devices.tried === 0 && !pushed.some(e => e.key === entry.key && e.outage === entry.outage && e.reached > 0);
+      log(`local-alert: jarvis-down alert ${entry.id}, ${countedOnly ? 'not yet on a counted device' : 'not pushed when it came'}, ${out.devices.reached > 0 ? `went to ${out.devices.reached} of ${out.devices.tried} device${out.devices.tried === 1 ? '' : 's'}${out.told ? '' : ', none of them counted; it is tried again'}` : anyone ? 'goes to any device next: none is counted now' : out.told ? 'stops: no device is counted now' : 'reached no device; it is tried again'}`);
       // Also while its push is still going: once that tells him, none is held (pushOut).
-      if (!out.told) { entry.held = true; next = HELD_RETRY_MS; }
+      if (!out.told) { entry.held = true; next = HELD_RETRY_MS; } else if (anyone) entry.held = entry.anyone = true;
     }
     if ([...kept.values()].some(a => a.held)) checkHeld(next);
   }
@@ -451,7 +456,7 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
     const before = kept.get(key);
     const entry = {
       key, id: key.slice(key.lastIndexOf(':') + 1), kind: value.kind, title: value.title, body: value.body, severity: value.severity,
-      since: before ? before.since : t, at: t, seen: m, sig, takenAt: before?.takenAt ?? null, last: before?.last ?? null, held: before?.held ?? false, outage
+      since: before ? before.since : t, at: t, seen: m, sig, takenAt: before?.takenAt ?? null, last: before?.last ?? null, held: before?.held ?? false, anyone: false, outage
     };
     kept.delete(key);
     kept.set(key, entry);

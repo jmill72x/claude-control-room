@@ -113,15 +113,20 @@ test('one call is one event: source discord, its own type, fixed words, no alert
 
 test('the alerts since the switch: numbers in fixed words, a heads-up to the channel, and nothing half filled', async t => {
   const s = await setup(t);
-  const n = { since: T0, whole: true, days: 14, alerts: 11, sent: 8, ntfy: 1, held: 1, none: 1, critical: 4, criticalSent: 2, criticalNtfy: 1, criticalMissed: 1, again: 2 };
+  const n = { since: T0, whole: true, days: 14, alerts: 11, sent: 8, ntfy: 1, held: 1, none: 1, critical: 4, criticalSent: 2, criticalNtfy: 1, criticalHeld: 1, criticalNone: 0, again: 2, gaps: [], stops: 0, other: false };
   assert.deepEqual(await s.events.discord('counted', { ...n, last: { source: 'mini' } }), { status: 'made' });
   // Asked again (a restart that forgot it was made): one event. Another switch day has its own.
   assert.deepEqual([await s.events.discord('counted', n), s.eventsOf().length], [{ status: 'made' }, 1]);
   await s.events.discord('counted', { ...n, since: T0 + 1 }); assert.equal(s.eventsOf().length, 2);
   const [m] = s.eventsOf();
-  assert.equal(m.text, 'Alerts since Discord went off 14 days ago: 11. Sent to a device: 8. By ntfy alone: 1. Not sent, held by a push limit: 1. Not sent for another reason: 1. Critical: 4, of which sent to a device: 2, by ntfy alone: 1, not sent: 1. Repeats of alerts nobody had opened: 2. Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down. The card on the Overview is gone now.');
+  assert.equal(m.text, 'Alerts since Discord went off 14 days ago: 11. Sent to a device: 8. By ntfy alone: 1. Not sent to a device, held by a push limit: 1. Taken by no device: 1. Critical: 4, of which sent to a device: 2, by ntfy alone: 1, held by a push limit: 1, taken by no device: 0. A script\'s own ntfy is not counted here. Repeats of alerts nobody had opened: 2. Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down. The card on the Overview is gone now.');
   assert.deepEqual([m.meta.event.type, m.meta.event.source], ['heads-up', 'discord']);
-  assert.match(discordText('counted', { ...n, whole: false }), /did not run the whole time, so there may have been more/);
+  const part = o => discordText('counted', { ...n, whole: false, other: true, ...o }).match(/The count is not complete.*(?= The card on)/)[0];
+  assert.equal(part(), 'The count is not complete, so there may have been more. What it missed, and when, is not known.');
+  const gaps = [{ from: new Date(2031, 5, 18, 15, 10).getTime(), to: new Date(2031, 5, 18, 15, 31).getTime() }, { from: new Date(2031, 5, 20, 1, 0).getTime(), to: new Date(2031, 5, 20, 9, 5).getTime() }];
+  assert.equal(part({ gaps: gaps.slice(0, 1), stops: 1, other: false }), 'The count is not complete, so there may have been more. It did not run from 06-18 15:10 to 06-18 15:31.');
+  assert.match(part({ gaps, stops: 4 }), /from 06-18 15:10 to 06-18 15:31, from 06-20 01:00 to 06-20 09:05, and 2 more times\. It is not complete for another reason too\.$/);
+  assert.equal(checkDiscord('counted', { ...n, gaps: [{ from: 1 }] }), null);
   for (const k of Object.keys(n)) assert.equal(checkDiscord('counted', { ...n, [k]: 'x' }), null, k);
 });
 

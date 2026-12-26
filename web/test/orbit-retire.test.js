@@ -110,19 +110,22 @@ test('off: said once and with no rows; gone, taken out or not an answer: no card
 });
 // ---- the count of the alerts ----
 
-const C = o => ({ off: true, since: at(15, 13), whole: true, phone: true, alerts: 11, sent: 11, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalMissed: 0, again: 0, last: null, ...o });
+const C = o => ({ off: true, since: at(15, 13), whole: true, phone: true, alerts: 11, sent: 11, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalHeld: 0, criticalNone: 0, again: 0, gaps: [], stops: 0, other: false, last: null, ...o });
 const counted = o => retireView(cleanRetire({ state: 'off', at: NOW, rows: [], count: C(o) }), NOW).notes;
 test('since the switch: all sent, some not, and never more than that', () => {
-  assert.deepEqual(counted({ again: 2 }), ['Since Discord went off (3 days): 11 alerts, all sent to your iPhone or iPad. 2 repeats were sent because nobody had opened an alert.', SENT_MEANS]);
-  assert.equal(counted({ sent: 10, none: 1, last: { at: new Date(2031, 5, 17, 21, 14).getTime(), source: 'jarvis', critical: true }, critical: 2, criticalSent: 1, criticalMissed: 1 })[0],
-    'Since Discord went off (3 days): 11 alerts, 10 sent to your iPhone or iPad. 1 was not sent: yesterday at 9:14 PM, an alert about Jarvis, critical. Critical ones: 2, 1 sent to your iPhone or iPad and 1 not sent.');
-  assert.equal(counted({ alerts: 5, sent: 1, ntfy: 1, held: 2, none: 1, last: { at: at(16), source: 'project' }, critical: 1, criticalSent: 1 })[0],
-    'Since Discord went off (3 days): 5 alerts, 1 sent to your iPhone or iPad. 1 went by ntfy alone. 3 were not sent (2 held by a push limit), the last Mon 06-16 at 9:00 AM, a project\'s alert. Critical ones: 1, sent to your iPhone or iPad.');
-  assert.equal(counted({ since: NOW - 60e3, alerts: 1, sent: 0, held: 1, last: { at: NOW, source: 'constructor' }, critical: 1, criticalMissed: 1 })[0],
-    'Since Discord went off (less than a day): 1 alert. 1 was not sent (held by a push limit): today at 2:00 PM, an alert. Critical ones: 1, not sent.');
+  assert.deepEqual(counted({ again: 2 }), ['Since Discord went off (3 days): 11 alerts, all sent to your iPhone or iPad.', '2 repeats were sent because nobody had opened an alert.', SENT_MEANS]);
+  assert.deepEqual(counted({ sent: 10, none: 1, last: { at: new Date(2031, 5, 17, 21, 14).getTime(), source: 'jarvis', critical: true }, critical: 2, criticalSent: 1, criticalNone: 1 }), [
+    'Since Discord went off (3 days): 11 alerts, 10 sent to your iPhone or iPad and 1 not sent to a device. Critical ones: 2, 1 sent and 1 taken by no device.',
+    'Not sent to a device: 1 taken by no device. The last was yesterday at 9:14 PM, an alert about Jarvis, critical. A script\'s own ntfy is not counted here.', SENT_MEANS]);
+  assert.deepEqual(counted({ alerts: 5, sent: 1, ntfy: 1, held: 2, none: 1, last: { at: at(16), source: 'project' }, critical: 1, criticalSent: 1 }).slice(0, 2), [
+    'Since Discord went off (3 days): 5 alerts, 1 sent to your iPhone or iPad, 1 by ntfy alone and 3 not sent to a device. Critical ones: 1, sent.',
+    'Not sent to a device: 2 held by a push limit and 1 taken by no device. The last was Mon 06-16 at 9:00 AM, a project\'s alert. A script\'s own ntfy is not counted here.']);
+  assert.deepEqual(counted({ since: NOW - 60e3, alerts: 1, sent: 0, held: 1, last: { at: NOW, source: 'constructor' }, critical: 1, criticalHeld: 1 }).slice(0, 2), [
+    'Since Discord went off (less than a day): 1 alert, not sent to a device. Critical ones: 1, held by a push limit.',
+    'Not sent to a device: 1 held by a push limit. The last was today at 2:00 PM, an alert. A script\'s own ntfy is not counted here.']);
   const critical = o => counted(o)[0].match(/Critical ones: .*$/)[0];
-  assert.deepEqual([{ critical: 3, criticalSent: 3 }, { critical: 3, criticalNtfy: 3 }, { critical: 6, criticalSent: 3, criticalNtfy: 1, criticalMissed: 2 }].map(critical),
-    ['Critical ones: 3, all sent to your iPhone or iPad.', 'Critical ones: 3, all by ntfy alone.', 'Critical ones: 6, 3 sent to your iPhone or iPad, 1 by ntfy alone and 2 not sent.']);
+  assert.deepEqual([{ critical: 3, criticalSent: 3 }, { critical: 3, criticalNtfy: 3 }, { critical: 7, criticalSent: 3, criticalNtfy: 1, criticalHeld: 2, criticalNone: 1 }].map(critical),
+    ['Critical ones: 3, all sent.', 'Critical ones: 3, all by ntfy alone.', 'Critical ones: 7, 3 sent, 1 by ntfy alone, 2 held by a push limit and 1 taken by no device.']);
   assert.equal(counted({ alerts: 1, sent: 1 })[0], 'Since Discord went off (3 days): 1 alert, sent to your iPhone or iPad.');
   assert.match(counted({ phone: false })[0], /all sent to one of your devices\.$/);
   assert.match(SENT_MEANS, /^Sent means that Apple took the notification, not that you saw it\./);
@@ -130,18 +133,29 @@ test('since the switch: all sent, some not, and never more than that', () => {
   for (const lines of [counted(), counted({ sent: 0, none: 11 }), counted({ whole: false })]) assert.equal(/reached|proven|arrived|you got/i.test(lines.join(' ')), false);
 });
 test('a count that did not run the whole time, or can\'t be read, never says all', () => {
-  assert.equal(counted({ whole: false })[0], 'Since Discord went off (3 days): can\'t tell whether every alert was sent, because the count did not run the whole time. It has 11, 11 of them sent to your iPhone or iPad.');
-  assert.match(counted({ whole: false, critical: 2, criticalSent: 2 })[0], / Critical ones in the count: 2 sent to your iPhone or iPad\.$/, 'nor of the critical ones');
-  assert.match(counted({ whole: false, alerts: 0, sent: 0 })[0], /did not run the whole time\.$/);
-  assert.doesNotMatch(counted({ whole: 'yes' })[0], /all sent/);
-  for (const bad of [{ alerts: 12 }, { sent: -1 }, { again: 'x' }, { since: null }, { off: 1 }, { critical: 1, criticalSent: 2 }, { critical: 2, criticalSent: 1 }, { criticalNtfy: null }, { critical: 12, criticalSent: 12 }]) assert.deepEqual(counted(bad), [CANT_COUNT], JSON.stringify(bad));
+  assert.equal(counted({ whole: false })[0], 'Since Discord went off (3 days): can\'t tell whether every alert was sent, the count is not complete. It has 11 alerts, 11 sent to your iPhone or iPad.');
+  assert.match(counted({ whole: false, critical: 2, criticalSent: 2 })[0], / Critical ones in it: 2, 2 sent\.$/, 'nor of the critical ones');
+  assert.match(counted({ whole: false, alerts: 1, sent: 1 })[0], / It has 1 alert, sent to your iPhone or iPad\.$/);
+  assert.match(counted({ whole: false, alerts: 0, sent: 0 })[0], /the count is not complete\.$/);
+  assert.doesNotMatch(counted({ whole: 'yes' }).join(), /\ball\b/);
+  // When it did not run, so that a person can judge it.
+  const t = (d, h, m) => new Date(2031, 5, d, h, m).getTime(), one = { from: t(17, 15, 10), to: t(17, 15, 31) };
+  const why = o => counted({ whole: false, ...o }).at(-2);
+  assert.equal(why({ gaps: [one], stops: 1 }), 'The count did not run yesterday from 3:10 PM to 3:31 PM.');
+  assert.equal(why({ gaps: [one, { from: t(17, 23, 0), to: t(18, 7, 5) }], stops: 4 }), 'The count did not run yesterday from 3:10 PM to 3:31 PM, yesterday from 11:00 PM to today at 7:05 AM and 2 more times.');
+  assert.match(why({ gaps: [one], stops: 1, other: true }), /3:31 PM\. It is not complete for another reason too\.$/);
+  assert.match(why({ gaps: [one], stops: 1, other: undefined }), /another reason too/, 'not said is not known');
+  for (const o of [{}, { other: true }, { gaps: 'x' }, { gaps: [{ from: 1 }], stops: 1 }]) assert.equal(why(o), 'What the count missed, and when, is not known.', JSON.stringify(o));
+  for (const bad of [{ alerts: 12 }, { sent: -1 }, { again: 'x' }, { stops: null }, { since: null }, { off: 1 }, { critical: 1, criticalSent: 2 }, { critical: 2, criticalSent: 1 }, { criticalNtfy: null }, { critical: 12, criticalSent: 12 }]) assert.deepEqual(counted(bad), [CANT_COUNT], JSON.stringify(bad));
   assert.deepEqual(retireView(cleanRetire({ state: 'off', at: NOW, rows: [], count: 'x' }), NOW).notes, [CANT_COUNT]);
   assert.deepEqual(retireView(cleanRetire({ state: 'off', at: NOW, rows: [], count: null }), NOW).notes, [], 'switched off by config');
   assert.match(retireView(cleanRetire({ state: 'off', at: NOW - RETIRE_OLD_MS - 1, rows: [], count: C() }), NOW).notes[0], / As of 1:54 PM\.$/);
 });
-test('an old answer with no count has no line of its own, and the card draws each line it gets', () => {
+test('an old answer with no count has no line of its own; the card shows the numbers closed, and the rest behind them', () => {
   assert.deepEqual(retireView(cleanRetire({ state: 'off', at: NOW - RETIRE_OLD_MS - 1, rows: [] }), NOW).notes, []);
-  assert.ok(src('orbit/Retire.jsx').includes('<p className="o-retire-off">{view.line}</p>{view.notes.map(n => <p key={n} className="o-retire-foot">{n}</p>)}</section>;'));
+  const card = src('orbit/Retire.jsx');
+  for (const line of ['const [sum, ...rest] = view.notes;', '{rest.length > 0 ? head : <p className="o-retire-off">{view.line}</p>}', '{sum && <p className="o-retire-sum">{sum}</p>}',
+    '{rest.length > 0 && <div id={id} hidden={!open}>{rest.map(n => <p key={n} className="o-retire-foot">{n}</p>)}</div>}']) assert.ok(card.includes(line), line);
 });
 test('before the switch: a line in the open card, and none on the closed one', () => {
   const since = o => view({}, { count: C({ off: false, ...o }) }), v = since({ since: at(15, 0) });

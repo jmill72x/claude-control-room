@@ -99,8 +99,7 @@ import { killFileThere } from './kill-file.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { prune as pruneKeys } from './push-alerts.mjs';
-import { clockTime } from './chat-socket.mjs';
-import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
+import { clockTime } from './chat-socket.mjs';import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 import { backText, hereWords } from './here.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
@@ -230,7 +229,8 @@ export const DISCORD_EVENTS = Object.freeze({
 });
 // `counted` (lib/retire.mjs: the alerts of the days after the switch, once) goes out as a heads-up, a
 // name the lead's channel already knows.
-const DISCORD_COUNTS = Object.freeze(['days', 'alerts', 'sent', 'ntfy', 'held', 'none', 'critical', 'criticalSent', 'criticalNtfy', 'criticalMissed', 'again']);
+const DISCORD_COUNTS = Object.freeze(['days', 'alerts', 'sent', 'ntfy', 'held', 'none', 'critical', 'criticalSent', 'criticalNtfy', 'criticalHeld', 'criticalNone', 'again', 'stops']);
+const COUNT_STOPS = 3; // how many of its stops are named with their times
 export const DISCORD_HOURLY = 6;
 export const DISCORD_DAILY = 24;
 const DISCORD_LEDGERS = new Set(Object.values(DISCORD_EVENTS));
@@ -434,12 +434,22 @@ export function checkDiscord(what, fields) {
   if (!Object.hasOwn(DISCORD_EVENTS, what) || !isObject(fields) || !Number.isFinite(fields.since)) return null;
   if (what === 'counted') {
     if (typeof fields.whole !== 'boolean' || !DISCORD_COUNTS.every(k => Number.isInteger(fields[k]) && fields[k] >= 0)) return null;
-    return { since: fields.since, whole: fields.whole, ...Object.fromEntries(DISCORD_COUNTS.map(k => [k, Math.min(fields[k], COUNT_MAX)])) };
+    if (typeof fields.other !== 'boolean' || !Array.isArray(fields.gaps) || !fields.gaps.every(g => isObject(g) && Number.isFinite(g.from) && Number.isFinite(g.to))) return null;
+    return { since: fields.since, whole: fields.whole, other: fields.other, gaps: fields.gaps.slice(0, COUNT_STOPS).map(({ from, to }) => ({ from, to })), ...Object.fromEntries(DISCORD_COUNTS.map(k => [k, Math.min(fields[k], COUNT_MAX)])) };
   }
   const disagree = DISCORD_EVENTS[what] === DISCORD_EVENTS['disagree-posting'];
   if (!disagree) return { since: fields.since };
   if (!Number.isInteger(fields.n) || fields.n < 1) return null;
   return { since: fields.since, n: Math.min(fields.n, COUNT_MAX) };
+}
+
+// Why the count of the alerts is not whole: its stops with their times, and whatever else.
+const dayClock = at => { const d = new Date(at), two = n => String(n).padStart(2, '0'); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${clockTime(at)}`; };
+function notWhole({ gaps, stops, other }) {
+  const why = [];
+  if (gaps.length > 0) why.push(`It did not run from ${gaps.map(g => `${dayClock(g.from)} to ${dayClock(g.to)}`).join(', from ')}${stops > gaps.length ? `, and ${stops - gaps.length} more time${stops - gaps.length === 1 ? '' : 's'}` : ''}.`);
+  if (other || gaps.length === 0) why.push(gaps.length === 0 ? 'What it missed, and when, is not known.' : 'It is not complete for another reason too.');
+  return `The count is not complete, so there may have been more. ${why.join(' ')}`;
 }
 
 // The words of a Discord switch event: facts in fixed words, not an instruction (an
@@ -449,7 +459,7 @@ export function discordText(what, fields, { changes = 1, firstAt = null } = {}) 
   const f = checkDiscord(what, fields);
   if (f === null) return null;
   const t = clockTime(f.since);
-  if (what === 'counted') return `Alerts since Discord went off ${f.days} days ago: ${f.alerts}. Sent to a device: ${f.sent}. By ntfy alone: ${f.ntfy}. Not sent, held by a push limit: ${f.held}. Not sent for another reason: ${f.none}. Critical: ${f.critical}, of which sent to a device: ${f.criticalSent}, by ntfy alone: ${f.criticalNtfy}, not sent: ${f.criticalMissed}. Repeats of alerts nobody had opened: ${f.again}. ${f.whole ? 'Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down.' : 'The count did not run the whole time, so there may have been more.'} The card on the Overview is gone now.`;
+  if (what === 'counted') return `Alerts since Discord went off ${f.days} days ago: ${f.alerts}. Sent to a device: ${f.sent}. By ntfy alone: ${f.ntfy}. Not sent to a device, held by a push limit: ${f.held}. Taken by no device: ${f.none}. Critical: ${f.critical}, of which sent to a device: ${f.criticalSent}, by ntfy alone: ${f.criticalNtfy}, held by a push limit: ${f.criticalHeld}, taken by no device: ${f.criticalNone}. A script's own ntfy is not counted here. Repeats of alerts nobody had opened: ${f.again}. ${f.whole ? 'Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down.' : notWhole(f)} The card on the Overview is gone now.`;
   const posts = n => `${n} feed post${n === 1 ? '' : 's'}`;
   if (what === 'disagree-posting') return `Discord switch: Discord reads switched off since ${t} (the discord-feeds-off file), but ${posts(f.n)} since then went to Discord all the same; the poster may not be reading the switch. The JarvisOS log has the line.`;
   if (what === 'disagree-skipping') return `Discord switch: Discord reads on since ${t} (no discord-feeds-off file), but ${posts(f.n)} since then were kept from Discord as if it were switched off. The JarvisOS log has the line.`;

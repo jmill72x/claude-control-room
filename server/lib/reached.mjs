@@ -21,9 +21,12 @@
 //   The page then says that it can't tell, and never that all were sent. Against it: the count was not
 //   seen running with Discord on just before the switch (a file or a switch day lost, a clock moved);
 //   no sign of it for more than GAP_MS (`ran`, written every few minutes: the count off, an older
-//   release, the server down); an alert that could not be counted. While Discord is on the same things
-//   make the days before the switch begin anew. A refused write sets the file aside, so that a restart
-//   can't take the old one for the whole.
+//   release, the server down); an alert that could not be counted, or whose call threw. While Discord is
+//   on the same things make the days before the switch begin anew. A refused write sets the file aside,
+//   so that a restart can't take the old one for the whole.
+// - A stop is kept as it was, so that a person can judge it: from the last sign before it to the first
+//   after it, for the first GAPS_MAX since the switch, and how many there were (`stops`). `other` says
+//   that something besides such stops spoke against the count.
 // - While the server is down nothing is counted; less than GAP_MS of that (an update) is let pass.
 // The file is server/data/reached.json (gitignored, 0600), through lib/reminders.mjs's store.
 import { localDay } from './put-off.mjs';
@@ -39,6 +42,7 @@ export const SAME_MS = 3600e3;
 export const OPEN_MAX = 200;
 export const SLACK_MS = 10 * 60e3;   // the switch is looked for every few minutes
 export const GAP_MS = 15 * 60e3;     // `ran` is written every five minutes, and an update takes under one
+export const GAPS_MAX = 3;
 export const COUNT_MAX = 99_999;
 export const REACHED_FILE_MAX_BYTES = 128 * 1024;
 const VERSION = 1;
@@ -69,37 +73,40 @@ function bump(bucket, part, result, by) {
   if (Object.keys(bucket[part]).length === 0) delete bucket[part];
 }
 // The numbers of some buckets together.
+const CRITICAL = { sent: 'criticalSent', ntfy: 'criticalNtfy', held: 'criticalHeld', none: 'criticalNone' };
 export function sumOf(buckets) {
-  const t = { alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalMissed: 0, again: 0 };
+  const t = { alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical: 0, criticalSent: 0, criticalNtfy: 0, criticalHeld: 0, criticalNone: 0, again: 0 };
   for (const b of buckets) {
     for (const s of SOURCES) for (const r of RESULTS) { const n = b[s]?.[r] ?? 0; t[r] += n; t.alerts += n; }
-    for (const r of RESULTS) { const n = b.critical?.[r] ?? 0; t.critical += n; t[r === 'sent' ? 'criticalSent' : r === 'ntfy' ? 'criticalNtfy' : 'criticalMissed'] += n; }
+    for (const r of RESULTS) { const n = b.critical?.[r] ?? 0; t.critical += n; t[CRITICAL[r]] += n; }
     t.again += b.again ?? 0;
   }
   return t;
 }
 
 const goodMissed = m => isObject(m) && isTime(m.at) && typeof m.source === 'string' && (m.result === 'held' || m.result === 'none') && typeof m.critical === 'boolean';
+const goodGaps = o => Array.isArray(o.gaps) && o.gaps.length <= GAPS_MAX && o.gaps.every(g => isObject(g) && isTime(g.from) && isTime(g.to) && g.from < g.to)
+  && Number.isInteger(o.stops) && o.stops >= o.gaps.length && o.stops <= COUNT_MAX && typeof o.other === 'boolean';
 
 // `store` is lib/reminders.mjs's createReminderFile over data/reached.json, or null for no count: then
 // everything below hands on what it was given. `targets()` are the devices a push goes to now, [{ name }].
 export function createReached({ store, targets = () => [], now = Date.now, log = line => console.log(line) }) {
   let started = now();
   let days = new Map();     // local day -> bucket, the oldest first
-  let off = null;           // since the switch: { at, whole, sums }
+  let off = null;           // since the switch: { at, whole, gaps, stops, other, sums }
   let missed = [];          // { at, source, critical, result }, the oldest first
   let on = false;           // the count runs, and Discord was on when it was last told
-  let ran = now();          // the last sign of it in this process
+  let ran = now();          // the last sign of it
   let fileSaid = false, noteSaid = false;
   let queue = Promise.resolve();
   // key -> { first, seen, posted, words, source, critical, result, to, miss }: not sent yet (`to`: its buckets)
   const open = new Map();
   const going = new Set();  // { key, at }: a local alert's post that has not answered
 
-  const plain = () => ({ v: VERSION, started, ran: now(), off, days: Object.fromEntries(days), missed });
+  const plain = () => ({ v: VERSION, started, ran, off, days: Object.fromEntries(days), missed });
   const valid = raw => raw.v === VERSION && isTime(raw.started) && isObject(raw.days)
     && Object.entries(raw.days).every(([d, b]) => DAY.test(d) && goodBucket(b))
-    && (raw.off === null || (isObject(raw.off) && isTime(raw.off.at) && typeof raw.off.whole === 'boolean' && goodBucket(raw.off.sums)))
+    && (raw.off === null || (isObject(raw.off) && isTime(raw.off.at) && typeof raw.off.whole === 'boolean' && goodGaps(raw.off) && goodBucket(raw.off.sums)))
     && Array.isArray(raw.missed) && raw.missed.every(goodMissed);
 
   async function load() {
@@ -113,18 +120,31 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     }
     started = raw.started;
     days = new Map(Object.keys(raw.days).sort().slice(-REACHED_DAYS).map(d => [d, knownBucket(raw.days[d])]));
-    off = raw.off === null ? null : { at: raw.off.at, whole: raw.off.whole, sums: knownBucket(raw.off.sums) };
+    off = raw.off === null ? null : { at: raw.off.at, whole: raw.off.whole, gaps: raw.off.gaps.map(({ from, to }) => ({ from, to })), stops: raw.off.stops, other: raw.off.other, sums: knownBucket(raw.off.sums) };
     missed = raw.missed.filter(m => SOURCES.includes(m.source)).slice(-MISSED_MAX).map(({ at, source, critical, result }) => ({ at, source, critical, result }));
     on = off === null;
-    if (!(Math.abs(now() - raw.ran) <= GAP_MS)) doubt();
+    ran = raw.ran;
+    sign();
   }
   // From here on it is not known that every alert was counted: since the switch for good, and the days
-  // before it begin anew.
-  function doubt() {
+  // before it begin anew. `from` is where a stop of the count began, null for any other reason.
+  function doubt(from = null) {
+    const at = now();
     on = false;
-    if (off !== null) off.whole = false;
-    started = now();
-    days.delete(localDay(started));
+    started = at;
+    days.delete(localDay(at));
+    if (off === null) { open.clear(); return; } // one still failing is counted in the days that begin
+    off.whole = false;
+    if (from === null) { off.other = true; return; }
+    off.stops = Math.min(COUNT_MAX, off.stops + 1);
+    if (off.gaps.length < GAPS_MAX) off.gaps.push({ from, to: at });
+  }
+  // The count runs now. After too long without a sign it did not run in between; a time that is not
+  // one, or is ahead (the clock was moved), is a doubt with no times to show.
+  function sign() {
+    const at = now();
+    if (!(Math.abs(at - ran) <= GAP_MS)) doubt(isTime(ran) && ran < at ? ran : null);
+    ran = at;
   }
   function save() {
     queue = queue.then(async () => {
@@ -155,6 +175,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
   // only) tells two alerts of one key apart. `posted` is when the try began.
   function note({ source, critical = false, result, key = null, words = null, posted = now() }) {
     if (store === null) return;
+    sign();
     const at = now();
     for (const [k, e] of open) if (!(at - e.seen < SAME_MS)) open.delete(k);
     let was = key === null ? undefined : open.get(key);
@@ -183,12 +204,14 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
   // Counting never fails or changes an alert; one it could not count is a doubt.
   const safely = fn => { try { fn(); } catch (err) { if (!noteSaid) log(`reached: an alert could not be counted (${errorOf(err)})`); noteSaid = true; if (store !== null) { doubt(); void save(); } } };
   // A push of `key`, begun at `at`, that a device took later than its answer (a slow push, one held back
-  // at first). One whose answer is still to come is counted by that, and one begun before the alert that
-  // is open now was another's.
+  // at first). One whose answer is still to come is counted by that, one begun before the alert that
+  // is open now was another's, and one that comes over SAME_MS after the last try stays not sent.
   const landed = (key, at = now()) => safely(() => {
     const e = open.get(key);
-    if (e && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ key, words: e.words, result: 'sent' });
+    if (e && now() - e.seen < SAME_MS && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ key, words: e.words, result: 'sent' });
   });
+  // What an alert's own call answers. One that throws may have been sent or not: a doubt, and thrown on.
+  const answerOf = async run => { try { return await run(); } catch (err) { if (store !== null) safely(() => { throw err; }); throw err; } };
 
   return {
     load, note, landed,
@@ -198,7 +221,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
       const posted = now(), g = { key: null, at: posted };
       try { g.key = alertKey(value.kind, value.title); going.add(g); } catch { /* the answer's own key does */ }
       let r;
-      try { r = await run(); } finally { going.delete(g); }
+      try { r = await answerOf(run); } finally { going.delete(g); }
       safely(() => {
         const b = r?.body;
         if (b?.duplicate === true || b?.push === 'acked' || (r?.status !== 200 && r?.status !== 429)) return;
@@ -209,7 +232,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     },
     // A project's alert (lib/project-alerts.mjs), the same way. Its answer counts the owner's phone alone.
     async project(alert, run) {
-      const r = await run();
+      const r = await answerOf(run);
       safely(() => {
         const key = `project ${alert.source} ${alert.ref}`, sent = r?.devices?.reached > 0;
         if (r?.duplicate === true) { if (sent) landed(key); return; }
@@ -220,7 +243,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     // The notifier's `send` (collectors/notifier.mjs, entrySender): its limit lines. The rest of what it
     // sends is the server's own (sendAlert).
     limits: send => async entry => {
-      const r = await send(entry);
+      const r = await answerOf(() => send(entry));
       safely(() => {
         if (entry?.devices !== true) return;
         const key = `limit ${entry.keys?.[0] ?? 'back'}`, sent = r?.devices?.reached > 0 || r?.copied === true;
@@ -242,8 +265,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
     // The count's sign that it runs, every few minutes (lib/retire.mjs, pass).
     ran() {
       if (store === null) return;
-      if (!(Math.abs(now() - ran) <= GAP_MS)) doubt();
-      ran = now();
+      sign();
       void save();
     },
     // Whether Discord is off, and since when (lib/retire.mjs): `at`, or null while it is on. Another
@@ -252,7 +274,8 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
       if (store === null) return;
       if (at === null) { on = true; if (off !== null) { off = null; void save(); } return; }
       if (off?.at === at) return;
-      off = { at, whole: on && now() - at <= SLACK_MS, sums: {} };
+      const whole = on && now() - at <= SLACK_MS;
+      off = { at, whole, gaps: [], stops: 0, other: !whole, sums: {} };
       on = false;
       open.clear();
       void save();
@@ -266,7 +289,7 @@ export function createReached({ store, targets = () => [], now = Date.now, log =
       const from = localDay(since);
       const last = missed.findLast(m => m.at >= since) ?? null;
       const shown = off !== null ? [off.sums] : [...days].filter(([d]) => d >= from).map(([, b]) => b);
-      return { off: off !== null, since, whole: off?.whole ?? true, ...sumOf(shown), last: last === null ? null : { ...last }, phone: phones() && !shown.some(b => b.other > 0) };
+      return { off: off !== null, since, whole: off?.whole ?? true, gaps: (off?.gaps ?? []).map(g => ({ ...g })), stops: off?.stops ?? 0, other: off?.other ?? false, ...sumOf(shown), last: last === null ? null : { ...last }, phone: phones() && !shown.some(b => b.other > 0) };
     },
     settled: () => queue
   };

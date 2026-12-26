@@ -393,6 +393,26 @@ test('with no counted device any device is enough, from the start or once the ph
   assert.match(v.logs.at(-1), /stops: no device is counted now$/);
 });
 
+test('held and on no device yet, and the phone counts no more: it goes to any device, within the limits', async () => {
+  const w = withPhone();
+  await w.post(down({ title: 'a' })); await w.run(MIN);
+  await w.post(down({ title: 'b' })); await w.run(MIN);
+  assert.equal((await w.post(down({ title: 'c' }))).push, 'capped');
+  w.phone = null;
+  await w.run(HELD_RETRY_MS);
+  assert.deepEqual([w.padRang.length, w.held().length], [2, 1], 'the hour\'s two went: it waits for room');
+  assert.ok(w.logs.some(l => /goes to any device next: none is counted now$/.test(l)));
+  await w.run(HOUR_MS);
+  assert.deepEqual([w.padRang.map(([, a]) => a.title), w.held().length], [['a', 'b', 'c'], 0]);
+  // The phone is back by then and misses it: from there on the phone alone again.
+  const v = withPhone();
+  await v.post(down({ title: 'a' })); await v.run(MIN); await v.post(down({ title: 'b' })); await v.run(MIN); await v.post(down({ title: 'c' }));
+  v.phone = null; await v.run(HELD_RETRY_MS); v.phone = false;
+  await v.run(3 * HOUR_MS);
+  assert.equal(v.padRang.length, 3);
+  assert.equal(v.tried.at(-1)[2], true);
+});
+
 test('with no device to take a push, one that is held goes on being tried', async () => {
   const w = world();
   w.send = () => ({ tried: 0, reached: 0 });

@@ -18,11 +18,12 @@ const count = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 const list = parts => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 // The server's count of the alerts (server/lib/reached.mjs), or 'lost' for one this page can't read.
-const COUNTS = ['alerts', 'sent', 'ntfy', 'held', 'none', 'critical', 'criticalSent', 'criticalNtfy', 'criticalMissed', 'again'];
+const COUNTS = ['alerts', 'sent', 'ntfy', 'held', 'none', 'critical', 'criticalSent', 'criticalNtfy', 'criticalHeld', 'criticalNone', 'again', 'stops'];
 function cleanCount(c) {
   if (!isObject(c) || typeof c.off !== 'boolean' || !Number.isFinite(c.since) || !COUNTS.every(k => count(c[k]) !== null)) return 'lost';
-  if (c.sent + c.ntfy + c.held + c.none !== c.alerts || c.criticalSent + c.criticalNtfy + c.criticalMissed !== c.critical || c.critical > c.alerts) return 'lost';
-  return { ...c, whole: c.whole === true, phone: c.phone === true, last: isObject(c.last) && Number.isFinite(c.last.at) ? c.last : null };
+  if (c.sent + c.ntfy + c.held + c.none !== c.alerts || c.criticalSent + c.criticalNtfy + c.criticalHeld + c.criticalNone !== c.critical || c.critical > c.alerts) return 'lost';
+  const gaps = Array.isArray(c.gaps) ? c.gaps.filter(g => isObject(g) && Number.isFinite(g.from) && Number.isFinite(g.to)) : [];
+  return { ...c, whole: c.whole === true, gaps, other: c.other !== false || gaps.length === 0, phone: c.phone === true, last: isObject(c.last) && Number.isFinite(c.last.at) ? c.last : null };
 }
 
 // The answer as this page takes it, or null for one it can't read. A state it does not know is "can't tell".
@@ -144,8 +145,14 @@ export const SENT_MEANS = 'Sent means that Apple took the notification, not that
 
 export const NOT_OWN = 'JarvisOS\'s own alerts are counted only once the feeds have left Discord.';
 
-// The count in words: what was sent since the switch, or in the days before it. Nothing for a stretch
-// with no alert. "All sent" is said only of a count that ran the whole time.
+export const OWN_NTFY = 'A script\'s own ntfy is not counted here.';
+
+// When a stop of the count was: its day once, when it ended on the same one.
+const stopWords = (g, now) => { const day = dayWords(g.from, now); return `${day} from ${clock(g.from)} to ${dayWords(g.to, now) === day ? '' : `${dayWords(g.to, now)} at `}${clock(g.to)}`; };
+
+// The count in words, `[the numbers, ...the rest]`: what was sent since the switch, or in the days
+// before it. The first line stands on the closed card, so it stays short; the rest is behind it.
+// Nothing for a stretch with no alert. "All sent" is said only of a count that ran the whole time.
 export function countLines(c, now) {
   if (c === undefined) return [];
   if (c === 'lost') return [CANT_COUNT];
@@ -153,24 +160,27 @@ export function countLines(c, now) {
   const to = c.phone ? 'your iPhone or iPad' : 'one of your devices';
   const not = c.held + c.none;
   if (c.whole && c.alerts === 0 && c.again === 0) return [];
-  const words = [];
-  if (!c.whole) words.push(`${start}: can't tell whether every alert was sent, because the count did not run the whole time.${c.alerts > 0 ? ` It has ${c.alerts}, ${c.sent} of them sent to ${to}.` : ''}`);
-  else if (c.alerts > 0) words.push(`${start}: ${c.alerts} ${c.alerts === 1 ? 'alert' : 'alerts'}${c.sent === 0 ? '' : `, ${c.sent === c.alerts ? (c.alerts === 1 ? '' : 'all ') : `${c.sent} `}sent to ${to}`}.`);
-  else words.push(`${start}: no new alert.`);
-  if (c.ntfy > 0) words.push(`${c.ntfy} went by ntfy alone.`);
-  if (not > 0) {
-    const last = c.last === null ? '' : `${times(c.last.at, now)}, ${Object.hasOwn(ALERTS, c.last.source ?? '') ? ALERTS[c.last.source] : 'an alert'}${c.last.critical === true ? ', critical' : ''}`;
-    const held = c.held === 0 ? '' : c.held === not ? (not === 1 ? ' (held by a push limit)' : ' (all held by a push limit)') : ` (${c.held} held by a push limit)`;
-    words.push(`${not} ${not === 1 ? 'was' : 'were'} not sent${held}${last === '' ? '' : not === 1 ? `: ${last}` : `, the last ${last}`}.`);
-  }
-  if (c.critical > 0) {
-    const parts = [[c.criticalSent, `sent to ${to}`], [c.criticalNtfy, 'by ntfy alone'], [c.criticalMissed, 'not sent']].filter(([n]) => n > 0);
-    const each = list(parts.map(([n, how]) => `${n} ${how}`));
-    words.push(!c.whole ? `Critical ones in the count: ${each}.` : `Critical ones: ${c.critical}, ${parts.length === 1 ? `${c.critical === 1 ? '' : 'all '}${parts[0][1]}` : each}.`);
-  }
-  if (c.again > 0) words.push(`${c.again} ${c.again === 1 ? 'repeat was' : 'repeats were'} sent because nobody had opened an alert.`);
+  // "3, 2 sent and 1 held"; "3, all sent" of a whole count alone.
+  const shares = (total, all) => {
+    const parts = all.filter(([n]) => n > 0);
+    return parts.length === 1 && (c.whole || total === 1) ? `${total === 1 ? '' : 'all '}${parts[0][1]}` : list(parts.map(([n, how]) => `${n} ${how}`));
+  };
+  const alerts = `${c.alerts} ${c.alerts === 1 ? 'alert' : 'alerts'}, ${shares(c.alerts, [[c.sent, `sent to ${to}`], [c.ntfy, 'by ntfy alone'], [not, 'not sent to a device']])}.`;
+  const words = [`${start}: ${!c.whole ? `can't tell whether every alert was sent, the count is not complete.${c.alerts > 0 ? ` It has ${alerts}` : ''}` : c.alerts > 0 ? alerts : 'no new alert.'}`];
+  if (c.critical > 0) words.push(`Critical ones${c.whole ? '' : ' in it'}: ${c.critical}, ${shares(c.critical, [[c.criticalSent, 'sent'], [c.criticalNtfy, 'by ntfy alone'], [c.criticalHeld, 'held by a push limit'], [c.criticalNone, 'taken by no device']])}.`);
   if (!c.off) words.push(NOT_OWN);
-  return [words.join(' '), SENT_MEANS];
+  const rest = [];
+  if (not > 0) {
+    const last = c.last === null ? '' : ` The last was ${times(c.last.at, now)}, ${Object.hasOwn(ALERTS, c.last.source ?? '') ? ALERTS[c.last.source] : 'an alert'}${c.last.critical === true ? ', critical' : ''}.`;
+    rest.push(`Not sent to a device: ${list([[c.held, 'held by a push limit'], [c.none, 'taken by no device']].filter(([n]) => n > 0).map(([n, how]) => `${n} ${how}`))}.${last} ${OWN_NTFY}`);
+  }
+  if (c.again > 0) rest.push(`${c.again} ${c.again === 1 ? 'repeat was' : 'repeats were'} sent because nobody had opened an alert.`);
+  if (!c.whole) {
+    const unseen = c.stops - c.gaps.length;
+    rest.push(c.gaps.length === 0 ? 'What the count missed, and when, is not known.'
+      : `The count did not run ${list([...c.gaps.map(g => stopWords(g, now)), ...(unseen > 0 ? [`${unseen} more ${unseen === 1 ? 'time' : 'times'}`] : [])])}.${c.other ? ' It is not complete for another reason too.' : ''}`);
+  }
+  return [words.join(' '), ...rest, SENT_MEANS];
 }
 
 // `{ line, off, rows, notes }`, or null for no card.

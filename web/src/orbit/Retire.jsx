@@ -35,13 +35,26 @@ export function Retire({ now, onSettings }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!view) return null;
-  if (view.off) return <section className="o-retire" aria-label="Discord: what is left"><p className="o-retire-off">{view.line}</p>{view.notes.map(n => <p key={n} className="o-retire-foot">{n}</p>)}</section>;
+  const head = (
+    <button type="button" className="o-retire-line" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <svg className={open ? 'o-retire-turned' : undefined} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      <span>{view.line}</span>
+    </button>
+  );
+  // Discord is off: the numbers stand on the closed card, and the rest of the count is behind it.
+  if (view.off) {
+    const [sum, ...rest] = view.notes;
+    return (
+      <section className="o-retire" aria-label="Discord: what is left">
+        {rest.length > 0 ? head : <p className="o-retire-off">{view.line}</p>}
+        {sum && <p className="o-retire-sum">{sum}</p>}
+        {rest.length > 0 && <div id={id} hidden={!open}>{rest.map(n => <p key={n} className="o-retire-foot">{n}</p>)}</div>}
+      </section>
+    );
+  }
   return (
     <section className="o-retire" aria-label="Discord: what is left">
-      <button type="button" className="o-retire-line" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        <svg className={open ? 'o-retire-turned' : undefined} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-        <span>{view.line}</span>
-      </button>
+      {head}
       <div id={id} hidden={!open}>
         <ul className="o-retire-rows">
           {view.rows.map(r => (
