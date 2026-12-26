@@ -67,7 +67,10 @@ const lateWords = n => (count(n) > 0 ? ` ${alertsWord(n)} ${n === 1 ? 'was' : 'w
 function howSent(r) {
   const n = count(r.alerts) ?? 0, critical = count(r.critical) ?? 0, ntfy = Math.min(count(r.ntfy) ?? 0, n);
   const sent = ntfy === 0 ? `${n === 1 ? '' : 'all '}sent` : ntfy === n ? `${n === 1 ? '' : 'all '}by ntfy alone` : `${n - ntfy} sent to a device and ${ntfy} by ntfy alone`;
-  return `${sent}${critical > 0 ? `, ${critical} critical` : ''}.${lateWords(r.late)}`;
+  // Said of the critical ones only where the line does not say it of all.
+  const alone = ntfy < n ? Math.min(count(r.criticalNtfy) ?? 0, critical) : 0;
+  const how = alone === 0 ? '' : alone < critical ? `, ${alone} of them by ntfy alone` : `, ${critical === 1 ? '' : critical === 2 ? 'both ' : 'all '}by ntfy alone`;
+  return `${sent}${critical > 0 ? `, ${critical} critical${how}` : ''}.${lateWords(r.late)}`;
 }
 const lostWords = (r, now) => { const lost = count(r.lost) ?? 0; return lost === 0 ? '' : ` ${r.today === true && lost === 1 ? 'Today does' : lost === 1 ? 'One day did' : `${lost} days did`} not count${r.today === true && lost > 1 ? ', today among them' : ''}: ${stopWhy(r.stop, now)}.`; };
 function daysLine(r, now) {

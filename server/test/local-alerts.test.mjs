@@ -1668,7 +1668,7 @@ test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handle
   assert.equal(uses.length, 2, 'the definition and the socket\'s handler');
   // The clear (board a29e2dbc): on the socket's handler alone too.
   assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonLocalAlertClear\b[^}]*\}\)/);
-  assert.match(src, /const onLocalAlertClear = value => localAlerts\.clear\(value\);/);
+  assert.match(src, /const onLocalAlertClear = value => \{ reached\.cleared\(value\.key\); return localAlerts\.clear\(value\); \};/);
   const clears = src.split('\n').filter(l => /\bonLocalAlertClear\b/.test(l) && !/^\s*\/\//.test(l));
   assert.equal(clears.length, 2, 'the clear\'s definition and the socket\'s handler');
   // A held clear count is logged as the process exits (Ultron's 11-28 L2), on 'exit' only:

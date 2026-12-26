@@ -144,8 +144,8 @@ export function drillRow(list, now) {
 export function daysRow(r, p) {
   const feeds = feedsRow(r).state;
   if (feeds === 'open') return open('days', 'feeds');
-  if (feeds !== 'done' || !isObject(p) || ![p.clean, p.alerts, p.critical, p.ntfy, p.late, p.lost].every(n => Number.isInteger(n) && n >= 0) || typeof p.waits !== 'boolean') return unknown('days');
-  const facts = { of: CLEAN_DAYS, day: Math.min(p.clean + 1, CLEAN_DAYS), clean: p.clean, alerts: p.alerts, critical: p.critical, ntfy: p.ntfy, late: p.late, miss: p.miss ?? null, lost: p.lost, stop: p.stop ?? null, today: p.today === true };
+  if (feeds !== 'done' || !isObject(p) || ![p.clean, p.alerts, p.critical, p.ntfy, p.criticalNtfy, p.late, p.lost].every(n => Number.isInteger(n) && n >= 0) || typeof p.waits !== 'boolean') return unknown('days');
+  const facts = { of: CLEAN_DAYS, day: Math.min(p.clean + 1, CLEAN_DAYS), clean: p.clean, alerts: p.alerts, critical: p.critical, ntfy: p.ntfy, criticalNtfy: p.criticalNtfy, late: p.late, miss: p.miss ?? null, lost: p.lost, stop: p.stop ?? null, today: p.today === true };
   if (p.waits) return open('days', facts.miss === null ? 'late' : 'again', facts);
   if (p.clean < CLEAN_DAYS) return open('days', 'days', facts);
   return p.alerts < CLEAN_ALERTS || p.critical < 1 ? open('days', 'few', { ...facts, least: CLEAN_ALERTS }) : done('days', facts);

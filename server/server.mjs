@@ -854,8 +854,8 @@ const localAlerts = createLocalAlerts({
 process.on('exit', () => localAlerts.close());
 const onLocalAlert = value => reached.local(value, () => localAlerts.post(value));
 // A caller's clear (board a29e2dbc): one exact alert goes, so its next post pushes
-// again. On the ingest socket's handler only, like the post.
-const onLocalAlertClear = value => localAlerts.clear(value);
+// again, and the count takes that for another alert. On the ingest socket's handler only, like the post.
+const onLocalAlertClear = value => { reached.cleared(value.key); return localAlerts.clear(value); };
 // A push for another project's job (lib/project-alerts.mjs; board 9d5a7f83), on the ingest
 // socket's handler only, for the roster's agents but the lead. Limits of its own; the local
 // alerts' kill file stops it too. Guarded by a source test (test/project-alerts.test.mjs).

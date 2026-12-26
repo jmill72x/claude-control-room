@@ -17,10 +17,11 @@
 //   with the same words too. It turns to sent when a try works within SAME_MS of the first. Later than that
 //   it was sent late (`late`, a part of the sent), as long as no more than LATE_MS lie between two tries: a
 //   script that tries once an hour is past SAME_MS each time. A critical one is never late: it stays not
-//   sent, like any that never went. The keys are in memory only, so a restart in between leaves the first
-//   not sent and counts the next try as another alert.
+//   sent, like any that never went. Once its script cleared a local alert (`cleared`), the next post is
+//   another alert. The keys are in memory only, so a restart in between leaves the first not sent and counts
+//   the next try as another alert.
 // - Critical is a local or a project's alert that says so, the lead being down, a limit that is full, and
-//   of the server's own those that say that something is wrong (WRONG). News sent as loudly is not.
+//   of the server's own those that say that something is wrong (ALWAYS, WRONG). News sent as loudly is not.
 // - `whole` is said only when nothing speaks against it, and never comes back for the same switch day.
 //   The page then says that it can't tell, and never that all were sent. Against it: the count was not
 //   seen running with Discord on just before the switch (a file or a switch day lost, a clock moved);
@@ -58,9 +59,11 @@ export const CLEAN_DAYS = 7;         // the days before the switch, and what the
 export const CLEAN_ALERTS = 10;
 export const COUNT_MAX = 99_999;
 export const REACHED_FILE_MAX_BYTES = 128 * 1024;
-// The server's own alerts sent at high priority, by their fixed title: something is wrong, or only news. A
-// title in neither list is not critical, so a new one can't stand in for the critical alert that the days
-// before the switch must hold (test/reached.test.mjs has every place that sends at high).
+// The server's own alerts by their fixed title: critical however they are sent (ALWAYS: the lead is down, or
+// no script's alert gets in any more), critical when sent at high priority (WRONG), or only news sent as
+// loudly. A title in none of these is not critical, so a new one can't stand in for the critical alert that
+// the days before the switch must hold (test/reached.test.mjs sorts every title there is).
+export const ALWAYS = Object.freeze([NTFY.leadDown, NTFY.ingestOff]);
 export const WRONG = Object.freeze([NTFY.missedRunPage, NTFY.restartPage, NTFY.killSwitch, NTFY.pairDevices, NTFY.pairPasskeys, NTFY.pairNote, NTFY.keepForeign, NTFY.keepStuck]);
 export const NEWS = Object.freeze([NTFY.discordOff, NTFY.discordOn, NTFY.release, NTFY.limit]);
 const VERSION = 1;
@@ -130,7 +133,8 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   let ran = now();          // the last sign of it
   let fileSaid = false, noteSaid = false;
   let queue = Promise.resolve();
-  // key -> { first, seen, posted, words, source, critical, result, to, miss }: not sent yet (`to`: its buckets)
+  // key -> { first, seen, posted, words, source, critical, result, to, miss, over }: not sent yet (`to`: its
+  // buckets; `over`: cleared, so only its own push that is still going can turn it to sent)
   const open = new Map();
   const going = new Set();  // { key, at }: a local alert's post that has not answered
 
@@ -225,12 +229,13 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   const sameFor = e => (e.miss !== null && !e.critical ? LATE_MS : SAME_MS);
 
   // One try of one alert. `key` names the alert among its last tries, and `words` (memory only) tells two
-  // alerts of one key apart. `posted` is when the try began.
-  function note({ source, critical = false, result, key = null, words = null, posted = now() }) {
+  // alerts of one key apart. `posted` is when the try began, `own` that it is the open one's own push.
+  function note({ source, critical = false, result, key = null, words = null, posted = now(), own = false }) {
     if (store === null) return;
     sign();
     const at = now();
     for (const [k, e] of open) if (!(at - e.seen < sameFor(e))) open.delete(k);
+    if (key !== null && !own && open.get(key)?.over) open.delete(key);
     let was = key === null ? undefined : open.get(key);
     // Other words, or a critical one long after a try that was not: the first stays as it is.
     if (was && (was.words !== words || (critical && !was.critical && !(at - was.seen < SAME_MS)))) was = undefined;
@@ -251,7 +256,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
       if (result === 'sent') open.delete(key);
       return;
     }
-    const e = { first: at, seen: at, posted, words, source, critical, result, to: buckets(), miss: null };
+    const e = { first: at, seen: at, posted, words, source, critical, result, to: buckets(), miss: null, over: false };
     put(e, 1);
     miss(e);
     if (key !== null && result !== 'sent') { open.set(key, e); if (open.size > OPEN_MAX) open.delete(open.keys().next().value); }
@@ -264,13 +269,15 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   // is open now was another's, and one that comes too long after the last try stays not sent.
   const landed = (key, at = now()) => safely(() => {
     const e = open.get(key);
-    if (e && now() - e.seen < sameFor(e) && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ source: e.source, critical: e.critical, key, words: e.words, result: 'sent' });
+    if (e && now() - e.seen < sameFor(e) && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ source: e.source, critical: e.critical, key, words: e.words, result: 'sent', own: true });
   });
+  // Its script says that the alert `key` is over (local-alerts.mjs, clear).
+  const cleared = key => safely(() => { const e = open.get(key); if (e) e.over = true; });
   // What an alert's own call answers. One that throws may have been sent or not: a doubt, and thrown on.
   const answerOf = async run => { try { return await run(); } catch (err) { if (store !== null) safely(() => { throw err; }); throw err; } };
 
   return {
-    load, note, landed,
+    load, note, landed, cleared,
 
     // A local alert's post (lib/local-alerts.mjs), as it was: `value` the checked alert, `run` the post.
     async local(value, run) {
@@ -310,7 +317,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
       return r;
     },
     // One of the server's own whose device leg ran (notify.mjs, setAlertCounter).
-    server: ({ delivered, ntfy, priority, key, name = null }) => safely(() => note({ source: 'server', critical: ['high', 'urgent', 'max'].includes(priority) && WRONG.includes(name), result: delivered ? 'sent' : ntfy ? 'ntfy' : 'none', key: key === null ? null : `server ${key}` })),
+    server: ({ delivered, ntfy, priority, key, name = null }) => safely(() => note({ source: 'server', critical: ALWAYS.includes(name) || (['high', 'urgent', 'max'].includes(priority) && WRONG.includes(name)), result: delivered ? 'sent' : ntfy ? 'ntfy' : 'none', key: key === null ? null : `server ${key}` })),
     // A re-send (lib/repush.mjs) of an alert nobody had opened.
     async resent(kind, sending) {
       const r = await sending;
@@ -338,7 +345,8 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
     },
     // How far the days before the switch are, `since` the feeds left Discord; null when that can't be told.
     // `clean`: the whole days that count, today never one. `alerts` and `critical` are what was sent on
-    // them and today, `ntfy` those that went by ntfy alone and `late` those sent late. `waits`: they begin
+    // them and today, `ntfy` those that went by ntfy alone, `criticalNtfy` the critical ones of these, and
+    // `late` those sent late. `waits`: they begin
     // tomorrow, after an alert of today that was not sent (`miss`, also the reason of an earlier beginning
     // anew) or because the count itself is that new. `lost`: how many days did not count, `stop` why the last
     // of them did not, and `today` that it is this one. A day is judged by its own numbers as well as by the
@@ -368,7 +376,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
       }
       const sums = sumOf(good);
       return {
-        clean, alerts: sums.sent + sums.ntfy, critical: sums.criticalSent + sums.criticalNtfy, ntfy: sums.ntfy, late: sums.late, waits: start > today,
+        clean, alerts: sums.sent + sums.ntfy, critical: sums.criticalSent + sums.criticalNtfy, ntfy: sums.ntfy, criticalNtfy: sums.criticalNtfy, late: sums.late, waits: start > today,
         miss: miss === null ? null : { ...miss }, lost, stop: stop === null ? null : { ...stop }, today: start <= today && doubtOf(today) !== null
       };
     },

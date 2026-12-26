@@ -20,13 +20,14 @@ A row in Switches, "Start Jarvis without Discord", off: a tap and Face ID make o
 - The terminal line has `rm -f` and stands under the row while it is on. A failure reads "the last restart". The Discord card says "made again" when the switch went off and on over a start that had left Discord out. The two readings behind `GET /api/switches` run side by side.
 - Its word in "Take me there" is in: `open:start`.
 
-**The seven days (2026-12-26, on main as 803fff6; its review's points are staged, to be live before the feeds leave Discord)**
+**The seven days (2026-12-26, on main as 803fff6, its review's points as fb611ca; a last round is staged, all to be live before the feeds leave Discord)**
 
 - The row and the Discord card go by five things now, not four: the fifth is seven days, from the one the feeds left Discord, with every alert sent. It is shown and does not stop the switch, like the other four; "ready" is said only with all five.
 - A day that can't be told is not counted, where the written order of the days lets one pass: stricter, by one day at most each time. An alert that was not sent begins the days anew, critical or not, since the page can't see a script's own ntfy.
 - The restart's title says "OK, but not in full" or "OK, but only in the Claude app" for `OK, degraded`.
 - Before the plugin is removed: `START_ROW_ON = false`, live, and both switch files stay.
 - The review's round: the feeds' switch's own alert was the one critical alert, so that check could not fail. Critical is now only something wrong (`WRONG` in `server/lib/reached.mjs`). One that is held back and goes over an hour late is "sent late" and no miss, unless it is critical. Day 1's numbers begin when the feeds left, a day's own numbers count beside the full list of misses, and the finished row says how many days there are, which did not count and what went by ntfy alone.
+- The round after it: the server's own "Jarvis is down" is critical though it is sent at default priority, and so is "Ingest socket off". A script's clear ends its alert for the count too. The row says when critical ones went by ntfy alone.
 - Not done: a release from the page that is stuck has the same fixed title as its end, so it is news to the count. A restart of the server forgets which alert was held, so that one stays a miss though it goes later. The server does not send a held alert again by itself unless it is "Jarvis is down".
 - Not done: the page does not know the rest of what must be true on the day (a login that lasts, no run going, his own word that the Claude app will do).
 

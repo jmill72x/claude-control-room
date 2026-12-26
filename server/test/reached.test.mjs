@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReached, reachedOn, sumOf, SOURCES, RESULTS, SAME_MS, LATE_MS, SLACK_MS, GAP_MS, GAPS_MAX, REACHED_DAYS, MISSED_MAX, COUNT_MAX, REACHED_FILE_MAX_BYTES, WRONG, NEWS } from '../lib/reached.mjs';
+import { createReached, reachedOn, sumOf, SOURCES, RESULTS, SAME_MS, LATE_MS, SLACK_MS, GAP_MS, GAPS_MAX, REACHED_DAYS, MISSED_MAX, COUNT_MAX, REACHED_FILE_MAX_BYTES, ALWAYS, WRONG, NEWS } from '../lib/reached.mjs';
+import { pushableFrom } from '../lib/push-alerts.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
 import { checkLocalAlert, createLocalAlerts, PUSH_PER_HOUR, PUSH_WAIT_MS } from '../lib/local-alerts.mjs';
@@ -215,13 +216,46 @@ test('the server\'s own: counted where the device leg ran, once however often it
   assert.deepEqual(r.nums(), N({ alerts: 3, sent: 1, ntfy: 1, none: 1, critical: 1, criticalNtfy: 1 }));
   await send({ ...bad, ntfy: async () => ({ sent: true }) });
   assert.deepEqual(r.nums(), N({ alerts: 3, sent: 1, ntfy: 2, critical: 1, criticalNtfy: 1 }));
+  const { critical, ntfy, criticalNtfy } = r.reached.proof(NOW); assert.deepEqual([critical, ntfy, criticalNtfy], [1, 2, 1]);
   assert.equal((await send({ counter: () => { throw new Error('x'); } })).sent, true, 'a count never fails an alert');
+});
+// The server's other titles: a wait, a number, a notice, or something smaller that is wrong. `limitFull` is
+// counted by its own sender (limits), as critical. The acks', the board token's and the backup's test go
+// another way and are not counted at all.
+const ORDINARY = ['limitFull', 'credits', 'board', 'jobs', 'services', 'waiting', 'other', 'missedRuns', 'restartCard', 'restartNot', 'updateWaits', 'updatesByDayOff', 'ingestRefused', 'tunnel', 'cardWatch', 'chat',
+  'boardTokenOff', 'boardTokenChanged', 'backupTest', 'ack', 'renew', 'ackPaused', 'verdictPaused'].map(k => NTFY[k]);
+test('the server\'s own "Jarvis is down" is critical at any priority: over an hour late it stays a miss', async () => {
+  const [entry] = pushableFrom([{ key: 'service:session:quill', kind: 'service', text: 'x' }]), down = async wait => {
+    const r = await rig(); let up = false; till(r, at(18, 20));
+    const send = entryAlert({ topic: null, notSent: new Set(), tried: new Map(), clock: () => r.now, send: o => { assert.equal(o.priority, undefined, 'sent as before'); return sendAlert({ ...o, log: () => {}, logError: () => {}, counter: r.reached.server, ntfy: async () => ({ sent: false }), discord: async () => ({ sent: false }), switchedOff: () => true, devices: async () => ({ delivered: up }) }); } });
+    for (let t = 0; t < wait; t += 5) { await send(entry); r.wait(5 * MIN); }
+    up = true; await send(entry); return r;
+  };
+  assert.equal(entry.ntfyTitle, NTFY.leadDown);
+  const r = await down(70), { waits, miss } = r.reached.proof(NOW);
+  assert.deepEqual([r.nums(), waits, miss], [N({ alerts: 1, none: 1, critical: 1 }), true, { at: at(18, 20), source: 'server', critical: true, result: 'none' }]);
+  const soon = await down(30); assert.deepEqual([soon.nums(), short(soon)[2]], [N({ alerts: 1, sent: 1, critical: 1, criticalSent: 1 }), 1], 'one that comes counts as the critical one');
+});
+test('once its script cleared an alert, the next with the same words is another', async () => {
+  const r = await rig(), post = local(r, { took: n => (n >= 2 ? 1 : 0) }); till(r, at(18, 20));
+  const { key } = (await post()).body; r.wait(30 * MIN); r.reached.cleared('local:other:never'); r.reached.cleared(key); r.wait(45 * MIN); await post();
+  assert.deepEqual([r.nums(), r.reached.proof(NOW).waits], [N({ alerts: 2, sent: 1, none: 1 }), true], 'nobody was told of the first');
+  r.reached.landed(key); assert.equal(r.nums().none, 1, 'nor by a later push of the second');
+  // Failed again after the clear: tried on, it is the second one that turns to sent.
+  const K = { source: 'mini', result: 'held', key: 'k' }, two = await rig();
+  two.reached.note(K); two.reached.cleared('k'); two.wait(MIN); two.reached.note(K); two.wait(MIN); two.reached.note({ ...K, result: 'sent' });
+  assert.deepEqual([two.nums(), two.reached.view().last.at], [N({ alerts: 2, sent: 1, held: 1 }), NOW]);
+  // Its own push that was still going at the clear did come.
+  const slow = await rig(); slow.reached.note(K); slow.reached.cleared('k'); slow.wait(MIN); slow.reached.landed('k'); assert.deepEqual(slow.nums(), N({ alerts: 1, sent: 1 }));
 });
 test('of the server\'s own only one that says something is wrong is critical: not the switch\'s own, nor a release\'s', async () => {
   const critical = async o => { const r = await rig(); await sendAlert({ topic: null, title: TITLE, message: BODY, priority: 'high', log: () => {}, logError: () => {}, counter: r.reached.server, ntfy: async () => ({ sent: false }), discord: async () => ({ sent: false }), switchedOff: () => true, devices: async () => ({ delivered: true }), ...o }); assert.equal(r.nums().sent, 1); return r.reached.proof(NOW).critical; };
   for (const ntfyTitle of WRONG) { assert.equal(await critical({ ntfyTitle }), 1, ntfyTitle); assert.equal(await critical({ ntfyTitle, priority: 'default' }), 0, ntfyTitle); }
-  for (const ntfyTitle of [...NEWS, null, 'A title nobody knows']) assert.equal(await critical({ ntfyTitle }), 0, String(ntfyTitle));
-  assert.deepEqual([NEWS.includes(NTFY.discordOff), NEWS.includes(NTFY.release), WRONG.filter(t => NEWS.includes(t) || !Object.values(NTFY).includes(t)), new Set([...WRONG, ...NEWS]).size], [true, true, [], 12]);
+  for (const ntfyTitle of ALWAYS) for (const priority of ['default', 'high']) assert.equal(await critical({ ntfyTitle, priority }), 1, ntfyTitle);
+  for (const ntfyTitle of [...NEWS, ...ORDINARY, null, 'A title nobody knows']) assert.equal(await critical({ ntfyTitle }), 0, String(ntfyTitle));
+  // Every title there is, in one list and only one: a new one is decided on here.
+  assert.deepEqual([...ALWAYS, ...WRONG, ...NEWS, ...ORDINARY].sort(), Object.values(NTFY).sort());
+  assert.deepEqual([ALWAYS.includes(NTFY.leadDown), NEWS.includes(NTFY.discordOff), NEWS.includes(NTFY.release)], [true, true, true]);
   // Every place that sends at high, so that a new one is decided on. (The backup's test goes to a topic of its own.)
   const files = (await readdir(new URL('..', import.meta.url), { recursive: true })).filter(f => f.endsWith('.mjs') && !/^(test|node_modules)\//.test(f)), found = {};
   for (const f of files) { const n = (await readFile(new URL(`../${f}`, import.meta.url), 'utf8')).match(/priority: ['"](high|urgent|max)['"]/g)?.length; if (n) found[f] = n; }
@@ -260,7 +294,7 @@ const till = (r, when) => r.wait(when - r.now);
 const short = (r, since = NOW) => { const p = r.reached.proof(since); return [p.clean, p.alerts, p.critical, p.waits, p.lost]; };
 test('the seven days: each counts when it is over, the first is the one the feeds left on', async () => {
   const r = await rig();
-  assert.deepEqual(r.reached.proof(NOW), { clean: 0, alerts: 0, critical: 0, ntfy: 0, late: 0, waits: false, miss: null, lost: 0, stop: null, today: false });
+  assert.deepEqual(r.reached.proof(NOW), { clean: 0, alerts: 0, critical: 0, ntfy: 0, criticalNtfy: 0, late: 0, waits: false, miss: null, lost: 0, stop: null, today: false });
   r.reached.note(SENT); r.reached.note({ ...LOST, result: 'ntfy' });
   assert.deepEqual([short(r), r.reached.proof(NOW).ntfy], [[0, 2, 1, false, 0], 1], 'by ntfy alone is sent too');
   till(r, at(18, 23, 55)); assert.equal(short(r)[0], 0);

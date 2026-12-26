@@ -95,7 +95,11 @@ test('the seven days done: how many there are, which did not count, and what wen
   assert.equal(done({ clean: 12, ntfy: 3, late: 1, lost: 2, stop }), '12 days with every alert sent. On them and today: 23 alerts, 20 sent to a device and 3 by ntfy alone, 2 critical. 1 alert was sent more than an hour late. 2 days did not count: the count did not run Mon 06-16 from 3:10 PM to 3:31 PM.');
   assert.equal(done({ ntfy: 23, late: 2 }), '7 days with every alert sent. On them and today: 23 alerts, all by ntfy alone, 2 critical. 2 alerts were sent more than an hour late.');
   assert.match(done({ lost: 1, today: true, stop: null }), /^7 days with every alert sent\. On them: 23 alerts, .+ Today does not count: /);
-  assert.match(done({ clean: undefined, ntfy: undefined, late: undefined }), /^7 days .+: 23 alerts, all sent, 2 critical\.$/, 'a server that does not say');
+  // The critical ones by ntfy alone, only when there are any and the line does not say it of all.
+  assert.deepEqual([{ criticalNtfy: 0 }, { criticalNtfy: 1 }, { criticalNtfy: 2 }, { critical: 1, criticalNtfy: 1 }, { critical: 3, criticalNtfy: 3 }].map(o => done({ ntfy: 3, ...o }).split(' by ntfy alone, ').slice(1).join(' | ')),
+    ['2 critical.', '2 critical, 1 of them by ntfy alone.', '2 critical, both by ntfy alone.', '1 critical, by ntfy alone.', '3 critical, all by ntfy alone.']);
+  assert.match(done({ ntfy: 23, criticalNtfy: 2 }), /all by ntfy alone, 2 critical\.$/);
+  assert.match(done({ clean: undefined, ntfy: undefined, criticalNtfy: undefined, late: undefined }), /^7 days .+: 23 alerts, all sent, 2 critical\.$/, 'a server that does not say');
   const so = o => say('days', { state: 'open', why: 'days', day: 3, critical: 0, ...o }).line;
   assert.equal(so({ alerts: 6, ntfy: 1, late: 6 }), 'Day 3 of 7. 6 alerts so far, 5 sent to a device and 1 by ntfy alone. 6 alerts were sent more than an hour late.');
   assert.equal(so({ alerts: 1, ntfy: 1, late: 1 }), 'Day 3 of 7. 1 alert so far, by ntfy alone. 1 alert was sent more than an hour late.');
