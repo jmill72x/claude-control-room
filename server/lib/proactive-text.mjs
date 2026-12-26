@@ -232,8 +232,8 @@ const MIN_MS = 60e3;
 // doubling after each further one up to `backoffMax` times `everyMs`.
 //
 // The session is there to be used up, so `sessionPct` is not the proactive check's own 75
-// (RULES.sessionPct, a heads-up and nothing more). It is 97: past it, one more reading can
-// fill the session, and a new run has nothing left to work with. The count follows the pace
+// (RULES.sessionPct, a heads-up and nothing more). It is 97, by day and by night: past it, one
+// more reading can fill the session, and a new run has nothing left to work with. The count follows the pace
 // (`paceFloors`, paceFloor below): the further short of full the session is heading by its
 // reset, at its last hour's pace, the more builds the wake-up asks for, never more than
 // `buildsMax`. The steps were set from a replay of past sessions, so that a raised count
@@ -249,18 +249,6 @@ export const IDLE = Object.freeze({
   everyMs: 60 * MIN_MS,
   backoffMax: 4
 });
-// REMOVE WITH THE LEAD'S OLD USAGE GATE. Until the lead's own gate stops asking the owner
-// before each agent start from 75% of the session (its next release), a wake-up over 75%
-// at night would have the lead start a run whose card may wait unanswered: a card at night
-// may wait unanswered until morning.
-// So from `fromHour` to `untilHour`, by this machine's clock, the session's stop stays 75.
-// Once that release is live: delete this constant, and sessionBarAt gives IDLE.sessionPct.
-export const NIGHT_SESSION = Object.freeze({ pct: 75, fromHour: 23, untilHour: 7 });
-// The session percent from which no wake-up goes, at a time.
-export function sessionBarAt(at) {
-  const h = new Date(at).getHours();
-  return h >= NIGHT_SESSION.fromHour || h < NIGHT_SESSION.untilHour ? NIGHT_SESSION.pct : IDLE.sessionPct;
-}
 // The builds the wake-up keeps going for a session heading for `heading` percent by its
 // reset (a whole percent; anything else is "not known", and the count is IDLE.builds).
 export const paceFloor = heading => (whole(heading, 0, 100) ? IDLE.paceFloors.find(s => heading < s.under)?.builds ?? IDLE.builds : IDLE.builds);

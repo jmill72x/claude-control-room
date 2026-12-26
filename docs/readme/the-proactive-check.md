@@ -139,7 +139,7 @@ lead** (`source: proactive`, `type: idle`) when all of this holds, each read in 
    wake-up (`approval-wait`; board e7427be1, "Approval cards left waiting"), and a card of
    one of his subagents is said in it.
 2. **There is room**: the usage panel is current, the session limit is under 97%
-   (`IDLE.sessionPct`; 75% from 23:00 to 07:00, below), and
+   (`IDLE.sessionPct`, by day and by night; below), and
    the weekly limit that covers every model (`Weekly · all models`) has a percent that
    is under 90% **now** (`IDLE.weekPct`, the limit warnings' weekly step). Nothing
    else: no projection, no reserve for the days left, no pace. **A model's own weekly
@@ -180,12 +180,10 @@ should end as near full as it can; NEXT.md §204). Three things follow, all in
   reading can fill the session, and a new run has nothing left to work with. The
   proactive check's own "session" heads-up keeps its 75 (`RULES.sessionPct`): the two
   numbers are no longer one.
-- **From 23:00 to 07:00 the stop stays 75%** (`NIGHT_SESSION`, by this machine's clock,
-  whatever `quietHours` says), for as long as the lead's own usage gate asks the owner
-  before each agent start from 75% of the session: a card at night may wait unanswered,
-  and the run with it. **When that gate is gone, delete the
-  constant**; `sessionBarAt(now)` then gives 97 at every hour. The page and the log say
-  the stop of the moment (`sessionBar`, `its bar 75%`).
+- **The night has the same stop as the day.** Until 2026-12-26 it was 75% from 23:00 to
+  07:00, because the lead's own usage gate asked the owner before each agent start from
+  there, and a card at night may wait unanswered. That gate asks for the weekly limits
+  only now. The page and the log say the stop (`sessionBar`, `its bar 97%`).
 - **The build count follows the pace** (`IDLE.paceFloors`, `paceFloor`; `paceNow` in
   `lib/proactive.mjs`). The usage panel's `heading` says where the session ends at its
   last hour's pace ("Room in this session"); the wake-up takes its top figure, so a range
@@ -360,8 +358,7 @@ there starts a build or changes the order.
   approval card, limits not read, the session or the all-models week at its stop, with the reset. Those are said however many builds run.
   The wake-up off, stopped by a kill file, in quiet hours (only when config keeps nights quiet), a run list not read in full,
   and no open item without an ask are said only below the count it keeps going (`floor`: 2, or 3 or 4 by the session's pace), since only then would it have asked.
-  The session's stop it says is the one of the moment (`sessionBar`: 97%, and 75% from 23:00 to 07:00), and a time the session would reach its
-  stop is left out when the stop is another by then (`stopOfNow`), so Before bed never gives a time beside the wrong percent.
+  The session's stop it says is the wake-up's own (`sessionBar`: 97%, at every hour).
 - **No reason is guessed.** A device that isn't paired, a server from before this, or an answer older than 5 minutes gives the count
   and the titles alone. A run with no known kind, or a list cut short, gives no count.
 - **Where the session is heading** stands above the two percents: "Where the session is heading, from its last hour", above.

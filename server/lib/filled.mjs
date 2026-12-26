@@ -36,6 +36,9 @@ const finite = v => typeof v === 'number' && Number.isFinite(v);
 // The words the minutes go under. The page's words for them are web/src/lib/orbit/filled.js's, and
 // web/test/orbit-filled.test.js holds the two together. A new reason: add it here and there, and
 // its state to REASON_OF; a state with no word yet counts under `other`, so the sum holds.
+// `night` is no reason any more: the session had a lower stop at night until 2026-12-26. The word
+// stays while the file may hold a day counted under it (FILLED_DAYS) and can go after that, here,
+// in the page's words and in the README's table.
 export const REASONS = Object.freeze(['card', 'session', 'night', 'week', 'nothing', 'room', 'quiet', 'off', 'unread', 'other']);
 export const BUSY = 'busy';
 const KEYS = Object.freeze([BUSY, ...REASONS]);
@@ -58,9 +61,7 @@ export function reasonNow({ sessions, usage, todos, approvals = [], rule = null,
   if (builds === null) return null;
   if (builds >= IDLE.builds) return BUSY;
   const found = idleCheck({ sessions, usage, todos, approvals, now });
-  // The session's stop is lower at night for as long as sessionBarAt says so. `night` is only what
-  // that lower stop held: at the day's stop the session is full by night too.
-  if (found.state === 'session-high') return found.pct >= IDLE.sessionPct ? 'session' : 'night';
+  if (found.state === 'session-high') return 'session';
   if (found.state === 'idle') return Object.hasOwn(RULE_OF, rule ?? '') ? RULE_OF[rule] : 'room';
   return Object.hasOwn(REASON_OF, found.state) ? REASON_OF[found.state] : 'other';
 }

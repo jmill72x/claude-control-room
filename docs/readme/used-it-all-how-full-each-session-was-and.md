@@ -18,7 +18,7 @@ Three places, one question: did the work use the session up, and if not, what wa
 |---|---|---|
 | `card` | on a card | the lead waits on an approval |
 | `session` | on a full session | the session is at its stop (97%), by day or night |
-| `night` | on the session's lower stop at night | it is at the lower stop from 23:00 to 07:00 and under the day's 97%, for as long as there is a lower one |
+| `night` | on the session's lower stop at night | nothing new: until 2026-12-26 the session had a lower stop from 23:00 to 07:00. The word is for the days counted then, and can go once they have left the file |
 | `week` | on the weekly stop | a weekly limit is at its stop |
 | `nothing` | with nothing ready | no open item without a question for the owner |
 | `room` | with room, and no build started | nothing was in the way. A lead that is offline counts here: the idle check has no word for that |

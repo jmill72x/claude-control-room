@@ -129,12 +129,9 @@ test('each reason the check gives has its word', () => {
   assert.equal(why({ approvals: [own] }), 'card');
   assert.equal(why({ approvals: [{ ...own, own: false, run: 'Quill' }] }), 'room', 'a run\'s own card holds nobody else');
   assert.equal(why({ usage: usage(97) }), 'session');
-  assert.equal(why({ usage: usage(96) }), 'room', 'by day the session holds nothing under 97');
-  assert.equal(why({ usage: usage(80), now: at(3, 23, 30) }), 'night');
-  assert.equal(why({ usage: usage(80), now: at(3, 6, 59) }), 'night');
-  // At the day's own stop the session is full, by night too.
-  for (const [pct, want] of [[96, 'night'], [97, 'session'], [98, 'session'], [100, 'session']]) assert.equal(why({ usage: usage(pct), now: at(3, 23, 30) }), want, `${pct}% at 23:30`);
-  assert.equal(why({ usage: usage(80), now: at(3, 7) }), 'room');
+  // One stop at every hour. `night` is a word of the days already counted: nothing new goes under it.
+  for (const now of [at(3), at(3, 23, 30), at(3, 6, 59)]) for (const [pct, want] of [[80, 'room'], [96, 'room'], [97, 'session'], [100, 'session']]) assert.equal(why({ usage: usage(pct), now }), want, `${pct}% at ${new Date(now).toTimeString()}`);
+  assert.ok(REASONS.includes('night'), 'still read from the file');
   assert.equal(why({ usage: usage(20, 90) }), 'week');
   assert.equal(why({ usage: { status: 'stale', data: null } }), 'unread');
   assert.equal(why({ todos: null }), 'unread');

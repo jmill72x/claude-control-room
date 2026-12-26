@@ -262,7 +262,7 @@ be used up", under "The idle wake-up"). The session's own `pace` is as it was.
   "between 35% and 60%" (`HEADING_RANGE_PTS`). Further apart: nothing. A replay over the history's finished sessions set
   these: a single figure was close when the hour ran evenly, and far off when it didn't.
 - **At 100% or more** it says about when: "it would be full at about 3:10 PM", from when to when if the thirds are over 20 minutes apart, and
-  "could be full as early as" when only the fastest gets there. It takes the pace as going on past the session's stop (97%, and 75% from 23:00 to 07:00), where JarvisOS asks for
+  "could be full as early as" when only the fastest gets there. It takes the pace as going on past the session's stop (97%), where JarvisOS asks for
   no more builds, so the session may well end short of full. The line below it gives that stop.
 - **Nothing is said** in the first hour of a window (nor its first tenth, should windows get longer): the pace of an hour the
   window doesn't have would be a guess. Nor with no known window length or reset, with two polls in a row missed in the hour, after a reset

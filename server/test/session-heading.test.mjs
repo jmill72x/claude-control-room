@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { sessionHeading, HEADING_GAP_MS } from '../lib/pace.mjs';
 import { buildUsagePanel } from '../lib/usage-panel.mjs';
 import { buildRoom } from '../lib/build-room.mjs';
-import { IDLE, NIGHT_SESSION, sessionBarAt } from '../lib/proactive-text.mjs';
+import { IDLE } from '../lib/proactive-text.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, W = 5 * HOUR;
 const START = Date.UTC(2026, 9, 21, 9, 0), END = START + W;
@@ -140,16 +140,11 @@ test('the usage panel gives it for the session alone and leaves the session\'s p
   assert.equal(Object.hasOwn(buildUsagePanel({ parsed, records: past.slice(-3), now: past.at(-1).t }).limits[1], 'heading'), false);
   const room = (status, limits) => buildRoom({ sessions: null, usage: { status, data: { limits } }, now: past.at(-1).t }).heading;
   assert.deepEqual(room('ok', [week, session]), session.heading);
-  // The stop is the wake-up's own at that hour (sessionBarAt: the night's 75 or the day's 97, by
-  // the time zone the suite runs in), not reached here.
-  const bar = sessionBarAt(past.at(-1).t);
-  assert.ok([IDLE.sessionPct, NIGHT_SESSION.pct].includes(bar) && session.pct < bar && session.heading.stopFrom === null && session.heading.stopBy === null);
-  const steep = run(150, m => m / 2.5);
-  const [, up] = buildUsagePanel({ parsed: { limits: steep.at(-1).limits }, records: [rec(START - 5 * MIN, 50, START), ...steep], now: steep.at(-1).t }).limits;
-  assert.ok(Math.abs((up.heading.stopFrom - START) / MIN - bar * 2.5) < 0.01, '24 points an hour: the stop is its percent times 2.5 minutes in');
-  // The same window by this machine's clock: read at 12:30 the stop is the day's 97, read at
-  // 00:30 the night's 75 (NEXT §204).
-  for (const [hour, stop] of [[10, 97], [22, 75]]) {
+  // The stop is the wake-up's own, not reached here.
+  const stop = IDLE.sessionPct;
+  assert.ok(session.pct < stop && session.heading.stopFrom === null && session.heading.stopBy === null);
+  // 24 points an hour: the stop is its percent times 2.5 minutes in, read at 12:30 or at 00:30.
+  for (const hour of [10, 22]) {
     const from = new Date(2026, 9, 21, hour, 0).getTime();
     const recs = Array.from({ length: 31 }, (_, i) => rec(from + i * 5 * MIN, i * 2, from + W));
     const [, read] = buildUsagePanel({ parsed: { limits: recs.at(-1).limits }, records: [rec(from - 5 * MIN, 50, from), ...recs], now: recs.at(-1).t }).limits;

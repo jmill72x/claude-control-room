@@ -5,7 +5,7 @@ Jeff asked on 12-24 that a session with builds going should end as near full as 
 **What changed**
 
 - **The session's stop is 97%, not 75** (`IDLE.sessionPct`): above 97 the session is about one reading from full.
-- **From 23:00 to 07:00 the stop stays 75** (`NIGHT_SESSION`, one constant, with the reason and "delete me" beside it). The lead's own usage gate still asks Jeff before each agent start from 75% of the session, and a card at night may wait unanswered. **When the jarvis release without that gate is live: delete `NIGHT_SESSION`, make `sessionBarAt` return `IDLE.sessionPct`, and take out the three tests that name it** (`proactive-idle`, `build-room`, `session-heading`).
+- **From 23:00 to 07:00 the stop stayed 75** (`NIGHT_SESSION`), while the lead's own usage gate still asked before each agent start from 75% of the session. **Gone since 2026-12-26:** `2026-12-26-the-nights-stop.md` in this folder. What this section says of the night's 75 is how it was.
 - **The build count follows the pace.** With the session heading for under 85% by its reset the wake-up goes below 3 builds, under 60% below 4, never more. It reads the usage panel's `heading` (§170), its top figure. With no heading, or a limit in the way, the count is 2 as before.
 - **The wake-up says it:** "At the last hour's pace the session is heading for 58% by its reset, so the build count is 4, not 2." One whole percent; the count is worked out from it wherever it is needed and is never a field.
 - **The page needed nothing:** Up next and Before bed already say the server's `floor` and `sessionBar`, which are now the moment's.
@@ -23,9 +23,6 @@ Jeff asked on 12-24 that a session with builds going should end as near full as 
 **Not done, or open**
 
 - **The lead's own rules still say 75** (his style file and the gate in his repo). This change wakes him; what he does then is his.
-- **By day each agent start from 75% still raises the gate's card** until that release. Jeff is asked more often between 75% and 97% than before.
-- **Before bed before 23:00 says nothing of the night's 75.** A time the session would reach its stop is left out when the stop is another by then (`stopOfNow`), so no line is wrong, but the night's lower stop is not announced. It ends with the constant.
-- **"Keep building until the reset" (§202) and the night's 75 don't know each other.** With that switch on, the gate asks for no card, so the night's 75 holds more than it must. One line once both are on main, if the constant is still there.
 - **The pushes at 80% and 95% of the session are as they were.**
 
 **After Ultron's read (12-24, the code fit, two mediums and three lows), a second round:**

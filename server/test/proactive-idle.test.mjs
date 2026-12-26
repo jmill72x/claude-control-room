@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { idleCheck, createProactive, readProactiveConfig, proactiveStart, cleanState, STATE_VERSION, heldWords, spanWords, HELD_STATES, answersWakeUp, PARTIAL_TELL_MS } from '../lib/proactive.mjs';
-import { checkIdle, idleText, IDLE, RULES, NIGHT_SESSION, sessionBarAt, paceFloor } from '../lib/proactive-text.mjs';
+import { checkIdle, idleText, IDLE, RULES, paceFloor } from '../lib/proactive-text.mjs';
 import { WEEKLY_STEPS } from '../lib/limit-warnings.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -187,7 +187,7 @@ test('the wake-up says where the session is heading, and the count only when the
   assert.match(said({ session: 96 }), /Session at 96%;/);
 });
 
-test('through the check: two builds live and the session heading for 40% brings a wake-up that says so; at 82% by day one goes, at night none', async () => {
+test('through the check: two builds live and the session heading for 40% brings a wake-up that says so; at 82% they go by day and by night, at 97% none', async () => {
   const h = harness({ start: at(18, 19), idle: { on: true, quietHours: false } });
   h.world.sessions = sessions({ runs: builds(2) });
   const reset = more => ({ resetsAt: new Date(at(18, 23, 30)).toISOString(), ...more });
@@ -206,16 +206,19 @@ test('through the check: two builds live and the session heading for 40% brings 
   h.world.usage = usage([{ label: SESSION, pct: 82, ...reset(), heading: { endsAt: at(18, 23, 30), pct: 82, low: 82, high: 82, fullFrom: null, fullBy: null } }, limits()[1]]);
   await h.run(at(18, 22, 55));
   assert.ok(h.calls.length > 1 && h.calls.slice(1).every(c => c.fields.session === 82 && c.fields.heading === 82 && c.fields.builds === 1));
-  // From 23:00 the night's stop holds it, and says its own bar; from 07:00 it goes again.
+  // And at night, by the same stop: they go on past 23:00 at 82%, and stop at 97%.
   const before = h.calls.length;
   h.world.usage = usage([{ label: SESSION, pct: 82, resetsAt: new Date(at(19, 9)).toISOString() }, limits()[1]]);
-  await h.run(at(19, 6, 59));
-  assert.equal(h.calls.length, before, 'none from 23:00 to 07:00');
+  await h.run(at(19, 4));
+  const night = h.calls.slice(before);
+  assert.ok(night.length > 0 && night.every(c => c.fields.session === 82) && night.some(c => new Date(c.at).getHours() < 7), JSON.stringify(times(h)));
+  assert.equal(h.logs.filter(l => l.includes('is held (session-high)')).length, 0);
+  h.world.usage = usage([{ label: SESSION, pct: 97, resetsAt: new Date(at(19, 9)).toISOString() }, limits()[1]]);
+  const full = h.calls.length;
+  await h.run(at(19, 8, 55));
+  assert.equal(h.calls.length, full);
   assert.equal(h.state(), 'session-high');
-  assert.ok(h.logs.some(l => l.endsWith('is held (session-high): the session limit at 82%, its bar 75%')));
-  await h.run(at(19, 7, 10));
-  assert.equal(h.calls.length, before + 1);
-  assert.equal(h.calls.at(-1).fields.session, 82);
+  assert.ok(h.logs.some(l => l.endsWith('is held (session-high): the session limit at 97%, its bar 97%')));
 });
 
 // A wake-up that went with two or more builds live asked for more than the room always has. Its
@@ -303,17 +306,12 @@ test('a wake-up to an idle room keeps its back-off, whatever ran before', async 
   assert.equal(h.logs.filter(l => l.startsWith(AGAIN)).length, 0);
 });
 
-test('at night the session\'s stop stays 75 while the lead\'s old gate stands; by day it is 97', () => {
-  assert.deepEqual(NIGHT_SESSION, { pct: 75, fromHour: 23, untilHour: 7 });
-  assert.ok(Object.isFrozen(NIGHT_SESSION));
-  const state = (h, min, session) => idleCheck({ sessions: sessions(), usage: usage(limits({ session })), todos: BOARD, now: at(18, h, min) });
-  for (const [h, min, bar] of [[22, 59, 97], [23, 0, 75], [0, 0, 75], [3, 30, 75], [6, 59, 75], [7, 0, 97], [12, 0, 97], [19, 42, 97]]) {
-    assert.equal(sessionBarAt(at(18, h, min)), bar, `${h}:${min}`);
-    assert.equal(state(h, min, bar - 0.1).state, 'idle', `${h}:${min} under`);
-    assert.deepEqual(state(h, min, bar), { state: 'session-high', pct: bar, bar }, `${h}:${min} at`);
-    assert.equal(state(h, min, 82).state, bar === 75 ? 'session-high' : 'idle', `${h}:${min} at 82%`);
+test('the session\'s stop is 97 at every hour, by night as by day', () => {
+  const state = (h, session) => idleCheck({ sessions: sessions(), usage: usage(limits({ session })), todos: BOARD, now: at(18, h, 30) });
+  for (let h = 0; h < 24; h++) {
+    for (const pct of [75, 82, 96.9]) assert.equal(state(h, pct).state, 'idle', `${h}:30 at ${pct}%`);
+    assert.deepEqual(state(h, 97), { state: 'session-high', pct: 97, bar: 97 }, `${h}:30 at 97%`);
   }
-  assert.equal(heldWords({ state: 'session-high', pct: 80.04, bar: 75 }), 'the session limit at 80%, its bar 75%');
   assert.equal(heldWords({ state: 'session-high', pct: 98.26, bar: 97 }), 'the session limit at 98.3%, its bar 97%');
 });
 

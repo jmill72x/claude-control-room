@@ -20,7 +20,7 @@ The owner wants a session used up when there is work, and nothing on the page sa
 **Open**
 
 - **"Always something ready" (build 46, not on main yet; its section will be 207) may bring the idle check a new state.** Until it has a word (README says where) its minutes read "for other reasons"; none are lost.
-- **When `NIGHT_SESSION` goes (§204),** the `night` reason simply stops occurring. Keep the word for a week, for the days already counted.
+- **The `night` reason no longer occurs** since 2026-12-26 (`2026-12-26-the-nights-stop.md`). The word stays for the days already counted and can go from 2027-01-04 on.
 - **Look at after a week:** whether the largest reason is one of the other builds' to fix.
 
 **After Ultron's read (12-24, a GO with these to fix), a second round:**

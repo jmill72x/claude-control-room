@@ -25,7 +25,7 @@ import { isQuiet, keyHash, jobName, QUIET_START_HOUR, QUIET_END_HOUR } from './e
 import { ruleFor, windowOf, SESSION_STEPS, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { distinctHeals, UNCOUNTED } from './heal.mjs';
 import { isDueDate } from '../todos.mjs';
-import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX, sessionBarAt, paceFloor } from './proactive-text.mjs';
+import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX, paceFloor } from './proactive-text.mjs';
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 import { readGate } from './usage-gate.mjs';
@@ -340,9 +340,8 @@ export function expiryHits({ keys, now }) {
 //   usage-not-current     the usage panel was not read this pass, or has no session
 //                         limit, or no all-models weekly limit with a percent (Ultron's
 //                         L1, 11-19)
-//   session-high          the session limit is at its stop or over (sessionBarAt:
-//                         IDLE.sessionPct, the night's own while NIGHT_SESSION stands;
-//                         with its `pct` and that `bar`)
+//   session-high          the session limit is at its stop or over (IDLE.sessionPct; with
+//                         its `pct` and that `bar`)
 //   week-high             the weekly limit that covers every model is at IDLE.weekPct or
 //                         over now (Jeff, 11-21: no projection, no reserve, no pace);
 //                         `limit` is its name (lib/limit-warnings.mjs, ruleFor) and pct,
@@ -415,7 +414,7 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   return fields.workable === 0 ? { state: 'no-work' } : { state: 'idle', fields };
 }
 
-// The session's stop at `now`, and the build count the pace gives (NEXT §204):
+// The session's stop, and at `now` the build count the pace gives (NEXT §204):
 // { bar, heading, floor }. `heading` is where the session ends at its last hour's pace, a
 // whole percent: the top of the usage panel's own `heading` (lib/pace.mjs, sessionHeading:
 // the fastest third of the hour, so the count rises only when even that falls short), or
@@ -423,7 +422,7 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
 // over, or a limit would hold the wake-up anyway. `floor` is then IDLE.builds: the count
 // rises only where a wake-up can go, so two builds at a held limit still read as enough.
 export function paceNow(usage, now) {
-  const bar = sessionBarAt(now);
+  const bar = IDLE.sessionPct;
   const gate = readGate(usage);
   const h = gate.state === 'ok' && gate.session.pct < bar && gate.all.pct < IDLE.weekPct ? gate.session.heading : null;
   const heading = isObject(h) && finite(h.high) && h.high >= 0 && finite(h.endsAt) && h.endsAt > now ? Math.round(Math.min(100, h.high)) : null;
