@@ -13,7 +13,8 @@ import { createECDH, randomBytes } from 'node:crypto';
 import {
   checkLocalAlert, checkLocalAlertClear, createLocalAlerts, cleanTitle, cleanBody, cut, proxyHeaderOf, alertKey,
   LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX, TITLE_MAX, BODY_MAX, DEDUPE_MS, PER_HOUR, HOUR_MS, KEEP_MS, KEEP_MAX, WITHHELD_TITLE,
-  JARVIS_DOWN_RESERVE, PUSH_PER_HOUR, PUSH_PER_DAY, PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY, PUSH_PER_KEY_HOUR, PUSH_PER_KEY_DAY, DAY_MS, KILL_FILE, PUSH_WAIT_MS
+  JARVIS_DOWN_RESERVE, PUSH_PER_HOUR, PUSH_PER_DAY, PUSH_PER_KEY_HOUR, PUSH_PER_KEY_DAY, DAY_MS, KILL_FILE, PUSH_WAIT_MS,
+  DOWN_REPEAT_HOUR, DOWN_REPEAT_DAY, DOWN_PER_HOUR, DOWN_PER_DAY, DOWN_PER_HOUR_LATE, HELD_CHECK_MS, HELD_RETRY_MS
 } from '../lib/local-alerts.mjs';
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
 import { listenIngestSocket } from '../lib/ingest-socket.mjs';
@@ -240,32 +241,34 @@ test('the kill file stops every push and nothing else: the alert is still taken 
   assert.equal((await e.s.post(value({ body: 'MARKER next' }))).body.push, 'on');
 });
 
-test('pushes are capped below the intake, 3 an hour and 12 a day, with jarvis-down\'s own reserve; capped alerts are still shown', async () => {
-  assert.deepEqual([PUSH_PER_HOUR, PUSH_PER_DAY, PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY], [3, 12, 1, 3]);
+test('pushes are capped below the intake, 2 an hour and 9 a day, and jarvis-down\'s apart from them; capped alerts are still shown', async () => {
+  assert.deepEqual([PUSH_PER_HOUR, PUSH_PER_DAY, DOWN_REPEAT_HOUR, DOWN_REPEAT_DAY, DOWN_PER_HOUR, DOWN_PER_DAY, DOWN_PER_HOUR_LATE], [2, 9, 2, 8, 3, 12, 1]);
   const e = store({ push: 'record' });
-  // Other kinds: 2 an hour (one of the 3 is kept for jarvis-down).
+  // Other kinds: 2 an hour.
   assert.equal((await e.s.post(other({ title: 'o1' }))).body.push, 'on');
   assert.equal((await e.s.post(other({ title: 'o2' }))).body.push, 'on');
   const third = await e.s.post(other({ title: 'o3' }));
   assert.equal(third.status, 200);
   assert.equal(third.body.push, 'capped');
-  assert.ok(e.logs.at(-1).endsWith('not pushed: over the push limit (3 an hour, 12 a day)'));
-  // jarvis-down still has its one.
+  assert.ok(e.logs.at(-1).endsWith('not pushed: over the push limit (2 an hour, 9 a day)'));
+  assert.equal('held' in third.body, false, 'another kind is not kept to go later');
+  // jarvis-down has its own.
   assert.equal((await e.s.post(value())).body.push, 'on');
-  assert.equal((await e.s.post(value({ title: 'Jarvis started degraded' }))).body.push, 'capped', '3 in the hour now, for any kind');
-  assert.equal(e.pushed.length, 3);
-  assert.equal(e.s.view(e.c.t).length, 5, 'every one is on the page');
-  // The hour rolls; the day keeps counting: 12 a day, 3 of them jarvis-down's.
+  assert.equal((await e.s.post(value({ title: 'Jarvis started degraded' }))).body.push, 'on');
+  assert.equal((await e.s.post(value({ title: 'Jarvis up but not ready' }))).body.push, 'capped', 'a third of one outage in the hour');
+  assert.equal(e.pushed.length, 4);
+  assert.equal(e.s.view(e.c.t).length, 6, 'every one is on the page');
+  // The hour rolls; the day keeps counting, for each of the two apart.
   const day = store({ push: 'record' });
   let others = 0;
   for (let h = 0; h < 8; h++) {
     for (let i = 0; i < 2; i++) if ((await day.s.post(other({ title: `h${h} n${i}` }))).body.push === 'on') others++;
     day.c.t += HOUR_MS;
   }
-  assert.equal(others, PUSH_PER_DAY - PUSH_RESERVE_DAY, 'other kinds stop at 9 a day');
-  for (let i = 0; i < 4; i++) {
+  assert.equal(others, PUSH_PER_DAY, 'other kinds stop at 9 a day');
+  for (let i = 0; i < 10; i++) {
     const r = await day.s.post(value({ title: `down ${i}` }));
-    assert.equal(r.body.push, i < PUSH_RESERVE_DAY ? 'on' : 'capped', `jarvis-down ${i}`);
+    assert.equal(r.body.push, i < DOWN_REPEAT_DAY ? 'on' : 'capped', `jarvis-down ${i}`);
     day.c.t += HOUR_MS;
   }
   // A day after the first push, room again.
@@ -355,7 +358,7 @@ test('at most 10 are taken in any hour, 2 of them kept for jarvis-down; one over
   assert.equal((await e.s.post(value())).status, 200);
   assert.equal((await e.s.post(value({ title: 'Jarvis started degraded' }))).status, 200);
   assert.equal((await e.s.post(value({ title: 'Jarvis down a third way' }))).status, 429, 'the hour is full for every kind');
-  assert.equal(e.pushed.length, pushesBefore + 1, 'the refused ones are never pushed (and the push cap holds the second)');
+  assert.equal(e.pushed.length, pushesBefore + 2, 'the refused ones are not pushed');
   for (let i = 0; i < 5; i++) assert.equal((await e.s.post(other({ title: `more ${i}` }))).status, 429);
   assert.equal(e.logs.filter(l => /over the hour's limit/.test(l)).length, 1, 'refusals are logged once a minute');
   // Refused ones are not counted: room comes back as soon as the first leaves the hour.
@@ -399,18 +402,18 @@ test('alerts are kept 24 hours after they were last seen, at most 20 of them, th
 
 test('with push off the alert is still shown; a push that throws or hangs never fails the post', async () => {
   const off = store();
-  assert.deepEqual((await off.s.post(value())).body, { ok: true, id: ID, key: KEY, push: 'off', devices: { tried: 0, reached: 0 } });
+  assert.deepEqual((await off.s.post(value())).body, { ok: true, id: ID, key: KEY, push: 'off', devices: { tried: 0, reached: 0 }, held: true });
   assert.match(off.logs[0], /push is off$/);
   assert.equal(off.s.view(off.c.t).length, 1);
   const offService = store({ push: async () => ({ tried: 0, reached: 0, off: true }) });
   assert.equal((await offService.s.post(value())).body.push, 'off');
   const broken = store({ push: () => { throw Object.assign(new Error('MARKER'), { code: 'EBROKEN' }); } });
-  assert.deepEqual((await broken.s.post(value())).body, { ok: true, id: ID, key: KEY, push: 'failed', devices: { tried: 0, reached: 0 } });
+  assert.deepEqual((await broken.s.post(value())).body, { ok: true, id: ID, key: KEY, push: 'failed', devices: { tried: 0, reached: 0 }, held: true });
   assert.ok(broken.logs.some(l => l === 'local-alert: the push failed (EBROKEN)'));
   assert.ok(!broken.logs.join('\n').includes('MARKER'));
   const hangs = store({ push: () => new Promise(() => {}), pushWaitMs: 30 });
   const started = Date.now();
-  assert.deepEqual((await hangs.s.post(value())).body, { ok: true, id: ID, key: KEY, push: 'pending', devices: { tried: 0, reached: 0 } });
+  assert.deepEqual((await hangs.s.post(value())).body, { ok: true, id: ID, key: KEY, push: 'pending', devices: { tried: 0, reached: 0 }, held: true });
   assert.ok(Date.now() - started < 1000);
   assert.equal(hangs.s.view(hangs.c.t).length, 1);
   // Odd counts from the push are read as numbers or nothing.
@@ -606,9 +609,9 @@ test('the "cleared" line is logged at most once a minute, and the clears held in
     setTimer: (fn, ms) => { const t = { fn, ms, unrefd: false, unref() { this.unrefd = true; } }; timers.push(t); return t; },
     clearTimer: t => { if (t) cleared.push(t); }
   });
-  const line = `local-alert: jarvis-down alert ${ID} cleared (its caller says the condition ended)`;
-  const count = n => `local-alert: ${n} more clear${n === 1 ? '' : 's'} in the last minute, not logged one by one: jarvis-down ${ID} (${n})`;
-  const loop = async n => { for (let i = 0; i < n; i++) { await e.s.post(value()); assert.equal(e.s.clear({ key: KEY }).body.cleared, true); } };
+  const line = `local-alert: other alert ${ID} cleared (its caller says the condition ended)`;
+  const count = n => `local-alert: ${n} more clear${n === 1 ? '' : 's'} in the last minute, not logged one by one: other ${ID} (${n})`;
+  const loop = async n => { for (let i = 0; i < n; i++) { await e.s.post(other()); assert.equal(e.s.clear({ key: alertKey('other', other().title) }).body.cleared, true); } };
   const clearLines = () => e.logs.filter(l => l.includes(' clear'));
   // One clear alone: its line, and no timer.
   await loop(1);
@@ -704,7 +707,7 @@ const twoClocks = () => {
 test('the push caps run on the monotonic clock: a wall clock set forward doesn\'t open them, one set back doesn\'t hold them shut (L2)', async () => {
   const c = twoClocks();
   const e = store({ c, push: 'record' });
-  const flap = async () => { const r = await e.s.post(lapsed()); e.s.clear({ key: alertKey('jarvis-down', LAPSED) }); return r.body.push; };
+  const flap = async () => { const r = await e.s.post(lapsed()); e.s.clear({ key: LAPSED_KEY }); return r.body.push; };
   assert.equal(await flap(), 'on');
   c.m += MIN; c.t += MIN;
   assert.equal(await flap(), 'on');
@@ -722,7 +725,7 @@ test('the push caps run on the monotonic clock: a wall clock set forward doesn\'
   Date.now = () => wallT;
   try {
     const d = createLocalAlerts({ log: () => {}, push: () => () => ({ tried: 1, reached: 1 }) });
-    const dflap = async () => { const r = await d.post(lapsed()); d.clear({ key: alertKey('jarvis-down', LAPSED) }); return r.body.push; };
+    const dflap = async () => { const r = await d.post(lapsed()); d.clear({ key: LAPSED_KEY }); return r.body.push; };
     assert.deepEqual([await dflap(), await dflap(), await dflap()], ['on', 'on', 'capped']);
     wallT += 2 * HOUR_MS;
     assert.equal(await dflap(), 'capped', 'a wall clock moved on opens nothing');
@@ -818,10 +821,11 @@ test('a clear leaves the push caps and pushes nothing, so a condition that flaps
 // ---- one alert's own push cap (board 95e175f6, Ultron's 11-28 L2) ----
 
 const KEY_LINE = 'not pushed: over this alert\'s own push limit (2 an hour, 4 a day)';
-const SHARED_LINE = 'not pushed: over the push limit (3 an hour, 12 a day)';
+const SHARED_LINE = 'not pushed: over the push limit (2 an hour, 9 a day)';
+const DOWN_LINE = 'not pushed: over the limit for jarvis-down pushes; it goes when there is room, if it is still raised';
 const LAPSED = 'Claude Code\'s login on the mini has lapsed';
-const lapsed = (over = {}) => value({ title: LAPSED, body: 'MARKER the login lapsed', ...over });
-const LAPSED_KEY = alertKey('jarvis-down', LAPSED);
+const lapsed = (over = {}) => value({ kind: 'other', title: LAPSED, body: 'MARKER the login lapsed', ...over });
+const LAPSED_KEY = alertKey('other', LAPSED);
 // One relapse: raised, then cleared by its caller when the login comes back.
 const relapse = async e => {
   const r = await e.s.post(lapsed());
@@ -833,7 +837,7 @@ const takenLine = e => e.logs.filter(l => / alert [0-9a-f]{12} taken/.test(l)).a
 
 test('one alert pushes at most 2 an hour and 4 a day; past that it is held, shown, and logged as its own limit', async () => {
   assert.deepEqual([PUSH_PER_KEY_HOUR, PUSH_PER_KEY_DAY], [2, 4]);
-  assert.ok(PUSH_PER_KEY_HOUR < PUSH_PER_HOUR && PUSH_PER_KEY_DAY < PUSH_PER_DAY, 'inside the shared caps, so one alert always leaves some of them');
+  assert.ok(PUSH_PER_KEY_DAY < PUSH_PER_DAY, 'inside the day\'s shared cap, so one alert always leaves some of it');
   const e = store({ push: 'record' });
   const outcomes = [];
   for (let i = 0; i < 4; i++) {
@@ -842,7 +846,7 @@ test('one alert pushes at most 2 an hour and 4 a day; past that it is held, show
   }
   assert.deepEqual(outcomes, ['on', 'on', 'capped', 'capped'], 'a login that flaps every 10 minutes: two pushes in the hour');
   assert.equal(e.pushed.length, 2);
-  assert.equal(takenLine(e), `local-alert: jarvis-down critical alert ${LAPSED_KEY.slice(-12)} taken; ${KEY_LINE}`);
+  assert.equal(takenLine(e), `local-alert: other critical alert ${LAPSED_KEY.slice(-12)} taken; ${KEY_LINE}`);
   assert.ok(!e.logs.join('\n').includes('lapsed'), 'no log line holds the title');
   // Held, not hidden: the capped post is on the page until its caller clears it.
   const held = await e.s.post(lapsed());
@@ -868,19 +872,17 @@ test('one alert pushes at most 2 an hour and 4 a day; past that it is held, show
   assert.equal((await relapse(e)).body.push, 'on');
 });
 
-test('while one jarvis-down alert is held by its own cap, a different jarvis-down alert still pushes', async () => {
+test('an alert at its own cap leaves the day\'s to the others, and a jarvis-down alert is never behind it', async () => {
   const e = store({ push: 'record' });
   for (let i = 0; i < 3; i++) {
     await relapse(e);
     e.c.t += 5 * MIN;
   }
-  assert.equal(e.pushed.length, 2, 'the flapping login took two of the hour\'s three');
+  assert.equal(e.pushed.length, 2, 'the flapping login took the hour\'s two');
   const failed = await e.s.post(value());
-  assert.equal(failed.body.push, 'on', '"Jarvis failed to start" gets the third');
+  assert.equal(failed.body.push, 'on', '"Jarvis failed to start" goes all the same');
   assert.deepEqual(e.pushed.map(a => a.title), [LAPSED, LAPSED, 'Jarvis failed to start']);
-  // The board's case: a login that lapses and comes back every hour, all day. Without the
-  // key's own cap its 12 relapses used the day's 12 pushes, so a "Jarvis failed to start"
-  // late that day was capped and never pushed.
+  // The board's case: a login that lapses and comes back every hour, all day.
   const day = store({ push: 'record' });
   const outcomes = [];
   for (let h = 0; h < 12; h++) {
@@ -899,15 +901,14 @@ test('while one jarvis-down alert is held by its own cap, a different jarvis-dow
   assert.ok(o.logs.at(-1).endsWith(KEY_LINE));
 });
 
-test('one alert\'s count outlives its entry: a clear, a jarvis-back and the keep limit leave it, and a held push is never counted', async () => {
+test('one alert\'s count outlives its entry: a clear and the keep limit leave it, and a held push is never counted', async () => {
   const e = store({ push: 'record' });
   await relapse(e);
   e.c.t += MIN;
   await e.s.post(lapsed());
-  // jarvis-back ends the entry, not the count.
+  // A clear ends the entry, not the count.
   e.c.t += MIN;
-  await e.s.post(checkLocalAlert({ title: 'Jarvis is answering again', kind: 'jarvis-back', severity: 'info' }).value);
-  assert.ok(!e.s.view(e.c.t).some(a => a.key === LAPSED_KEY), 'resolved');
+  assert.equal(e.s.clear({ key: LAPSED_KEY }).body.cleared, true);
   e.c.t += MIN;
   assert.equal((await e.s.post(lapsed())).body.push, 'capped');
   // Its day's four pushed, then pushed out of the store by KEEP_MAX newer alerts: its
@@ -919,7 +920,7 @@ test('one alert\'s count outlives its entry: a clear, a jarvis-back and the keep
   }
   await k.s.post(lapsed());
   for (let i = 0; i < KEEP_MAX; i++) {
-    k.c.t += 7 * MIN;
+    k.c.t += 9 * MIN;
     await k.s.post(other({ title: `filler ${i}` }));
   }
   assert.ok(!k.s.view(k.c.t).some(a => a.key === LAPSED_KEY), 'forgotten');
@@ -929,41 +930,36 @@ test('one alert\'s count outlives its entry: a clear, a jarvis-back and the keep
   assert.equal(late.body.push, 'capped');
   assert.ok(k.logs.at(-1).endsWith(KEY_LINE));
   // A held push takes none of the shared slots: after the login's two and five held
-  // relapses, the hour's third push is still there for another down alert.
+  // relapses, the slot of the first is there for another alert once its hour is over.
   const h = store({ push: 'record' });
   await relapse(h);
+  h.c.t += HOUR_MS / 2;
   await relapse(h);
   for (let i = 0; i < 5; i++) assert.equal((await relapse(h)).body.push, 'capped');
-  assert.equal((await h.s.post(value())).body.push, 'on');
+  h.c.t = T0 + HOUR_MS;
+  assert.equal((await h.s.post(other({ title: 'Routine failed' }))).body.push, 'on');
   assert.equal(h.pushed.length, 3);
 });
 
-test('the shared caps still hold over the key\'s own: two alerts at their own limit still meet the hour\'s 3, and the day\'s 12', async () => {
-  const e = store({ push: 'record' });
-  const a = { title: 'Jarvis failed to start' };
-  const b = { title: 'Jarvis started degraded' };
-  const outcomes = [];
-  for (const over of [a, a, b, b]) outcomes.push((await e.s.post(value({ ...over, body: `MARKER ${outcomes.length}` }))).body.push);
-  assert.deepEqual(outcomes, ['on', 'on', 'on', 'capped'], 'b had room of its own, not in the hour');
-  assert.ok(e.logs.at(-1).endsWith(SHARED_LINE), e.logs.at(-1));
-  // Other kinds: 2 an hour between them, the reserve kept for jarvis-down.
+test('the shared caps still hold over the key\'s own: alerts with room of their own still meet the hour\'s 2, and the day\'s 9', async () => {
+  // 2 an hour between them, and jarvis-down apart.
   const o = store({ push: 'record' });
   assert.equal((await o.s.post(other({ title: 'o1' }))).body.push, 'on');
   assert.equal((await o.s.post(other({ title: 'o2' }))).body.push, 'on');
   assert.equal((await o.s.post(other({ title: 'o3' }))).body.push, 'capped');
   assert.ok(o.logs.at(-1).endsWith(SHARED_LINE));
-  assert.equal((await o.s.post(value())).body.push, 'on', 'the reserve');
-  // The day: four down alerts at 3 an hour each hour; the 13th push of the day is capped.
+  assert.equal((await o.s.post(value())).body.push, 'on', 'apart from them');
+  // The day: two an hour; the 10th push of the day is capped.
   const d = store({ push: 'record' });
   const titles = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'];
   let on = 0;
   for (let hour = 0; hour < 5; hour++) {
     d.c.t = T0 + hour * HOUR_MS;
-    for (const title of titles.slice(hour, hour + 3)) if ((await d.s.post(value({ title, body: `MARKER ${hour}` }))).body.push === 'on') on++;
+    for (const title of titles.slice(hour, hour + 2)) if ((await d.s.post(other({ title, body: `MARKER ${hour}` }))).body.push === 'on') on++;
   }
-  assert.equal(on, PUSH_PER_DAY, '12 in the day');
+  assert.equal(on, PUSH_PER_DAY, '9 in the day');
   d.c.t = T0 + 5 * HOUR_MS;
-  assert.equal((await d.s.post(value({ title: 'fresh' }))).body.push, 'capped', 'a fresh key meets the day\'s cap');
+  assert.equal((await d.s.post(other({ title: 'fresh' }))).body.push, 'capped', 'a fresh key meets the day\'s cap');
   assert.ok(d.logs.at(-1).endsWith(SHARED_LINE));
 });
 
@@ -1051,18 +1047,17 @@ test('a push still going counts until it answers: two pending hold the key\'s ho
   assert.equal((await after).body.push, 'on');
 });
 
-test('the shared caps count only pushes that reached a device too: the hour\'s 3, the other kinds\' 2 and the day\'s 12', async () => {
+test('the shared caps count only pushes that reached a device too: the hour\'s 2 and the day\'s, for jarvis-down and for the rest', async () => {
   // The hour: three down alerts that reach nobody, then a fourth that gets through.
   const net = network();
   const e = store({ push: net.push });
   for (const title of ['d1', 'd2', 'd3']) assert.equal((await e.s.post(value({ title }))).body.devices.reached, 0);
   net.up = true;
-  assert.deepEqual((await e.s.post(value({ title: 'd4' }))).body.devices, { tried: 2, reached: 2 }, 'the hour\'s 3 had room');
-  // Reached pushes still count: two more in the hour, then held by the shared cap.
+  assert.deepEqual((await e.s.post(value({ title: 'd4' }))).body.devices, { tried: 2, reached: 2 }, 'the hour had room');
+  // Reached pushes still count: one more in the hour, then held.
   assert.equal((await e.s.post(value({ title: 'd5' }))).body.push, 'on');
-  assert.equal((await e.s.post(value({ title: 'd6' }))).body.push, 'on');
-  assert.equal((await e.s.post(value({ title: 'd7' }))).body.push, 'capped');
-  assert.ok(e.logs.at(-1).endsWith(SHARED_LINE));
+  assert.equal((await e.s.post(value({ title: 'd6' }))).body.push, 'capped');
+  assert.ok(e.logs.at(-1).endsWith(DOWN_LINE));
   // Other kinds' share (2 an hour) the same way.
   const onet = network();
   const o = store({ push: onet.push });
@@ -1070,7 +1065,7 @@ test('the shared caps count only pushes that reached a device too: the hour\'s 3
   onet.up = true;
   assert.equal((await o.s.post(other({ title: 'o3' }))).body.devices.reached, 2);
   // The day: thirteen alerts, one every half hour, all reaching nobody; the fourteenth
-  // gets through. Before the fix the thirteenth was held by the day's 12.
+  // gets through. None of them counts for the day.
   const dnet = network();
   const d = store({ push: dnet.push });
   for (let i = 0; i < 13; i++) {
@@ -1091,14 +1086,14 @@ test('two posts of one alert while its push is going can\'t both pass its cap: t
   assert.equal(h.calls.length, 2, 'the third met the key\'s hour while the first two were still going');
   for (const c of h.calls) c.resolve({ tried: 2, reached: 2 });
   assert.deepEqual((await Promise.all(posts)).map(r => r.body.push), ['on', 'on', 'capped']);
-  // The shared hour the same way: three down alerts in flight, then a fourth is held.
+  // A down alert's hour the same way: two in flight, then the rest are held.
   const s = heldPush();
   const f = store({ push: s.push });
   const four = ['d1', 'd2', 'd3', 'd4'].map(title => f.s.post(value({ title })));
   await settle();
-  assert.equal(s.calls.length, PUSH_PER_HOUR);
+  assert.equal(s.calls.length, DOWN_REPEAT_HOUR);
   for (const c of s.calls) c.resolve({ tried: 2, reached: 2 });
-  assert.deepEqual((await Promise.all(four)).map(r => r.body.push), ['on', 'on', 'on', 'capped']);
+  assert.deepEqual((await Promise.all(four)).map(r => r.body.push), ['on', 'on', 'capped', 'capped']);
   // A slot whose push turns out off is given back: two in flight answer off, then the
   // key pushes again.
   const g = heldPush();

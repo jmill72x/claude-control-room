@@ -6,7 +6,7 @@ as its setup on the machine, and an inbox only the lead reads is no help when th
 the thing that is down. So a local script can also post an alert to the ingest socket, and
 the server pushes it to every paired device (the same Web Push as "Jarvis is offline") and
 shows it in the page's alert strip and in Needs you (`server/lib/local-alerts.mjs`; tested
-by `server/test/local-alerts.test.mjs` and `web/test/orbit-local-alerts.test.js`). No
+by `server/test/local-alerts.test.mjs`, `server/test/alert-reach.test.mjs` and `web/test/orbit-local-alerts.test.js`). No
 config key: the route is on whenever the server runs, and the push whenever the chat's
 push is on.
 
@@ -39,8 +39,8 @@ application/json`, body `{ "title", "body"?, "severity"?, "kind"? }` and no othe
 - `kind`: `"jarvis-down"` (the lead is not running, or started degraded), `"jarvis-back"`
   (he is answering again: it ends the earlier `jarvis-down` alerts, below) or `"other"`
   (the default). A `jarvis-down` alert gets the "Bring Jarvis Back" button in the strip
-  and on its card, its chip reads "Jarvis down", and it has a reserve under every limit
-  below.
+  and on its card, its chip reads "Jarvis down", it has a reserve in the
+  intake below, and its pushes count apart from every other kind's.
 
 Text shaped like a credential (`server/lib/secret-shape.mjs`, checked before the cut so a
 token the cut would split is still found) is withheld: the body becomes "The text was
@@ -62,7 +62,9 @@ raised again a minute later is a new instance, which the old ack does not cover.
 `push` is `on`, `off` (the chat or its push is off), `pending` (the pushes were still
 going after 15 s; they go on), `failed`, `acked` (an ack covers it), `killed` (the kill
 file) or `capped` (over a push limit), with `withheld` when it applies; in every case the
-alert is on the page. 200 `{ ok: true, id, key, duplicate: true, push, devices }` for a
+alert is on the page. `held: true` (on a 429 too) says that this `jarvis-down` alert was not
+pushed yet and goes later if it is still raised (below). It is not delivered, so the caller's
+next fallback goes as well. 200 `{ ok: true, id, key, duplicate: true, push, devices }` for a
 duplicate, with the earlier post's push outcome and counts. 429 with `Retry-After`
 (seconds) and `{ error, id, key, shown: true }` over the hour's intake: the alert is still
 on the page, not pushed. 400 `{ error }` for a body that fails a check, in fixed words that
@@ -109,7 +111,7 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   as well post, ack or stop the server, so a token would add nothing (the 11-12 choice).
   A clear pushes nothing and leaves the limits as they were: the push caps and the
   intake keep counting, so a condition that flaps (raised, cleared, raised) still pushes
-  at most twice an hour and 4 times a day (one alert's own caps, below). It does end the 10-minute duplicate window with the entry, so the
+  at most twice an hour and 4 times a day (8 for a `jarvis-down` one; below). It does end the 10-minute duplicate window with the entry, so the
   same post right after a clear is taken, not answered as a duplicate. The log names the
   id and kind (`local-alert: jarvis-down alert <id> cleared (its caller says the
   condition ended)`), never the title, at most once a minute: the clears after it in
@@ -146,16 +148,30 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   - *Intake:* at most **10** taken in any hour, of which **2** only a `jarvis-down` alert
     may use, so a chatty routine can't starve the start script. Past that: 429, and the
     alert is still shown, with no push. Duplicates and refusals are not counted.
-  - *Pushes,* below the intake: at most **3** an hour and **12** a day, of which **1** an
-    hour and **3** a day only `jarvis-down` may use. Past them the alert is shown and the
-    answer says `capped`.
-  - *Pushes of one alert* (one key, board 95e175f6), inside those: at most **2** an hour
-    and **4** a day, counted across its clears, a Jarvis-back and its being forgotten, so
-    an alert that flaps (a login that lapses and comes back every hour) can't use up the
-    slots the other alerts share: a "Jarvis failed to start" later that day still has
-    room. Past them the alert is shown and the answer says `capped`, as for the shared
+  - *Pushes of every kind but `jarvis-down`,* below the intake: at most **2** an hour and
+    **9** a day. Past them the alert is shown and the answer says `capped`.
+  - *Pushes of `jarvis-down` alerts* count apart (2026-12-25), so no other alert can use them
+    up. A repeat goes while fewer than **2** went in the last hour and **8** in the last day.
+    The first of an outage goes ahead of the repeats: while fewer than **3** went in the
+    hour, and once **12** went in the day, one an hour. An outage ends, for this count, only
+    when the lead writes in the chat, which the server sees for itself: a clear or a
+    `jarvis-back` takes the alert away and makes nothing a first. No title has a cap of its own here.
+  - *One that was held back is not lost:* while it is still raised, the `jarvis-down` alert
+    raised last goes as soon as those caps have room (looked at each minute), with "Raised at
+    9:30 am, and nobody has said it is over. This push is late." above its words. One whose
+    push reached no device is tried again ten minutes on. Never once it is resolved, cleared or
+    acknowledged, or once another `jarvis-down` push got through; a restart of the server forgets it.
+  - *What false `jarvis-down` alerts could do:* whoever can open the socket can post them (the
+    agents' sandbox can't open it). While the lead writes nothing they ring twice an hour and
+    eight times a day at most, whatever their titles and however often they are cleared; with
+    the lead writing between them, three an hour up to twelve in the day, then one an hour.
+    Pushes nobody opens may be sent again, under [caps of their own](re-sends-of-pushes-nobody-opened.md).
+    The kill file (below) stops it all at once.
+  - *Pushes of one alert of another kind* (one key, board 95e175f6), inside those: at most **2** an hour
+    and **4** a day, counted across its clears and its being forgotten, so
+    an alert that flaps can't use up the slots the other alerts share. Past them the alert is shown and the answer says `capped`, as for the shared
     caps; the log line says which (`not pushed: over this alert's own push limit (2 an
-    hour, 4 a day)`). A held push counts against nothing. A script that repeats one
+    hour, 4 a day)`). One that wasn't pushed counts against nothing. A script that repeats one
     alert every 10 minutes all night therefore pushes at most twice an hour and 4 times
     a day, and not at all once it is acknowledged.
   - *Only a push that got somewhere counts* (board 663c2264): both push caps count the
@@ -199,7 +215,7 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   ellipsis) to keep the JSON under 3,072 bytes, one record; no Topic, so two alerts never
   replace each other at the push service; a TTL of 6 hours for a phone that is off; a tap
   opens the Overview; no badge (the badge counts chat messages). A device that misses one
-  is not tried again: the strip still holds it. Before iOS 18.4 the service worker
+  another device took is not tried again: the strip still holds it. Before iOS 18.4 the service worker
   (`web/public/sw.js`) shows it under a tag of its own (`jos-local`), never the approval's
   or the chat's, and a tap opens the Chat tab.
 
