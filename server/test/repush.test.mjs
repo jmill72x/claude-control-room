@@ -967,7 +967,7 @@ test('server.mjs: made whenever push is on, sending only while its switch is on;
   const tick = src.slice(src.indexOf('try { await approvalReminders.step(waits, now); }'));
   assert.match(tick.slice(0, tick.indexOf('}, 60e3).unref();')), /if \(repush\) try \{ await repush\.step\(now\); \} catch \(err\) \{ console\.error\(`repush: the step failed/);
   assert.match(src, /onEvent: chatEvents, onPushed: told => \(told\.kind === 'reminder' \? repush\?\.defer\('approval', told\.at\) : repush\?\.note\(told\)\) \}\);/);
-  assert.match(src, /onPushed: told => \{ reached\.landed\(told\.key, told\.at\); repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\); \}\s*\}\);/);
+  assert.match(src, /onPushed: told => \{ reached\.landed\(told\.key, told\.at\); repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\); \},\s*onOver: key => reached\.cleared\(key\)\s*\}\);/);
 });
 
 test('the ledger\'s file is under server/data, which git ignores', async () => {

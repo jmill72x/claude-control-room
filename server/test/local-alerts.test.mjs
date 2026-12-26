@@ -1657,7 +1657,7 @@ test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handle
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonLocalAlert\b[^}]*\}\)/);
   assert.match(src, /const localAlertsKilled = \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\('no local or project alert is pushed to the devices'\) \}\)\)\(\);/);
-  assert.match(src, /const localAlerts = createLocalAlerts\(\{\s*push: \(\) => localAlertPush,\s*killed: localAlertsKilled,\s*isAcked: async alert => matchingAck\(alert, await ackStore\.read\(Date\.now\(\)\), Date\.now\(\)\) !== null,\s*onPushed: told => \{ reached\.landed\(told\.key, told\.at\); repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\); \}\s*\}\);/);
+  assert.match(src, /const localAlerts = createLocalAlerts\(\{\s*push: \(\) => localAlertPush,\s*killed: localAlertsKilled,\s*isAcked: async alert => matchingAck\(alert, await ackStore\.read\(Date\.now\(\)\), Date\.now\(\)\) !== null,\s*onPushed: told => \{ reached\.landed\(told\.key, told\.at\); repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\); \},\s*onOver: key => reached\.cleared\(key\)\s*\}\);/);
   assert.match(src, /import \{ createLocalAlerts, KILL_FILE as LOCAL_ALERTS_KILL_FILE \} from '\.\/lib\/local-alerts\.mjs';/);
   assert.match(src, /const stateDir = join\(homedir\(\), '\.local', 'state', 'jarvis-os'\);/);
   assert.match(src, /const onLocalAlert = value => reached\.local\(value, \(\) => localAlerts\.post\(value\)\);/);

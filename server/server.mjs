@@ -727,10 +727,11 @@ if (staleSentTemps > 0) console.log(`notifier: removed ${staleSentTemps} temp fi
 
 // How many alerts were sent to a paired device (lib/reached.mjs): names and numbers, for "Discord: what
 // is left". Config's `retire.count` false, or `retire.off` true, and nothing is counted. Guarded by a
-// source test (test/reached.test.mjs).
+// source test (test/reached.test.mjs). It goes on only while the ingest socket is on (`ingestOk`, below;
+// asked before that is made it throws, which is a no): a look of its timer notices a lost socket too.
 const reachedFile = reachedOn(config) ? createReminderFile(join(HERE, 'data', 'reached.json'), { maxBytes: REACHED_FILE_MAX_BYTES }) : null;
 if (reachedFile !== null) await reachedFile.sweep();
-const reached = createReached({ store: reachedFile, targets: () => remindTargets(), feeds: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; }, log: line => console.log(oneLine(line)) });
+const reached = createReached({ store: reachedFile, targets: () => remindTargets(), feeds: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; }, hears: () => ingestOk(), log: line => console.log(oneLine(line)) });
 await reached.load();
 setAlertCounter(reached.server);
 
@@ -845,7 +846,8 @@ const localAlerts = createLocalAlerts({
   push: () => localAlertPush,
   killed: localAlertsKilled,
   isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null,
-  onPushed: told => { reached.landed(told.key, told.at); repush?.note({ kind: 'alert', ...told }); }
+  onPushed: told => { reached.landed(told.key, told.at); repush?.note({ kind: 'alert', ...told }); },
+  onOver: key => reached.cleared(key)
 });
 // A clears' count the store still holds (its minute not over) is logged as the process
 // exits (Ultron's 11-28 L2): process.exit (the watchdog, the listener closing) and a

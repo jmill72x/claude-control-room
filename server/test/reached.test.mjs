@@ -9,7 +9,8 @@ import { createReached, reachedOn, sumOf, SOURCES, RESULTS, SAME_MS, LATE_MS, SL
 import { pushableFrom } from '../lib/push-alerts.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
-import { checkLocalAlert, createLocalAlerts, PUSH_PER_HOUR, PUSH_WAIT_MS } from '../lib/local-alerts.mjs';
+import { alertKey, checkLocalAlert, createLocalAlerts, PUSH_PER_HOUR, PUSH_WAIT_MS } from '../lib/local-alerts.mjs';
+import { INGEST_LOST_ALERT, startIngestSocket } from '../lib/ingest-socket.mjs';
 import { createProjectAlerts, PROJECT_LIMITS } from '../lib/project-alerts.mjs';
 import { entrySender } from '../collectors/notifier.mjs';
 import { entryAlert, sendAlert } from '../notify.mjs';
@@ -17,12 +18,12 @@ import { entryAlert, sendAlert } from '../notify.mjs';
 const NOW = new Date(2031, 5, 18, 14).getTime(), MIN = 60e3, DAY = 24 * 3600e3;
 const TITLE = 'The invented greenhouse is dark', BODY = 'Its lamp went out.';
 function rig({ file = null, targets = [{ name: 'An iPhone' }] } = {}) {
-  const r = { now: NOW, file, aside: 0, fails: false, logs: [], feeds: NOW };
+  const r = { now: NOW, file, aside: 0, fails: false, logs: [], feeds: NOW, hears: () => true };
   r.store = {
     read: async () => structuredClone(r.file ?? {}), there: async () => r.file !== null, setAside: async () => { r.aside++; r.file = null; },
     write: async v => { if (r.fails) throw Object.assign(new Error('x'), { code: 'ENOSPC' }); r.file = JSON.parse(JSON.stringify(v)); }
   };
-  r.make = async () => { r.reached = createReached({ store: r.store, targets: () => targets, feeds: () => r.feeds, now: () => r.now, log: l => r.logs.push(l) }); await r.reached.load(); return r; };
+  r.make = async () => { r.reached = createReached({ store: r.store, targets: () => targets, feeds: () => r.feeds, hears: () => r.hears(), now: () => r.now, log: l => r.logs.push(l) }); await r.reached.load(); return r; };
   r.nums = () => { const { off, since, whole, last, phone, gaps, stops, other, ...n } = r.reached.view(); return n; };
   // Time goes by with the server up: its timer signs every five minutes.
   r.wait = ms => { const end = r.now + ms; r.reached.ran(); while (r.now < end) { r.now = Math.min(end, r.now + 5 * MIN); r.reached.ran(); } };
@@ -34,7 +35,8 @@ const N = (o = {}) => ({ alerts: 0, sent: 0, ntfy: 0, held: 0, none: 0, critical
 // The real local alerts over a push that answers `took` of one device.
 function local(r, { took = () => 1, ...opts } = {}) {
   let n = 0;
-  const store = createLocalAlerts({ now: () => r.now, mono: () => r.now, log: () => {}, push: () => async () => { const t = await took(++n); return t === 'off' ? { tried: 0, reached: 0, off: true } : { tried: 1, reached: t }; }, onPushed: told => r.reached.landed(told.key, told.at), ...opts });
+  const store = createLocalAlerts({ now: () => r.now, mono: () => r.now, log: () => {}, push: () => async () => { const t = await took(++n); return t === 'off' ? { tried: 0, reached: 0, off: true } : { tried: 1, reached: t }; }, onPushed: told => r.reached.landed(told.key, told.at), onOver: key => r.reached.cleared(key), ...opts });
+  r.back = () => store.resolveDown(r.now);
   return (o = {}) => { const value = checkLocalAlert({ title: TITLE, body: BODY, ...o }).value; return r.reached.local(value, () => store.post(value)); };
 }
 
@@ -245,8 +247,38 @@ test('once its script cleared an alert, the next with the same words is another'
   const K = { source: 'mini', result: 'held', key: 'k' }, two = await rig();
   two.reached.note(K); two.reached.cleared('k'); two.wait(MIN); two.reached.note(K); two.wait(MIN); two.reached.note({ ...K, result: 'sent' });
   assert.deepEqual([two.nums(), two.reached.view().last.at], [N({ alerts: 2, sent: 1, held: 1 }), NOW]);
-  // Its own push that was still going at the clear did come.
-  const slow = await rig(); slow.reached.note(K); slow.reached.cleared('k'); slow.wait(MIN); slow.reached.landed('k'); assert.deepEqual(slow.nums(), N({ alerts: 1, sent: 1 }));
+  // Its own push that was still going at the clear did come, and one begun after it is no word of the first.
+  const slow = async at => { const s = await rig(); s.reached.note(K); s.wait(MIN); s.reached.cleared('k'); s.wait(MIN); s.reached.cleared('k'); s.reached.landed('k', at); return s.nums(); };
+  assert.deepEqual([await slow(NOW), (await slow(NOW + MIN)).held], [N({ alerts: 1, sent: 1 }), 1]);
+  // Cleared while a post of it has no answer: a retry that arrives was the first one's, and one that does not is over.
+  const during = async (before, took) => {
+    const s = await rig(); let go; const answer = push => ({ status: 200, body: { key: KEY, push, devices: { reached: push === 'on' ? 1 : 0 } } }), value = { kind: 'other', title: TITLE, body: BODY };
+    if (before) { await s.reached.local(value, async () => answer('capped')); s.wait(MIN); }
+    const p = s.reached.local(value, () => new Promise(ok => { go = ok; })); s.wait(MIN); s.reached.cleared(KEY); go(answer(took)); await p;
+    const first = s.nums(); s.wait(MIN); await s.reached.local(value, async () => answer('on')); return [first, s.nums()];
+  }, KEY = alertKey('other', TITLE);
+  assert.deepEqual(await during(true, 'on'), [N({ alerts: 1, sent: 1 }), N({ alerts: 2, sent: 2 })]);
+  assert.deepEqual(await during(false, 'capped'), [N({ alerts: 1, held: 1 }), N({ alerts: 2, sent: 1, held: 1 })]);
+  // Jarvis is back, by his own message or a script's word: the next "Jarvis is down" is another.
+  for (const back of [(r, post) => post({ kind: 'jarvis-back', severity: 'info', title: 'Inventlead is back' }), r => r.back()]) {
+    const d = await rig(); let up = 0; const say = local(d, { took: () => up }); await say({ kind: 'jarvis-down' });
+    d.wait(20 * MIN); await back(d, say); up = 1; d.wait(30 * MIN); await say({ kind: 'jarvis-down' });
+    const { criticalSent, criticalNone } = d.nums(); assert.deepEqual([criticalSent, criticalNone], [1, 1]);
+  }
+});
+test('while no script\'s alert can get in there is no sign of the count: the day does not count, whatever else is sent', async () => {
+  // The real watch of the ingest socket, over a file that goes.
+  const r = await rig(); let there = true; const said = [], server = { once() {}, on() {} }, id = { dev: 1n, ino: 2n };
+  const socket = startIngestSocket({ path: 'x', handler: null, listen: async () => ({ server, problems: [], identity: id }), lstatSync: () => { if (!there) throw new Error('x'); return { ...id, isSocket: () => true }; }, onOff: async (_, words) => { said.push(words); }, log: () => {}, logError: () => {} });
+  r.hears = () => socket.check();
+  r.reached.ran(); assert.deepEqual([said, socket.on], [[], false], 'asked before it is on: no alert, and it goes on starting'); await socket.done;
+  till(r, at(19, 10)); assert.deepEqual([short(r), said], [[1, 0, 0, false, 0], []], 'a good socket stays on, however often it is asked');
+  there = false; r.wait(5 * MIN); assert.deepEqual([said, r.reached.proof(NOW).lost], [[INGEST_LOST_ALERT], 0], 'noticed by the count\'s own look');
+  for (let i = 0; i < 12; i++) { r.wait(5 * MIN); r.reached.note({ source: 'server', critical: true, result: 'sent' }); }
+  const p = r.reached.proof(NOW); assert.deepEqual([p.clean, p.critical, p.lost, p.today, p.stop, said.length], [1, 0, 1, true, { from: at(19, 10), to: r.now }, 1], 'the server\'s own alerts are no sign');
+  // Mended by a restart, two days on.
+  till(r, at(21, 9)); await r.reached.settled(); r.hears = () => { throw new Error('not made yet'); }; await r.make(); r.hears = () => true;
+  till(r, at(22, 9)); const q = r.reached.proof(NOW); assert.deepEqual([q.clean, q.critical, q.lost, q.stop], [1, 0, 3, { from: at(19, 10), to: at(21, 9) }]);
 });
 test('of the server\'s own only one that says something is wrong is critical: not the switch\'s own, nor a release\'s', async () => {
   const critical = async o => { const r = await rig(); await sendAlert({ topic: null, title: TITLE, message: BODY, priority: 'high', log: () => {}, logError: () => {}, counter: r.reached.server, ntfy: async () => ({ sent: false }), discord: async () => ({ sent: false }), switchedOff: () => true, devices: async () => ({ delivered: true }), ...o }); assert.equal(r.nums().sent, 1); return r.reached.proof(NOW).critical; };
@@ -614,10 +646,9 @@ test('the server: one count over the five, before any of them can send', async (
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   for (const line of [
     "const reachedFile = reachedOn(config) ? createReminderFile(join(HERE, 'data', 'reached.json'), { maxBytes: REACHED_FILE_MAX_BYTES }) : null;",
-    'await reached.load();\nsetAlertCounter(reached.server);',
-    'count: reachedFile === null ? null : reached, saidMs: reachedFile === null ? RETIRE_DAY_MS : SAID_FOR_MS,',
+    'await reached.load();\nsetAlertCounter(reached.server);',    'count: reachedFile === null ? null : reached, saidMs: reachedFile === null ? RETIRE_DAY_MS : SAID_FOR_MS,',
     'reached.landed(told.key, told.at);',
-    'feeds: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; }, log: line => console.log(oneLine(line)) });\nawait reached.load();',
+    'feeds: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; }, hears: () => ingestOk(), log: line => console.log(oneLine(line)) });\nawait reached.load();',
     "tell: async fields => (events && !events.killed() && retireReads.channel?.()?.connected === true ? events.discord('counted', fields) : { status: 'away' }) });",
     'setInterval(retirePass, RETIRE_PASS_MS).unref();'
   ]) assert.equal(src.split(line).length, 2, line);

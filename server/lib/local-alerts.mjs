@@ -298,8 +298,9 @@ export const CLEAR_COUNT_NAMES = 5;
 // `onPushed({ key, urgent, at })` (board a75fa56b) hears of each alert whose push reached a
 // device, for lib/repush.mjs's re-sends: `urgent` for a critical alert or a "jarvis-down"
 // one, `at` the wall time it was posted. Never an info alert or a "jarvis-back" one
-// (notices), and one that throws never fails a post.
-export function createLocalAlerts({ now = () => Date.now(), mono = () => performance.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout, onPushed = () => {} } = {}) {
+// (notices), and one that throws never fails a post. `onOver(key)` hears of each "jarvis-down"
+// alert that ends because he is back (dropDown).
+export function createLocalAlerts({ now = () => Date.now(), mono = () => performance.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout, onPushed = () => {}, onOver = () => {} } = {}) {
   // Every `m`, `seen` and `takenAt` below is on `mono`; `since` and `at` on `now`.
   const kept = new Map(); // key -> { key, id, kind, title, body, severity, since, at, seen, sig, takenAt, last, held, outage }
   const taken = [];       // { m, kind } for each alert taken in the last hour
@@ -580,7 +581,7 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
   }
   function dropDown(m, why) {
     let gone = 0;
-    for (const [key, a] of kept) if (a.kind === 'jarvis-down' && a.seen <= m) { kept.delete(key); gone++; }
+    for (const [key, a] of kept) if (a.kind === 'jarvis-down' && a.seen <= m) { kept.delete(key); gone++; try { onOver(key); } catch { /* the hook's own trouble */ } }
     if (gone > 0) log(`local-alert: ${gone} jarvis-down alert${gone === 1 ? '' : 's'} resolved (${why})`);
     return gone;
   }

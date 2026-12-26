@@ -17,8 +17,8 @@
 //   with the same words too. It turns to sent when a try works within SAME_MS of the first. Later than that
 //   it was sent late (`late`, a part of the sent), as long as no more than LATE_MS lie between two tries: a
 //   script that tries once an hour is past SAME_MS each time. A critical one is never late: it stays not
-//   sent, like any that never went. Once its script cleared a local alert (`cleared`), the next post is
-//   another alert. The keys are in memory only, so a restart in between leaves the first not sent and counts
+//   sent, like any that never went. Once a local alert was cleared, or Jarvis was back (`cleared`), a post
+//   begun after that is another alert. The keys are in memory only, so a restart in between leaves the first not sent and counts
 //   the next try as another alert.
 // - Critical is a local or a project's alert that says so, the lead being down, a limit that is full, and
 //   of the server's own those that say that something is wrong (ALWAYS, WRONG). News sent as loudly is not.
@@ -26,7 +26,7 @@
 //   The page then says that it can't tell, and never that all were sent. Against it: the count was not
 //   seen running with Discord on just before the switch (a file or a switch day lost, a clock moved);
 //   no sign of it for more than GAP_MS (`ran`, written every few minutes: the count off, an older
-//   release, the server down); an alert that could not be counted, or whose call threw. While Discord is
+//   release, the server down, or no script's alert able to get in, `hears`); an alert that could not be counted, or whose call threw. While Discord is
 //   on the same things make the days before the switch begin anew. A refused write sets the file aside,
 //   so that a restart can't take the old one for the whole.
 // - A stop is kept as it was, so that a person can judge it: from the last sign before it to the first
@@ -120,8 +120,10 @@ const nextDay = day => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getD
 
 // `store` is lib/reminders.mjs's createReminderFile over data/reached.json, or null for no count: then
 // everything below hands on what it was given. `targets()` are the devices a push goes to now, [{ name }],
-// and `feeds()` when the feeds left Discord, null while they have not or nobody knows yet.
-export function createReached({ store, targets = () => [], feeds = () => null, now = Date.now, log = line => console.log(line) }) {
+// `feeds()` when the feeds left Discord, null while they have not or nobody knows yet, and `hears()` whether
+// a script's alert can get in at all (the ingest socket): while it can't, or that can't be told, there is no
+// new sign of the count, whatever else it counts.
+export function createReached({ store, targets = () => [], feeds = () => null, hears = () => true, now = Date.now, log = line => console.log(line) }) {
   let started = now();
   let first = started;      // since when there is a count; a doubt does not move it as it does `started`
   let doubts = [];          // { from, to }, the oldest first
@@ -134,9 +136,9 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   let fileSaid = false, noteSaid = false;
   let queue = Promise.resolve();
   // key -> { first, seen, posted, words, source, critical, result, to, miss, over }: not sent yet (`to`: its
-  // buckets; `over`: cleared, so only its own push that is still going can turn it to sent)
+  // buckets; `over`: when it was cleared, so only a try or a push begun before that can turn it to sent)
   const open = new Map();
-  const going = new Set();  // { key, at }: a local alert's post that has not answered
+  const going = new Set();  // { key, at, over }: a local alert's post that has not answered
 
   const plain = () => ({ v: VERSION, started, first, ran, off, days: Object.fromEntries(days), missed, doubts, ...(left === null ? {} : { left }) });
   const valid = raw => raw.v === VERSION && isTime(raw.started) && goodDoubts(raw) && isObject(raw.days)
@@ -163,7 +165,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
     missed = raw.missed.filter(m => SOURCES.includes(m.source)).slice(-MISSED_MAX).map(({ at, source, critical, result }) => ({ at, source, critical, result }));
     on = off === null;
     ran = raw.ran;
-    sign();
+    sign(true); // a stop ends with the start, though the socket opens a moment later
   }
   // The days from `from` to `to` don't count as clean (`proof`). A second doubt of one day adds nothing.
   // After a clock that was ahead nothing may stay in the future, or it would hold until then.
@@ -192,7 +194,8 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   }
   // The count runs now. After too long without a sign it did not run in between; a time that is not
   // one, or is ahead (the clock was moved), is a doubt with no times to show.
-  function sign() {
+  function sign(start = false) {
+    try { if (!start && hears() !== true) return; } catch { return; }
     const at = now();
     if (!(Math.abs(at - ran) <= GAP_MS)) doubt(isTime(ran) && ran < at ? ran : null);
     ran = at;
@@ -229,13 +232,13 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   const sameFor = e => (e.miss !== null && !e.critical ? LATE_MS : SAME_MS);
 
   // One try of one alert. `key` names the alert among its last tries, and `words` (memory only) tells two
-  // alerts of one key apart. `posted` is when the try began, `own` that it is the open one's own push.
-  function note({ source, critical = false, result, key = null, words = null, posted = now(), own = false }) {
+  // alerts of one key apart. `posted` is when the try began, `over` when it was cleared while it had no answer.
+  function note({ source, critical = false, result, key = null, words = null, posted = now(), over = Infinity }) {
     if (store === null) return;
     sign();
     const at = now();
     for (const [k, e] of open) if (!(at - e.seen < sameFor(e))) open.delete(k);
-    if (key !== null && !own && open.get(key)?.over) open.delete(key);
+    if (key !== null && open.get(key)?.over <= posted) open.delete(key);
     let was = key === null ? undefined : open.get(key);
     // Other words, or a critical one long after a try that was not: the first stays as it is.
     if (was && (was.words !== words || (critical && !was.critical && !(at - was.seen < SAME_MS)))) was = undefined;
@@ -256,7 +259,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
       if (result === 'sent') open.delete(key);
       return;
     }
-    const e = { first: at, seen: at, posted, words, source, critical, result, to: buckets(), miss: null, over: false };
+    const e = { first: at, seen: at, posted, words, source, critical, result, to: buckets(), miss: null, over };
     put(e, 1);
     miss(e);
     if (key !== null && result !== 'sent') { open.set(key, e); if (open.size > OPEN_MAX) open.delete(open.keys().next().value); }
@@ -269,10 +272,10 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
   // is open now was another's, and one that comes too long after the last try stays not sent.
   const landed = (key, at = now()) => safely(() => {
     const e = open.get(key);
-    if (e && now() - e.seen < sameFor(e) && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ source: e.source, critical: e.critical, key, words: e.words, result: 'sent', own: true });
+    if (e && now() - e.seen < sameFor(e) && !(at < e.posted) && ![...going].some(g => g.key === key && !(at < g.at))) note({ source: e.source, critical: e.critical, key, words: e.words, result: 'sent', posted: at });
   });
-  // Its script says that the alert `key` is over (local-alerts.mjs, clear).
-  const cleared = key => safely(() => { const e = open.get(key); if (e) e.over = true; });
+  // The alert `key` is over: its script says so, or Jarvis is back (local-alerts.mjs, clear and dropDown).
+  const cleared = key => safely(() => { for (const e of [open.get(key), ...[...going].filter(g => g.key === key)]) if (e) e.over = Math.min(e.over, now()); });
   // What an alert's own call answers. One that throws may have been sent or not: a doubt, and thrown on.
   const answerOf = async run => { try { return await run(); } catch (err) { if (store !== null) safely(() => { throw err; }); throw err; } };
 
@@ -281,7 +284,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
 
     // A local alert's post (lib/local-alerts.mjs), as it was: `value` the checked alert, `run` the post.
     async local(value, run) {
-      const posted = now(), g = { key: null, at: posted };
+      const posted = now(), g = { key: null, at: posted, over: Infinity };
       try { g.key = alertKey(value.kind, value.title); going.add(g); } catch { /* the answer's own key does */ }
       let r;
       try { r = await answerOf(run); } finally { going.delete(g); }
@@ -289,7 +292,7 @@ export function createReached({ store, targets = () => [], feeds = () => null, n
         const b = r?.body;
         if (b?.duplicate === true || b?.push === 'acked' || (r?.status !== 200 && r?.status !== 429)) return;
         const result = r.status === 429 || b.push === 'capped' ? 'held' : b.push === 'on' && b.devices?.reached > 0 ? 'sent' : 'none';
-        note({ source: value.kind === 'other' ? 'mini' : 'jarvis', critical: value.severity === 'critical' || value.kind === 'jarvis-down', result, key: b.key, words: value.body, posted });
+        note({ source: value.kind === 'other' ? 'mini' : 'jarvis', critical: value.severity === 'critical' || value.kind === 'jarvis-down', result, key: b.key, words: value.body, posted, over: g.over });
       });
       return r;
     },
