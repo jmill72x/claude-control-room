@@ -70,6 +70,7 @@ import { useFind } from './useFind.js';
 import { Find, FindButton } from './Find.jsx';
 import { navStuck } from '../lib/orbit/nav.js';
 import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
+import { wordsWaiting } from '../lib/orbit/still-open.js';
 import { NOT_DRAWN, alertsReset, chipReset } from '../lib/orbit/net.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
@@ -297,6 +298,8 @@ export function OrbitApp() {
     setTryAt(to);
     go({ tab: 'overview' });
   };
+  // To what waits on his own word (StillOpen.jsx): its line is at the top of the whole list.
+  const goWords = () => { setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) })); goTry('needs'); };
   // After the draw that has the place: from Chat, the Overview is not on the page before.
   const [tryAt, setTryAt] = useState(null);
   const onHome = isOverview && (route.desk ?? null) === null && route.stand !== true;
@@ -469,7 +472,7 @@ export function OrbitApp() {
       </SheetNet>
 
       <TabNet key={place} kind={place} reset={desk.at} cards={spare} broken={isOverview && needs === null}>
-      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
+      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} words={tried('words', () => wordsWaiting({ ...board, since, now }), null)} onWords={goWords} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}

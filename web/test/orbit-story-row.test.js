@@ -74,15 +74,21 @@ test('an approval card, answer buttons and a question of Jarvis\'s go before bot
     assert.equal(turn({ story, messages: asks }), 'question');
     assert.equal(turn({ story, refused: true }), 'refused', 'the line about cards that refused themselves');
     assert.equal(turn({ story, refused: true, cardsUp: true }), 'card', 'an open card before that too');
+    assert.equal(turn({ story, open: 'first' }), 'open', 'an earlier question that is still open');
+    assert.equal(turn({ story, open: 'beside' }), turn({ story }), 'which holds nothing back when it has done so for long');
+    for (const open of ['first', 'beside', false]) assert.equal(turn({ story, open, messages: asks }), 'question', 'the last message asks: that one');
+    assert.equal(turn({ story, open: 'first', refused: true }), 'refused');
+    assert.equal(turn({ story, open: 'first', choices }), 'choices');
+    assert.equal(turn({ story, open: 'first', cardsUp: true }), 'card');
   }
 });
 
 test('the line about a new thing is held on every turn but its own, so the two are never there together', () => {
   const about = t => ({ cardsUp: t !== 'new' && t !== 'reading', choices: null, lost: null, jump: null, away: false, banner: QUIET, messages: [J('Done.')], draft: EMPTY_DRAFT, box: { adding: 0, aside: null, noting: false } });
-  for (const t of ['card', 'choices', 'question', 'refused', 'story']) assert.equal(holdsBack(about(t)), 'card', t);
+  for (const t of ['card', 'choices', 'question', 'refused', 'open', 'story']) assert.equal(holdsBack(about(t)), 'card', t);
   const chat = src('orbit/Chat.jsx');
   assert.equal(chat.match(/whoseTurn\(/g).length, 1, 'one place asks');
-  assert.match(chat, /const turn = tried\('story', \(\) => whoseTurn\(\{ cardsUp, banner, choices, lost: choiceLost, messages, now, refused: refused\.up, story: tale\.view \}\), 'reading'\);/);
+  assert.match(chat, /const turn = tried\('story', \(\) => whoseTurn\(\{ cardsUp, banner, choices, lost: choiceLost, messages, now, refused: refused\.up, open: open\.up, story: tale\.view \}\), 'reading'\);/);
   assert.match(chat, /const storyUp = useRowUp\(turn === 'story' && !tale\.waits, here && jump === null && at === null\);/);
   assert.match(chat, /ready=\{here && turn !== 'reading'\}/);
   assert.match(chat, /about=\{\{ cardsUp: turn !== 'new' && turn !== 'reading',/);

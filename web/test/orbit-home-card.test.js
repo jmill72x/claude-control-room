@@ -510,7 +510,7 @@ test('the card is the Chat tab\'s own, in one fixed place, and takes no tap for 
   assert.equal(chat.match(/disabled=\{off\}/g)?.length, 2, 'Deny and Allow both');
   assert.match(chat, /<PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held \|\| moved\} rest=\{\(\) => bottom\.current\} \/>/);
   assert.match(chat, /const \{ held \} = useOutBox\(\);/, 'the Chat tab holds for the second after Stepping out filled its box');
-  assert.match(chat, /const moved = useHeld\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}`\)\.join\(' '\)\} \$\{askShown\} \$\{Boolean\(askLostText\)\}`, SETTLE_MS\);/, 'and after any card came, ended or went');
+  assert.match(chat, /const moved = useHeld\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}:\$\{canClear\(p\)\}`\)\.join\(' '\)\} \$\{askShown\} \$\{Boolean\(askLostText\)\}`, SETTLE_MS\);/, 'and after any card came, ended or went');
   const home = src('HomeCard.jsx');
   assert.match(home, /<PermissionCard p=\{card\.p\} chat=\{home\} now=\{now\} hold=\{!settled\} rest=\{rest\} \/>/);
   assert.match(home, /setTimeout\(\(\) => setSettled\(true\), SETTLE_MS\)/);

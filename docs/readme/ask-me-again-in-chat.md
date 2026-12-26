@@ -22,7 +22,7 @@ the Chat too, between the last message and the message box: "3 cards refused the
   them on this device alone, sends nothing, and leaves the line as it is.
 - **These stay until they are dismissed one by one,** since they say more: one he allowed too late, one his tap failed on, and one whose call still looks open at the Mac mini. That last one comes back if the word of it arrives after the card went.
 - **A waiting card stays put.** The closed ones stand above those that wait, whichever came first. As cards come, close and go, the waiting card he sees keeps its place on the screen; when he sees none, the first one comes into view (`cards-kept.js`).
-- **What went can still be found:** the thread keeps "Jarvis asked for a permission" with the tool and the summary for each one.
+- **What went can still be found:** the thread keeps "Jarvis asked for a permission" with the tool, the summary and the time for each one. It does not say how a card ended, so one that refused itself reads there like one that was answered.
 - **The switch:** `REFUSED_IN_CHAT` in `web/src/lib/orbit/refused.js`. False, and only Needs you has the line.
 
 Code: `web/src/lib/orbit/refused.js` (rules and words), `web/src/orbit/RefusedHere.jsx` (its place in Chat), `RefusedCards.jsx` (the line), `ClearCards.jsx` (the row over the closed cards), `useCardsKept.js` and `web/src/lib/orbit/cards-kept.js` (the waiting card's place), `refused.css`. Tests: `web/test/orbit-refused.test.js`, `web/test/orbit-story-row.test.js`.

@@ -325,9 +325,11 @@ test('the list of cards keeps the waiting card he sees where it is, and shows on
   assert.equal(keptScroll([], [at('a', -400, -100)]), 0);
   assert.equal(keptScroll([at('a', -300, 0)], []), 0);
   assert.match(src('orbit/refused.css'), /\.o-chat-cards \{ overflow-anchor: none; \}/);
-  for (const f of ['orbit/Chat.jsx', 'orbit/SpareCards.jsx']) assert.match(src(f), /useCardsKept\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}`\)\.join\(' '\)\} \$\{ask/, f);
+  for (const f of ['orbit/Chat.jsx', 'orbit/SpareCards.jsx']) assert.match(src(f), /useCardsKept\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}:\$\{canClear\(p\)\}`\)\.join\(' '\)\} \$\{ask/, f);
   assert.match(src('orbit/Chat.jsx'), /data-waits=\{p\.view === 'open' \? p\.requestId : undefined\}/);
   assert.match(src('orbit/MachineAsk.jsx'), /data-waits="ask"/);
+  // One whose call turns out open goes down among the others: a change like any other for the buttons too.
+  for (const f of ['orbit/Chat.jsx', 'orbit/SpareCards.jsx']) assert.match(src(f), /const moved = useHeld\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}:\$\{canClear\(p\)\}`\)/, f);
 });
 
 test('the page takes a status\'s word on them, and a later word on one that went brings back only a call still open', () => {

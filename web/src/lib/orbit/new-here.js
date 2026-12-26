@@ -107,7 +107,7 @@ export function holdsBack({ cardsUp, choices, lost, jump, away, dialog, banner, 
 // button elsewhere, a Shortcut's or a shared one, nor one that reached the thread over five minutes after he
 // wrote it (`composedAt`). Only what is listed counts: a mark of a new kind doesn't, until it is added here.
 const MARKS = new Set(['tappedAt', 'voice', 'ref']);
-const FROM_CHAT = new Set(['item', 'post', 'file', 'try', 'choice']);
+export const FROM_CHAT = new Set(['item', 'post', 'file', 'try', 'choice']);
 const inChat = ({ from, kind, meta }) => from === 'jeff' && kind === 'chat'
   && Object.keys(meta ?? {}).every(k => MARKS.has(k)) && ((meta?.ref ?? null) === null || FROM_CHAT.has(meta.ref.type));
 

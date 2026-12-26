@@ -65,6 +65,7 @@ import { useLandOn } from './useLandOn.js';
 import { RefusedHere, useRefusedHere } from './RefusedHere.jsx';
 import { ClearCards } from './ClearCards.jsx';
 import { useCardsKept } from './useCardsKept.js';
+import { StillOpen, useStillOpen } from './StillOpen.jsx';
 import { canClear } from '../lib/orbit/refused.js';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
@@ -86,8 +87,8 @@ import { placesStand } from '../lib/orbit/go-there.js';
 // told once the thread is there, or can't be. `settingsFirst` opens it on its settings, once (at the
 // part it names, when it is a heading's id):
 // `onSettingsShown` is told, so the next visit opens on the thread. `tries` and `onTry` are for the
-// line about one new thing (NewHere.jsx).
-export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
+// line about one new thing (NewHere.jsx), `words` and `onWords` for the one about an open question (StillOpen.jsx).
+export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt = null, settingsFirst = false, onSettingsShown = null, words = null, onWords = null }) {
   const [settings, setSettings] = useState(settingsFirst);
   // Asked for with Chat open already (Show me, NewHere.jsx), they open too.
   useEffect(() => { if (settingsFirst) { setSettings(settingsFirst); onSettingsShown?.(); } }, [settingsFirst, onSettingsShown]);
@@ -105,7 +106,7 @@ export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt
   }
   return (
     <>
-      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} onGo={setSettings} tries={tries} onTry={onTry} covered={settings !== false} />
+      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} onGo={setSettings} tries={tries} onTry={onTry} covered={settings !== false} words={words} onWords={onWords} />
       {settings && <SettingsSheet chat={chat} now={now} part={settings} onClose={() => setSettings(false)} />}
     </>
   );
@@ -179,7 +180,7 @@ function Pairing({ chat, now }) {
 const scroller = () => document.scrollingElement ?? document.documentElement;
 const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
 
-function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, onTry, covered }) {
+function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, onTry, covered, words, onWords }) {
   const reduced = useReducedMotion();
   const coarse = useMediaQuery('(pointer: coarse)');
   // What is being written is kept in the page, not here (chatDraft.js), the reply with it.
@@ -195,6 +196,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   const [target, setTarget] = useState(null);
   const [found, setFound] = useState(null);
   const [jump, setJump] = useState(null); // { busy: true } | { problem }
+  const whole = useRef(null); // the message a question is shown in (StillOpen.jsx): what it asks is at its end
   const menuBtnRef = useRef(null);
   const speaking = useSpeaking();
   const speechLoading = useSpeechLoading();
@@ -328,10 +330,15 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
     // Smooth only over a short way: a long glide (thousands of rows) takes seconds and
     // shows nothing, and the mark would fade before it landed.
     const far = Math.abs(el.getBoundingClientRect().top - window.innerHeight / 2) > 2 * window.innerHeight;
+    // Of a question taller than its place on the screen the end is shown, where it asks, and not the middle.
+    const foot = () => bottom.current.getBoundingClientRect().top - 12;
+    const tall = whole.current === target && el.offsetHeight > foot() - document.querySelector('.o-chat-banner').getBoundingClientRect().bottom;
     // He is reading there now: a message that grows at the end must not take him back to it.
     // (The jump's own scroll says so only when it goes up, and only once it has moved.)
     following.current = false;
-    el.scrollIntoView({ block: 'center', behavior: reduced || far ? 'auto' : 'smooth' });
+    el.scrollIntoView({ block: 'center', behavior: reduced || far || tall ? 'auto' : 'smooth' });
+    if (tall) window.scrollBy({ top: el.getBoundingClientRect().bottom - foot(), behavior: 'auto' });
+    whole.current = null;
     // A screen reader goes on from the message, not from the top of the page.
     el.tabIndex = -1;
     el.focus({ preventScroll: true });
@@ -375,14 +382,15 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   const choices = tried('choices', () => choicesUnder({ state: choiceState, messages, now, cardsUp }), null);
   const choiceLost = tried('choices', () => choiceNote({ state: choiceState, messages, now }), null);
   // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
-  const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
-  const cardsList = useCardsKept(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown}`);
+  const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}:${canClear(p)}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
+  const cardsList = useCardsKept(`${cards.map(p => `${p.requestId}:${p.view}:${canClear(p)}`).join(' ')} ${askShown}`);
   const bottom = useRef(null);
   // The question of the day at the end of the thread (StoryRow.jsx) and the line about a new thing
   // (NewHere.jsx): one of them at the most, and neither before what waits for him (chat-turn.js).
   const tale = useStoryRow({ messages, now });
   const refused = useRefusedHere(chat.status);
-  const turn = tried('story', () => whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, refused: refused.up, story: tale.view }), 'reading');
+  const open = useStillOpen({ messages, now });
+  const turn = tried('story', () => whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, refused: refused.up, open: open.up, story: tale.view }), 'reading');
   const here = chat.stream === 'open' && Boolean(chat.status) && messages.length > 0;
   const storyUp = useRowUp(turn === 'story' && !tale.waits, here && jump === null && at === null);
 
@@ -442,6 +450,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
               <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => choiceDesk.close(choiceLost.key)}>×</button>
             </div>
           )}
+          {open.on(turn) && Boolean(chat.status) && jump === null && at === null && <StillOpen line={open} words={words} now={now} onShow={id => { whole.current = id; setTarget(id); }} onWords={onWords} onGrow={onGrow} rest={() => bottom.current} />}
           <ClearCards cards={cards.filter(canClear)} hold={held || moved} onClear={chat.dismissPermission} rest={() => bottom.current} />
           {cardsUp && <div ref={setSlot} className="o-chat-above" />}
           {cardsUp && (

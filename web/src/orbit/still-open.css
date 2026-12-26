@@ -1,0 +1,8 @@
+/* "Still open" (StillOpen.jsx): in the block with the message box, over it. The chat's own colours, so the
+   dark page needs no rule of its own. */
+.o-stillopen { margin-top: 8px; padding: 2px 4px 2px 12px; border: 1px solid var(--c-input-border); border-radius: 12px; background: var(--c-card); font-size: 0.9em; line-height: 1.35; color: var(--c-ink); }
+.o-stillopen-row { display: flex; align-items: center; gap: 6px; min-height: 48px; }
+.o-stillopen-row + .o-stillopen-row { padding-right: 50px; border-top: 1px solid var(--c-rule); }
+.o-stillopen p { flex: 1 1 auto; min-width: 0; margin: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.o-stillopen button { flex: none; }
+.o-stillopen [aria-disabled='true'] { opacity: 0.6; }
