@@ -44,7 +44,7 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, sendFeedAlertOnce, entryAlert, sendAckPepper, sendAckNtfy, setAlertDeviceLeg } from './notify.mjs';
+import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, sendFeedAlertOnce, entryAlert, sendAckPepper, sendAckNtfy, setAlertDeviceLeg, setAlertCounter } from './notify.mjs';
 import { discordSwitch, readDiscordSwitch, DISCORD_SWITCH_PATH, DISCORD_SWITCH_NAME } from './lib/discord-switch.mjs';
 import { createAlertDeviceLeg } from './lib/alert-devices.mjs';
 import { createSwitchWatch, SWITCH_STATE_FILE, SWITCH_WORDS, SWITCH_WATCH_MS } from './lib/discord-switch-watch.mjs';
@@ -95,8 +95,9 @@ import { createUsed, USED_FILE_MAX_BYTES } from './lib/used.mjs';
 import { createUsedRoutes } from './lib/used-routes.mjs';
 import { createFilled, readFilledConfig, FILLED_FILE_MAX_BYTES } from './lib/filled.mjs';
 import { createFilledRoutes } from './lib/filled-routes.mjs';
-import { createRetire, readRetireConfig, fileGone, ledgerPlain, readPluginSwitch, readLaunch, PLUGIN_SWITCH_NAME, LAUNCH_NAME, RETIRE_FILE_MAX_BYTES } from './lib/retire.mjs';
+import { createRetire, readRetireConfig, fileGone, ledgerPlain, readPluginSwitch, readLaunch, PLUGIN_SWITCH_NAME, LAUNCH_NAME, RETIRE_FILE_MAX_BYTES, SAID_FOR_MS, DAY_MS as RETIRE_DAY_MS } from './lib/retire.mjs';
 import { createRetireRoutes } from './lib/retire-routes.mjs';
+import { createReached, reachedOn, REACHED_FILE_MAX_BYTES } from './lib/reached.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createRefs } from './lib/refs.mjs';
@@ -724,6 +725,15 @@ const sentStore = createSentStore(join(HERE, 'data', 'notified.json'));
 const staleSentTemps = await sentStore.sweep();
 if (staleSentTemps > 0) console.log(`notifier: removed ${staleSentTemps} temp file${staleSentTemps === 1 ? '' : 's'} an interrupted write left beside the notifier's file`);
 
+// How many alerts were sent to a paired device (lib/reached.mjs): names and numbers, for "Discord: what
+// is left". Config's `retire.count` false, or `retire.off` true, and nothing is counted. Guarded by a
+// source test (test/reached.test.mjs).
+const reachedFile = reachedOn(config) ? createReminderFile(join(HERE, 'data', 'reached.json'), { maxBytes: REACHED_FILE_MAX_BYTES }) : null;
+if (reachedFile !== null) await reachedFile.sweep();
+const reached = createReached({ store: reachedFile, targets: () => remindTargets(), log: line => console.log(oneLine(line)) });
+await reached.load();
+setAlertCounter(reached.server);
+
 // Events (lib/events.mjs): made from the notifier's alerts after acks, once the chat
 // is on (below). Until then, and with the chat off, the hook is absent.
 let events = null;
@@ -756,7 +766,7 @@ registry.register('notifier', async () => {
     // A limit's full line names #jarvis as its feed (lib/limit-warnings.mjs); every
     // other alert goes to #pepper. ntfy gets only the entry's ntfy title, in fixed words
     // (notify.mjs, entryAlert; lib/ntfy-note.mjs): never a command, a link or a label.
-    send: entrySender({ alert: entryAlert({ topic, covered: entry => alertCovered?.(entry) === true }), devices: limitPush }),
+    send: reached.limits(entrySender({ alert: entryAlert({ topic, covered: entry => alertCovered?.(entry) === true }), devices: limitPush })),
     events: events && ((alerts, info) => events.fromAlerts(alerts, { ...info, jobNames: roster.jobs, serviceNames, excludeKeys: eventsSettings.excludeKeys })),
     // A heal hold skips a key the events ledger has (Ultron's L4, 11-13).
     eventKnown: key => Boolean(events?.knows(key)),
@@ -835,14 +845,14 @@ const localAlerts = createLocalAlerts({
   push: () => localAlertPush,
   killed: localAlertsKilled,
   isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null,
-  onPushed: told => repush?.note({ kind: 'alert', ...told })
+  onPushed: told => { reached.landed(told.key, told.at); repush?.note({ kind: 'alert', ...told }); }
 });
 // A clears' count the store still holds (its minute not over) is logged as the process
 // exits (Ultron's 11-28 L2): process.exit (the watchdog, the listener closing) and a
 // crash. Not launchd's SIGTERM: nothing in the server catches a signal, so a restart
 // ends it at once (test/heal-restart.test.mjs pins that), and a count held then is lost.
 process.on('exit', () => localAlerts.close());
-const onLocalAlert = value => localAlerts.post(value);
+const onLocalAlert = value => reached.local(value, () => localAlerts.post(value));
 // A caller's clear (board a29e2dbc): one exact alert goes, so its next post pushes
 // again. On the ingest socket's handler only, like the post.
 const onLocalAlertClear = value => localAlerts.clear(value);
@@ -851,7 +861,7 @@ const onLocalAlertClear = value => localAlerts.clear(value);
 // alerts' kill file stops it too. Guarded by a source test (test/project-alerts.test.mjs).
 let projectAlertPush = null;
 const projectAlerts = createProjectAlerts({ push: () => projectAlertPush, killed: localAlertsKilled });
-const onProjectAlert = value => projectAlerts.post(value);
+const onProjectAlert = value => reached.project(value, () => projectAlerts.post(value));
 // The ingest is served on its own socket (below); the TCP port refuses every ingest
 // post (routes.mjs). Config's old `ingest` key chose the TCP route's transition, gone
 // since board 4f457fe5: one left in config is ignored, with one line.
@@ -987,6 +997,7 @@ let chat = null;
 // config's `chat.shortcuts` is true. Null otherwise, and /api/shortcut/* is a 404.
 let shortcuts = null;
 let chatDevicesForFeed = null; // the Feed's reads take the chat's device cookie
+const RETIRE_PASS_MS = 5 * 60e3;
 const retireReads = {};        // what "Discord: what is left" reads of the chat's parts, set with them
 let chatStoreForFind = null;   // and Find reads the chat's messages
 // Answers on a Needs you card (lib/answers.mjs): made with the chat, whose store keeps them.
@@ -1551,7 +1562,7 @@ if (chatSettings.on && socketsReady) {
       store: repushFile,
       kinds: switchDefaults.repush === 'on' ? repushSettings.kinds : REPUSH_KINDS,
       enabled: () => switches.get('repush') === 'on',
-      send: (kind, opts) => push.resend(kind, opts),
+      send: (kind, opts) => reached.resent(kind, push.resend(kind, opts)),
       quiet: at => isQuiet(at),
       killed: killSwitch(join(stateDir, REPUSH_KILL_FILE), { name: REPUSH_KILL_FILE }),
       acknowledged: acknowledgedBy({
@@ -2171,8 +2182,13 @@ if (retireSettings.on) {
     plugin: () => readPluginSwitch(pluginSwitchPath),
     launch: () => readLaunch(join(stateDir, LAUNCH_NAME))
   });
-  retire = createRetire({ steps: retireSettings.steps, agents: roster.agents.map(a => ({ key: a.key, name: a.name })), reads: retireReads, store: retireFile, gone: () => fileGone(retirePath), log: line => console.log(oneLine(line)) });
+  retire = createRetire({ steps: retireSettings.steps, agents: roster.agents.map(a => ({ key: a.key, name: a.name })), reads: retireReads, store: retireFile, gone: () => fileGone(retirePath), log: line => console.log(oneLine(line)),
+    count: reachedFile === null ? null : reached, saidMs: reachedFile === null ? RETIRE_DAY_MS : SAID_FOR_MS,
+    tell: async fields => (events && !events.killed() && retireReads.channel?.()?.connected === true ? events.discord('counted', fields) : { status: 'away' }) });
   await retire.load();
+  const retirePass = () => { retire.pass().catch(err => console.error(`retire: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+  retirePass();
+  setInterval(retirePass, RETIRE_PASS_MS).unref();
 }
 const retireRoutes = createRetireRoutes({ retire, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 const proactiveStore = createSentStore(join(HERE, 'data', 'proactive.json'));

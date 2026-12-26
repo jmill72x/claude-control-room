@@ -284,8 +284,12 @@ export function setAlertDeviceLeg({ devices = null, switchedOff = () => false } 
   deviceLeg = devices;
   discordSwitchedOff = switchedOff;
 }
+// Who counts the alerts whose device leg ran (lib/reached.mjs, `server`): told numbers and names, never
+// a word of the alert. Null, as before the server sets it, is nobody.
+let alertCounter = null;
+export function setAlertCounter(fn = null) { alertCounter = fn; }
 const NO_LEG = Object.freeze({ delivered: false, push: 'off', tried: 0, reached: 0 });
-export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT, devices = deviceLeg, switchedOff = discordSwitchedOff, covered = null, log = console.log }) {
+export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT, devices = deviceLeg, switchedOff = discordSwitchedOff, covered = null, log = console.log, counter = alertCounter }) {
   const viaNtfy = await ntfy({ topic, ntfyTitle, priority });
   const viaDiscord = await sendFeedAlert({ title, message, feed, discord, logError, logKey, notSent });
   let off = viaDiscord?.skipped === true;
@@ -297,6 +301,7 @@ export async function sendAlert({ topic, title, message, ntfyTitle = null, prior
   if (off && !isCovered) {
     try { viaDevices = typeof devices === 'function' ? await devices({ ntfyTitle, priority }) : NO_LEG; } catch { viaDevices = { ...NO_LEG, push: 'failed' }; }
     if (viaDevices === null || typeof viaDevices !== 'object') viaDevices = NO_LEG;
+    if (typeof counter === 'function') { try { counter({ delivered: viaDevices.delivered === true, ntfy: viaNtfy?.sent === true, priority, key: logKey }); } catch { /* a count never fails an alert */ } }
   }
   const sent = Boolean(viaNtfy.sent || viaDiscord.sent || viaDevices?.delivered === true || isCovered);
   if (sent && logKey !== null) notSent.delete(logKey);
@@ -403,7 +408,7 @@ export const entryAlert = ({ topic, send = sendAlert, logError = console.error, 
   for (const [key, at] of tried) if (!(now - at < NOTIFIER_FORGET_MS)) { tried.delete(key); notSent.delete(key); }
   const logKey = entryLogKey(entry?.keys);
   if (logKey !== null) tried.set(logKey, now);
-  const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true });
+  const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true, ...(entry.devices ? { counter: null } : {}) }); // (a limit line is counted by its sender)
   if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError, logKey, notSent })) return { ...result, sent: true, maybe: true };
   return result;
 };

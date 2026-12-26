@@ -49,7 +49,7 @@ test('the feeds: done only while the switch reads plainly on', () => {
 
 const drilled = (days, state, o = {}) => ({ darkAt: NOW - days * DAY_MS, state, alert: 'yes', closed: true, ...o });
 test('the fire drill: the newest one that says something, and only for 14 days', () => {
-  assert.deepEqual([DRILL_FOR_MS / DAY_MS, FEED_FOR_MS / DAY_MS, SAID_FOR_MS / DAY_MS], [14, 7, 1], 'the page says these days too');
+  assert.deepEqual([DRILL_FOR_MS / DAY_MS, FEED_FOR_MS / DAY_MS, SAID_FOR_MS / DAY_MS], [14, 7, 14], 'the page says these days too');
   assert.deepEqual(drillRow([drilled(3, 'passed')], NOW), { id: 'drill', state: 'done', at: NOW - 3 * DAY_MS, alert: 'yes' });
   states(drillRow([{ ...drilled(0, 'passed'), darkAt: NOW - DRILL_FOR_MS }], NOW), 'done');
   states(drillRow([{ ...drilled(0, 'passed'), darkAt: NOW - DRILL_FOR_MS - 1 }], NOW), 'open', 'old');
@@ -274,7 +274,7 @@ test('asks close together share one look, one at a time, and a clock set back as
   assert.equal(n, 3);
 });
 
-test('off: said for a day from when it was first seen, then gone, and a restart does not say it again', async () => {
+test('off: said for 14 days from when it was first seen, then gone, and a restart does not say it again', async () => {
   const r = rig({ reads: { plugin: () => FILE, drills: () => null }, kept: { seen: SEEN } });
   await r.retire.load();
   assert.deepEqual(await r.retire.view(), { state: 'off', at: NOW, rows: [] });
@@ -303,9 +303,11 @@ test('off, then a read that fails: it stays off; plainly back on, the rows are b
   assert.equal('offAt' in r.saved.at(-1), false);
   r.now += 5 * DAY_MS; r.reads.plugin = () => FILE;
   assert.equal((await r.retire.view()).state, 'off', 'a second switch day is said again');
+  r.now += SAID_FOR_MS - 1;
+  assert.equal((await r.retire.view()).state, 'off', 'for 14 days of its own');
 });
 test('a switch made after the last switch day is a new one, though nobody looked in between', async () => {
-  const T = NOW - 5 * DAY_MS;
+  const T = NOW - 20 * DAY_MS;
   const day = async at => {
     const r = rig({ kept: { offAt: T, seen: SEEN }, reads: { plugin: () => ({ ...FILE, at }), launch: () => ({ at: NOW - 1, discord: false }) } });
     await r.retire.load();
@@ -313,6 +315,55 @@ test('a switch made after the last switch day is a new one, though nobody looked
   };
   for (const at of [T - 1, T]) assert.deepEqual(await day(at), ['gone', [], 'gone', 0]);
   assert.deepEqual(await day(T + 1), ['off', [{ offAt: NOW, seen: SEEN }], 'off', 1]);
+});
+test('the count: told of each switch day, shown until the card goes, and then one event', async () => {
+  const marks = [], told = [], v = { off: true, whole: true, since: NOW, alerts: 3 };
+  let answers = { status: 'made' };
+  let ran = 0;
+  const count = { ran: () => { ran++; }, mark: at => marks.push(at), view: () => v }, tell = async f => { told.push(f); return answers; };
+  const r = rig({ kept: { seen: SEEN }, count, tell });
+  await r.retire.load();
+  assert.equal((await r.retire.view()).count, v, 'the days before are shown too');
+  r.reads.plugin = () => ({ on: false, why: 'EACCES', at: null });
+  await r.retire.pass();
+  assert.equal(ran, 1, 'its sign at each look of the timer, whatever the switch reads');
+  assert.deepEqual(marks, [null], 'a switch that can\'t be read is no word that Discord is on');
+  r.reads.plugin = () => FILE;
+  await r.retire.pass();
+  assert.deepEqual([marks, r.saved.at(-1).offAt], [[null, NOW], NOW], 'nobody at the page');
+  assert.deepEqual(await r.retire.view(), { state: 'off', at: NOW, rows: [], count: v });
+  r.now = NOW + SAID_FOR_MS - 1; await r.retire.pass();
+  assert.deepEqual(told, []);
+  r.now = NOW + SAID_FOR_MS; answers = { status: 'away' }; await r.retire.pass();
+  assert.deepEqual(told, [{ ...v, days: 14 }]);
+  assert.equal('told' in r.file, false);
+  answers = { status: 'made' }; await r.retire.pass(); await r.retire.pass();
+  assert.equal(told.length, 2, 'tried again until it was made, then never again');
+  assert.deepEqual(await r.retire.view(), { state: 'gone', at: r.now, rows: [] });
+  const again = rig({ kept: r.file, reads: { plugin: () => FILE }, count, tell }); again.now = r.now;
+  await again.retire.load(); await again.retire.pass();
+  assert.equal(told.length, 2, 'nor after a restart');
+  // Back on, and off again: the card goes at once, and a new 14 days with an event of its own.
+  again.reads.plugin = () => ({ on: false, why: 'missing', at: null }); await again.retire.pass();
+  assert.deepEqual([marks.at(-1), 'told' in again.file, (await again.retire.view()).state], [null, false, 'left']);
+  again.reads.plugin = () => FILE; again.now += DAY_MS; const second = again.now; await again.retire.pass();
+  assert.equal(marks.at(-1), second);
+  again.now = second + SAID_FOR_MS; await again.retire.pass();
+  assert.equal(told.length, 3);
+});
+test('an event is asked for again until it was made', async () => {
+  for (const [status, n] of [['made', 1], ['held', 2], ['off', 2], ['refused', 2], [undefined, 2]]) {
+    let told = 0;
+    const r = rig({ kept: { seen: SEEN }, reads: { plugin: () => FILE }, count: { ran: () => {}, mark: () => {}, view: () => ({ off: true }) }, tell: async () => { told++; return { status }; } });
+    await r.retire.load(); await r.retire.pass(); r.now += SAID_FOR_MS; await r.retire.pass(); await r.retire.pass();
+    assert.equal(told, n, status);
+  }
+});
+test('with no count the card is what it was, for as long as it is told, and there is no event', async () => {
+  let told = 0;
+  const r = rig({ kept: { seen: SEEN }, reads: { plugin: () => FILE }, saidMs: DAY_MS, tell: async () => { told++; } });
+  await r.retire.load(); await r.retire.pass(); r.now += DAY_MS; await r.retire.pass();
+  assert.deepEqual([(await r.retire.view()).state, told], ['gone', 0]);
 });
 test('the switch made, and not yet counted: the rows stay, and the answer says which', async () => {
   assert.equal((await rig({ reads: { plugin: () => FILE, launch: () => ({ at: 900, discord: true }) } }).retire.view()).switch, 'waits');

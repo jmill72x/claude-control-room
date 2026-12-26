@@ -957,7 +957,7 @@ test('server.mjs: made whenever push is on, sending only while its switch is on;
   const block = src.slice(src.indexOf('\n  if (vapid) {\n    const repushFile'), src.indexOf("} else if (switches.get('repush') === 'on') {"));
   assert.ok(block.length > 0);
   assert.match(block, /createSentStore\(join\(HERE, 'data', 'repush\.json'\), \{ maxBytes: REPUSH_FILE_MAX_BYTES \}\)/);
-  assert.match(block, /kinds: switchDefaults\.repush === 'on' \? repushSettings\.kinds : REPUSH_KINDS,\s*enabled: \(\) => switches\.get\('repush'\) === 'on',\s*send: \(kind, opts\) => push\.resend\(kind, opts\),\s*quiet: at => isQuiet\(at\),\s*killed: killSwitch\(join\(stateDir, REPUSH_KILL_FILE\), \{ name: REPUSH_KILL_FILE \}\),/);
+  assert.match(block, /kinds: switchDefaults\.repush === 'on' \? repushSettings\.kinds : REPUSH_KINDS,\s*enabled: \(\) => switches\.get\('repush'\) === 'on',\s*send: \(kind, opts\) => reached\.resent\(kind, push\.resend\(kind, opts\)\),\s*quiet: at => isQuiet\(at\),\s*killed: killSwitch\(join\(stateDir, REPUSH_KILL_FILE\), \{ name: REPUSH_KILL_FILE \}\),/);
   assert.match(block, /acknowledged: acknowledgedBy\(\{\s*devices: \(\) => chatDevices\.list\(\)\.filter\(d => !d\.revokedAt\),\s*lastStream: id => chat\?\.lastStream\(id\) \?\? null,\s*openCards: \(\) => chatStore\.openPermissions\(\)\.filter\(p => !push\.isShort\(p\)\)\.length,[^\n]*\s*alertState: key => localAlerts\.pushState\(key\)\s*\}\)/);
   assert.match(block, /await ledger\.load\(Date\.now\(\)\);\s*repush = ledger;/);
   // One timer: the ledger's pass comes after the reminders' step, in the same tick, and
@@ -967,7 +967,7 @@ test('server.mjs: made whenever push is on, sending only while its switch is on;
   const tick = src.slice(src.indexOf('try { await approvalReminders.step(waits, now); }'));
   assert.match(tick.slice(0, tick.indexOf('}, 60e3).unref();')), /if \(repush\) try \{ await repush\.step\(now\); \} catch \(err\) \{ console\.error\(`repush: the step failed/);
   assert.match(src, /onEvent: chatEvents, onPushed: told => \(told\.kind === 'reminder' \? repush\?\.defer\('approval', told\.at\) : repush\?\.note\(told\)\) \}\);/);
-  assert.match(src, /onPushed: told => repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\)\s*\}\);/);
+  assert.match(src, /onPushed: told => \{ reached\.landed\(told\.key, told\.at\); repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\); \}\s*\}\);/);
 });
 
 test('the ledger\'s file is under server/data, which git ignores', async () => {

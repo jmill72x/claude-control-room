@@ -31,7 +31,8 @@
 // which says in launch.json that it left Discord out (`"discord": false`; a later file alone shows
 // only that he started), and the feeds' switch. The two files' own times are compared; both are in the
 // folder that the agent fence guards whole. The first time that is seen is kept in data/retire.json,
-// the card says so for SAID_FOR_MS, and then `state` is 'gone'. A switch made after that time is a new
+// the card says so for SAID_FOR_MS, with the count of the alerts since (`count`, lib/reached.mjs), and
+// then `state` is 'gone' and the lead gets the numbers once. A switch made after that time is a new
 // switch day. Plainly back on, the rows are back; a read that fails changes neither.
 import { lstatSync } from 'node:fs';
 import { PLAIN_VERSION } from './channel-health.mjs';
@@ -45,7 +46,7 @@ export const LAUNCH_MAX_BYTES = 1024;
 export const DAY_MS = 24 * 3600e3;
 export const DRILL_FOR_MS = 14 * DAY_MS;
 export const FEED_FOR_MS = 7 * DAY_MS;
-export const SAID_FOR_MS = DAY_MS;
+export const SAID_FOR_MS = 14 * DAY_MS; // how long the card stands once Discord is off
 // A time further ahead than this is a clock's or a hand's mistake, and proves nothing.
 export const AHEAD_MS = 10 * 60e3;
 export const READ_MS = 6e3;      // one row's read; the Keychain can hang for longer
@@ -247,11 +248,13 @@ export async function inTime(fn, ms) {
 
 // `reads` has one function a source, each asked only when the page asks; any may throw, wait or be
 // missing: backup(), iphones(), feeds(), feedsSince(), drills(), channel(), feed(), board(),
-// archived(), plugin(), launch(). `store` is lib/sent-store.mjs's on data/retire.json, `gone`
+// archived(), plugin(), launch(). `count` is lib/reached.mjs's, or null for none; `tell(fields)` the lead's
+// one event of its numbers, `{ status }`. `store` is lib/sent-store.mjs's on data/retire.json, `gone`
 // whether that file is plainly not there (fileGone). The file: { offAt?, seen: { "<agent>": ms },
-// part?: true }, `part` while the record of who was seen may have lost one.
-export function createRetire({ steps = [], agents = [], reads = {}, store, gone = () => false, now = Date.now, readMs = READ_MS, keepMs = KEEP_MS, log = console.error }) {
+// part?: true, told?: true }, `told` once the lead has the numbers, `part` while the record of who was seen may have lost one.
+export function createRetire({ steps = [], agents = [], reads = {}, store, gone = () => false, now = Date.now, readMs = READ_MS, keepMs = KEEP_MS, log = console.error, count = null, tell = null, saidMs = SAID_FOR_MS }) {
   let offAt = null;      // when Discord was first seen off, or null
+  let told = false;      // the lead has had the numbers of this switch day
   let seen = new Map();  // when each agent was first seen in the Feed, by key
   let sure = false;      // that `seen` holds everyone who ever was; true once every agent is in it
   let unsaved = false, saving = null, saveSaid = false;
@@ -260,7 +263,7 @@ export function createRetire({ steps = [], agents = [], reads = {}, store, gone 
   const ask = name => inTime(() => reads[name]?.(), readMs);
   const write = async () => {
     unsaved = false;
-    try { await store.write({ ...(offAt === null ? {} : { offAt }), seen: Object.fromEntries(seen), ...(sure ? {} : { part: true }) }); saveSaid = false; } catch (err) {
+    try { await store.write({ ...(offAt === null ? {} : { offAt, ...(told ? { told } : {}) }), seen: Object.fromEntries(seen), ...(sure ? {} : { part: true }) }); saveSaid = false; } catch (err) {
       unsaved = true;
       if (!saveSaid) log(`retire: data/retire.json could not be saved (${errorOf(err)}); a restart may say again that Discord is off, and forget who has posted`);
       saveSaid = true;
@@ -278,16 +281,25 @@ export function createRetire({ steps = [], agents = [], reads = {}, store, gone 
     if (!sure && agents.length > 0 && agents.every(a => seen.has(a.key))) sure = unsaved = true;
   };
 
-  async function look() {
-    const at = now();
+  // The three reads that say whether Discord is off, and what follows from them.
+  async function stand(at) {
     const [plugin, launch, feeds] = await Promise.all([ask('plugin'), ask('launch'), ask('feeds')]);
     const sw = switchOf({ plugin, launch, feeds });
     // A switch made since then: he had it back on, and nobody asked in between.
-    if (sw === 'off' && (offAt === null || plugin.at > offAt)) { offAt = at; unsaved = true; }
+    if (sw === 'off' && (offAt === null || plugin.at > offAt)) { offAt = at; told = false; unsaved = true; }
     // A read that failed is no sign that Discord is back.
     if (sw !== 'off' && sw !== 'unknown' && offAt !== null) { offAt = null; unsaved = true; }
+    // Not known, with no switch day kept, is no word that Discord is on.
+    if (offAt !== null || sw !== 'unknown') count?.mark(offAt);
     if (offAt !== null) await save();
-    if (offAt !== null) return { state: at - offAt < SAID_FOR_MS ? 'off' : 'gone', at, rows: [] };
+    return { sw, feeds };
+  }
+
+  async function look() {
+    const at = now();
+    const { sw, feeds } = await stand(at);
+    const counted = count === null ? {} : { count: count.view() };
+    if (offAt !== null) return at - offAt < saidMs ? { state: 'off', at, rows: [], ...counted } : { state: 'gone', at, rows: [] };
     const [backup, iphones, since, drills, channel, feed, board, archived] = await Promise.all(
       ['backup', 'iphones', 'feedsSince', 'drills', 'channel', 'feed', ...(steps.length > 0 ? ['board', 'archived'] : [])].map(ask));
     noteSeen(feed, at);
@@ -297,13 +309,33 @@ export function createRetire({ steps = [], agents = [], reads = {}, store, gone 
       backupRow(backup, at), iphoneRow(iphones), feedsRow(feeds, since), drillRow(drills, at),
       channelRow(channel), agentsRow(feed, agents, at, seen, sure && seen.size < SEEN_MAX), ...steps.map((s, i) => stepRow(s, i, lanes))
     ];
-    return { state: 'left', at, switch: sw, steps: steps.length > 0, rows };
+    return { state: 'left', at, switch: sw, steps: steps.length > 0, rows, ...counted };
+  }
+
+  // Looked at by a timer too, so that the count begins and ends with nobody at the page. Once the card
+  // is gone the lead gets the numbers, one time. It is asked for at each look until it was made: the
+  // event has a name of its own, so asking twice, or after a restart, makes no second one.
+  async function pass() {
+    const at = now();
+    count?.ran();
+    await stand(at);
+    await save();
+    if (offAt === null || told || count === null || tell === null || at - offAt < saidMs) return;
+    const v = count.view();
+    const day = offAt;
+    if (v?.off !== true) return;
+    const { status } = (await tell({ ...v, days: Math.round((at - day) / DAY_MS) })) ?? {};
+    if (status !== 'made' || offAt !== day) return;
+    told = unsaved = true;
+    await save();
   }
 
   return {
+    pass,
     async load() {
       const v = await store.read();
       offAt = past(v?.offAt, now()) ? v.offAt : null;
+      told = offAt !== null && v.told === true;
       // One bad entry and none of the list is taken: it is not as this server wrote it.
       const list = isObject(v?.seen) ? Object.entries(v.seen) : null;
       const good = list !== null && list.length <= SEEN_MAX && list.every(([key, at]) => AGENT_KEY.test(key) && past(at, now()));

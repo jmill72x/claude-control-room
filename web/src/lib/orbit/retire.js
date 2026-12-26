@@ -17,13 +17,22 @@ const text = v => (typeof v === 'string' && v.trim() !== '' ? v : null);
 const count = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 const list = parts => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+// The server's count of the alerts (server/lib/reached.mjs), or 'lost' for one this page can't read.
+const COUNTS = ['alerts', 'sent', 'ntfy', 'held', 'none', 'critical', 'criticalSent', 'criticalNtfy', 'criticalMissed', 'again'];
+function cleanCount(c) {
+  if (!isObject(c) || typeof c.off !== 'boolean' || !Number.isFinite(c.since) || !COUNTS.every(k => count(c[k]) !== null)) return 'lost';
+  if (c.sent + c.ntfy + c.held + c.none !== c.alerts || c.criticalSent + c.criticalNtfy + c.criticalMissed !== c.critical || c.critical > c.alerts) return 'lost';
+  return { ...c, whole: c.whole === true, phone: c.phone === true, last: isObject(c.last) && Number.isFinite(c.last.at) ? c.last : null };
+}
+
 // The answer as this page takes it, or null for one it can't read. A state it does not know is "can't tell".
 export function cleanRetire(v) {
   if (!isObject(v) || !['left', 'off', 'gone'].includes(v.state) || !Number.isFinite(v.at)) return null;
-  if (v.state !== 'left') return { state: v.state, at: v.at, rows: [] };
+  const counted = v.count === undefined || v.count === null ? {} : { count: cleanCount(v.count) };
+  if (v.state !== 'left') return { state: v.state, at: v.at, rows: [], ...(v.state === 'off' ? counted : {}) };
   if (!Array.isArray(v.rows) || v.rows.length === 0) return null;
   const rows = v.rows.filter(r => isObject(r) && text(r.id) !== null).map(r => ({ ...r, state: Object.hasOwn(STATE_WORDS, r.state ?? '') ? r.state : 'unknown' }));
-  return rows.length === v.rows.length ? { state: 'left', at: v.at, switch: text(v.switch) ?? 'unknown', steps: v.steps === true, rows } : null;
+  return rows.length === v.rows.length ? { state: 'left', at: v.at, switch: text(v.switch) ?? 'unknown', steps: v.steps === true, rows, ...counted } : null;
 }
 
 // "today", "yesterday", "Tue 12-15".
@@ -125,10 +134,53 @@ export const FOOT = 'This card only reads: it starts nothing and switches nothin
 export const NO_STEPS = 'Jarvis\'s own steps are not in this list yet.';
 export const OFF_LINE = 'Discord is off. Jarvis started without it, and the feeds and alerts stay in JarvisOS.';
 
+// What an alert is called: fixed words for the server's fixed names.
+const ALERTS = { jarvis: 'an alert about Jarvis', mini: 'an alert from the Mac mini', project: 'a project\'s alert', limit: 'a limit warning', server: 'an alert from JarvisOS itself' };
+const times = (at, now) => `${dayWords(at, now)} at ${clock(at)}`;
+const spell = ms => { const d = Math.floor(ms / 86400e3); return d < 1 ? 'less than a day' : d === 1 ? '1 day' : `${d} days`; };
+export const CANT_COUNT = 'Can\'t tell whether every alert was sent: the count could not be read.';
+// (The server pushes through Apple's service and no other: server/lib/webpush.mjs.)
+export const SENT_MEANS = 'Sent means that Apple took the notification, not that you saw it. Nothing is counted while JarvisOS is down: ntfy and the fire drill are the proof for that.';
+
+export const NOT_OWN = 'JarvisOS\'s own alerts are counted only once the feeds have left Discord.';
+
+// The count in words: what was sent since the switch, or in the days before it. Nothing for a stretch
+// with no alert. "All sent" is said only of a count that ran the whole time.
+export function countLines(c, now) {
+  if (c === undefined) return [];
+  if (c === 'lost') return [CANT_COUNT];
+  const start = c.off ? `Since Discord went off (${spell(now - c.since)})` : `Before the switch, since ${new Date(c.since).getHours() + new Date(c.since).getMinutes() === 0 ? dayWords(c.since, now) : times(c.since, now)}`;
+  const to = c.phone ? 'your iPhone or iPad' : 'one of your devices';
+  const not = c.held + c.none;
+  if (c.whole && c.alerts === 0 && c.again === 0) return [];
+  const words = [];
+  if (!c.whole) words.push(`${start}: can't tell whether every alert was sent, because the count did not run the whole time.${c.alerts > 0 ? ` It has ${c.alerts}, ${c.sent} of them sent to ${to}.` : ''}`);
+  else if (c.alerts > 0) words.push(`${start}: ${c.alerts} ${c.alerts === 1 ? 'alert' : 'alerts'}${c.sent === 0 ? '' : `, ${c.sent === c.alerts ? (c.alerts === 1 ? '' : 'all ') : `${c.sent} `}sent to ${to}`}.`);
+  else words.push(`${start}: no new alert.`);
+  if (c.ntfy > 0) words.push(`${c.ntfy} went by ntfy alone.`);
+  if (not > 0) {
+    const last = c.last === null ? '' : `${times(c.last.at, now)}, ${Object.hasOwn(ALERTS, c.last.source ?? '') ? ALERTS[c.last.source] : 'an alert'}${c.last.critical === true ? ', critical' : ''}`;
+    const held = c.held === 0 ? '' : c.held === not ? (not === 1 ? ' (held by a push limit)' : ' (all held by a push limit)') : ` (${c.held} held by a push limit)`;
+    words.push(`${not} ${not === 1 ? 'was' : 'were'} not sent${held}${last === '' ? '' : not === 1 ? `: ${last}` : `, the last ${last}`}.`);
+  }
+  if (c.critical > 0) {
+    const parts = [[c.criticalSent, `sent to ${to}`], [c.criticalNtfy, 'by ntfy alone'], [c.criticalMissed, 'not sent']].filter(([n]) => n > 0);
+    const each = list(parts.map(([n, how]) => `${n} ${how}`));
+    words.push(!c.whole ? `Critical ones in the count: ${each}.` : `Critical ones: ${c.critical}, ${parts.length === 1 ? `${c.critical === 1 ? '' : 'all '}${parts[0][1]}` : each}.`);
+  }
+  if (c.again > 0) words.push(`${c.again} ${c.again === 1 ? 'repeat was' : 'repeats were'} sent because nobody had opened an alert.`);
+  if (!c.off) words.push(NOT_OWN);
+  return [words.join(' '), SENT_MEANS];
+}
+
 // `{ line, off, rows, notes }`, or null for no card.
 export function retireView(data, now) {
   if (data === null || data.state === 'gone') return null;
-  if (data.state === 'off') return { off: true, line: OFF_LINE, rows: [], notes: [] };
+  if (data.state === 'off') {
+    const notes = countLines(data.count, now);
+    if (notes.length > 0 && now - data.at > RETIRE_OLD_MS) notes[0] += ` As of ${clock(data.at)}.`;
+    return { off: true, line: OFF_LINE, rows: [], notes };
+  }
   const rows = data.rows.map(r => cardRow(r, now));
   const done = rows.filter(r => r.state === 'done').length;
   const next = rows.find(r => r.state === 'open') ?? null, lost = rows.filter(r => r.state === 'unknown');
@@ -143,5 +195,5 @@ export function retireView(data, now) {
   // He made the switch and has started since: that is said on the closed card too, whatever is open.
   const also = ['unsaid', 'kept'].includes(data.switch) && !then.endsWith(said) ? ` ${said}` : '';
   const line = `Switching Discord off: ${done} of ${rows.length} done.${then}${also}${now - data.at > RETIRE_OLD_MS ? ` As of ${clock(data.at)}.` : ''}`;
-  return { off: false, line, rows, notes: [said, data.steps ? null : NO_STEPS, FOOT].filter(n => n !== null && !line.includes(n)) };
+  return { off: false, line, rows, notes: [said, data.steps ? null : NO_STEPS, ...countLines(data.count, now), FOOT].filter(n => n !== null && !line.includes(n)) };
 }

@@ -35,7 +35,7 @@ export function Retire({ now, onSettings }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!view) return null;
-  if (view.off) return <section className="o-retire" aria-label="Discord: what is left"><p className="o-retire-off">{view.line}</p></section>;
+  if (view.off) return <section className="o-retire" aria-label="Discord: what is left"><p className="o-retire-off">{view.line}</p>{view.notes.map(n => <p key={n} className="o-retire-foot">{n}</p>)}</section>;
   return (
     <section className="o-retire" aria-label="Discord: what is left">
       <button type="button" className="o-retire-line" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>

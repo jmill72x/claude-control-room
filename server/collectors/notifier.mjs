@@ -51,7 +51,7 @@ const deviceLeg = r => ({
 // When that push reached the devices, the alert goes with `covered: true` (board 30c7d80c), so
 // with Discord switched off sendAlert does not ping them a second time about it. Only when it
 // reached one and missed none (a push that threw reached none): otherwise the alert's own
-// device copy goes too.
+// device copy goes too, and `copied` says that a device took that one.
 export const entrySender = ({ alert, devices = null, log = console.error }) => async entry => {
   let leg = deviceLeg(null);
   if (entry?.devices && devices) {
@@ -66,7 +66,7 @@ export const entrySender = ({ alert, devices = null, log = console.error }) => a
   let result;
   const covered = leg.reached > 0 && leg.missed.length === 0;
   try { result = await alert(covered ? { ...entry, covered: true } : entry); } catch (err) { result = { sent: false, reason: err?.message ?? String(err) }; }
-  return entry?.devices ? { ...result, sent: Boolean(result?.sent || leg.reached > 0), devices: leg } : result;
+  return entry?.devices ? { ...result, sent: Boolean(result?.sent || leg.reached > 0), devices: leg, ...(result?.devices?.delivered === true ? { copied: true } : {}) } : result;
 };
 
 // What the notifier keeps about limit warnings beside the told keys, in the same file

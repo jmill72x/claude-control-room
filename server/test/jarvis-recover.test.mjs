@@ -853,7 +853,7 @@ test('server.mjs: the restart is made with the stop\'s passkeys, the chat folder
   assert.match(src, /await recover\.load\(\);/);
   assert.match(src, /chat = createChatRoutes\(\{[^}]*healTaps, recover, convertHeic \}\);/);
   // The notifier's alert goes through entryAlert, so an entry's ntfy words reach ntfy (L1).
-  assert.match(src, /send: entrySender\(\{ alert: entryAlert\(\{ topic, covered: entry => alertCovered\?\.\(entry\) === true \}\), devices: limitPush \}\),/);
+  assert.match(src, /send: reached\.limits\(entrySender\(\{ alert: entryAlert\(\{ topic, covered: entry => alertCovered\?\.\(entry\) === true \}\), devices: limitPush \}\)\),/);
   assert.ok(!/spawn\(|execFile|kickstart/.test(src));
   assert.equal(KILL_FILE, 'recover-off');
 });

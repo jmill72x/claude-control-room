@@ -225,8 +225,12 @@ export const DISCORD_EVENTS = Object.freeze({
   off: 'discord-switch',
   'start-on': 'discord-switch',
   'disagree-posting': 'discord-feed-disagrees',
-  'disagree-skipping': 'discord-feed-disagrees'
+  'disagree-skipping': 'discord-feed-disagrees',
+  counted: 'discord-counted'
 });
+// `counted` (lib/retire.mjs: the alerts of the days after the switch, once) goes out as a heads-up, a
+// name the lead's channel already knows.
+const DISCORD_COUNTS = Object.freeze(['days', 'alerts', 'sent', 'ntfy', 'held', 'none', 'critical', 'criticalSent', 'criticalNtfy', 'criticalMissed', 'again']);
 export const DISCORD_HOURLY = 6;
 export const DISCORD_DAILY = 24;
 const DISCORD_LEDGERS = new Set(Object.values(DISCORD_EVENTS));
@@ -428,6 +432,10 @@ const wholeIn = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 // number of at least 1) for the two disagree kinds only. Null for anything else.
 export function checkDiscord(what, fields) {
   if (!Object.hasOwn(DISCORD_EVENTS, what) || !isObject(fields) || !Number.isFinite(fields.since)) return null;
+  if (what === 'counted') {
+    if (typeof fields.whole !== 'boolean' || !DISCORD_COUNTS.every(k => Number.isInteger(fields[k]) && fields[k] >= 0)) return null;
+    return { since: fields.since, whole: fields.whole, ...Object.fromEntries(DISCORD_COUNTS.map(k => [k, Math.min(fields[k], COUNT_MAX)])) };
+  }
   const disagree = DISCORD_EVENTS[what] === DISCORD_EVENTS['disagree-posting'];
   if (!disagree) return { since: fields.since };
   if (!Number.isInteger(fields.n) || fields.n < 1) return null;
@@ -441,6 +449,7 @@ export function discordText(what, fields, { changes = 1, firstAt = null } = {}) 
   const f = checkDiscord(what, fields);
   if (f === null) return null;
   const t = clockTime(f.since);
+  if (what === 'counted') return `Alerts since Discord went off ${f.days} days ago: ${f.alerts}. Sent to a device: ${f.sent}. By ntfy alone: ${f.ntfy}. Not sent, held by a push limit: ${f.held}. Not sent for another reason: ${f.none}. Critical: ${f.critical}, of which sent to a device: ${f.criticalSent}, by ntfy alone: ${f.criticalNtfy}, not sent: ${f.criticalMissed}. Repeats of alerts nobody had opened: ${f.again}. ${f.whole ? 'Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down.' : 'The count did not run the whole time, so there may have been more.'} The card on the Overview is gone now.`;
   const posts = n => `${n} feed post${n === 1 ? '' : 's'}`;
   if (what === 'disagree-posting') return `Discord switch: Discord reads switched off since ${t} (the discord-feeds-off file), but ${posts(f.n)} since then went to Discord all the same; the poster may not be reading the switch. The JarvisOS log has the line.`;
   if (what === 'disagree-skipping') return `Discord switch: Discord reads on since ${t} (no discord-feeds-off file), but ${posts(f.n)} since then were kept from Discord as if it were switched off. The JarvisOS log has the line.`;
@@ -950,7 +959,7 @@ export function createEvents({
     if (made.length >= DISCORD_DAILY || made.filter(e => at - e.at < HOUR).length >= DISCORD_HOURLY) return false;
     discordHeld.delete(name);
     try {
-      await append({ source: DISCORD_SOURCE, type: name, text: discordText(h.what, h.fields, h), items: [{ source: DISCORD_SOURCE, failure: false, since: h.fields.since }], countAs: name });
+      await append({ source: DISCORD_SOURCE, type: h.what === 'counted' ? 'heads-up' : name, text: discordText(h.what, h.fields, h), items: [{ source: DISCORD_SOURCE, failure: false, since: h.fields.since }], countAs: name, ...(h.what === 'counted' ? { clientId: `discord-counted:${h.fields.since}` } : {}) });
     } catch (err) {
       // Not told: it waits again for the next pass. Every caller is on the serial queue,
       // so no newer one can have come meanwhile.

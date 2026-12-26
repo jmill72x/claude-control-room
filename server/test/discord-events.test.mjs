@@ -80,10 +80,10 @@ test('the words are fixed: which way, when this server first saw it, and for the
   assert.deepEqual(checkDiscord('on', { since: T0, n: 5, path: '/x' }), { since: T0 });
 });
 
-test('the names: one source, two event names, none another source\'s', () => {
+test('the names: one source, three names, none another source\'s', () => {
   assert.equal(DISCORD_SOURCE, 'discord');
-  assert.deepEqual(Object.keys(DISCORD_EVENTS), ['on', 'off', 'start-on', 'disagree-posting', 'disagree-skipping']);
-  assert.deepEqual([...new Set(Object.values(DISCORD_EVENTS))], ['discord-switch', 'discord-feed-disagrees']);
+  assert.deepEqual(Object.keys(DISCORD_EVENTS), ['on', 'off', 'start-on', 'disagree-posting', 'disagree-skipping', 'counted']);
+  assert.deepEqual([...new Set(Object.values(DISCORD_EVENTS))], ['discord-switch', 'discord-feed-disagrees', 'discord-counted']);
   for (const name of Object.values(DISCORD_EVENTS)) assert.ok(name.startsWith('discord-'), name);
 });
 
@@ -111,7 +111,21 @@ test('one call is one event: source discord, its own type, fixed words, no alert
   assert.equal(s.eventsOf().at(-1).text, discordText('disagree-posting', { since: T0, n: 2 }));
 });
 
-test('anything but the five, or fields that are not the shape: refused, nothing made, held or counted', async t => {
+test('the alerts since the switch: numbers in fixed words, a heads-up to the channel, and nothing half filled', async t => {
+  const s = await setup(t);
+  const n = { since: T0, whole: true, days: 14, alerts: 11, sent: 8, ntfy: 1, held: 1, none: 1, critical: 4, criticalSent: 2, criticalNtfy: 1, criticalMissed: 1, again: 2 };
+  assert.deepEqual(await s.events.discord('counted', { ...n, last: { source: 'mini' } }), { status: 'made' });
+  // Asked again (a restart that forgot it was made): one event. Another switch day has its own.
+  assert.deepEqual([await s.events.discord('counted', n), s.eventsOf().length], [{ status: 'made' }, 1]);
+  await s.events.discord('counted', { ...n, since: T0 + 1 }); assert.equal(s.eventsOf().length, 2);
+  const [m] = s.eventsOf();
+  assert.equal(m.text, 'Alerts since Discord went off 14 days ago: 11. Sent to a device: 8. By ntfy alone: 1. Not sent, held by a push limit: 1. Not sent for another reason: 1. Critical: 4, of which sent to a device: 2, by ntfy alone: 1, not sent: 1. Repeats of alerts nobody had opened: 2. Sent means that a push service took it, not that it was seen, and nothing was counted while JarvisOS was down. The card on the Overview is gone now.');
+  assert.deepEqual([m.meta.event.type, m.meta.event.source], ['heads-up', 'discord']);
+  assert.match(discordText('counted', { ...n, whole: false }), /did not run the whole time, so there may have been more/);
+  for (const k of Object.keys(n)) assert.equal(checkDiscord('counted', { ...n, [k]: 'x' }), null, k);
+});
+
+test('anything but these, or fields that are not the shape: refused, nothing made, held or counted', async t => {
   const s = await setup(t);
   for (const [what, fields] of [['other', { since: T0 }], ['__proto__', { since: T0 }], ['on', null], ['on', { since: 'x' }], ['disagree-skipping', { since: T0 }]]) {
     assert.deepEqual(await s.events.discord(what, fields), { status: 'refused' }, what);
