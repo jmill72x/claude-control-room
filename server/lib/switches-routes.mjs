@@ -22,6 +22,10 @@
 // What is not ready does not stop him: moving the feeds is his own decision (2026-12-21).
 // Switching back takes the same tap and nothing more.
 //
+// The `start` row ("Start Jarvis without Discord", lib/start-switch.mjs), before "on": what stops it
+// (`start.stops()`) refuses it before Face ID and again with the answer, and that module once more at the
+// write. What is only not ready (`start.cards()`) is shown and sent back as above. "Off" asks nothing.
+//
 // Each change is one log line and one line in the Feed (`tell`). The Discord row's change is
 // also one event for the lead: the switch watch's own, asked for at once through `onDiscord`.
 // For the other rows `event(fields)` is the place for the lead's event (lib/switches.mjs has
@@ -31,7 +35,8 @@
 import { json, readBody, guardWrite, HttpError } from '../routes.mjs';
 import { verdictOriginProblem } from './approvals.mjs';
 import { oneLine } from './chat-events.mjs';
-import { SWITCH_ROWS, DISCORD_ROW, SET_WORDS, rowOf, isValue, switchLine } from './switches.mjs';
+import { SWITCH_ROWS, DISCORD_ROW, START_ROW, SET_WORDS, rowOf, isValue, switchLine } from './switches.mjs';
+import { STOPS, START_WORDS, knowingOf } from './start-switch.mjs';
 
 const BASE = '/api/switches';
 export const SWITCH_ROUTES = Object.freeze([BASE, `${BASE}/challenge`, `${BASE}/set`]);
@@ -63,8 +68,9 @@ export const kindOf = (req, body = {}) => {
 
 // `ready()`: `{ backup, counted }`, each true when it is in place (may be async; one that
 // throws reads as nothing ready). `tell(line)` puts a line in the Feed; `event(fields)` makes
-// the lead's event; `onDiscord()` has the Discord switch's watch look now.
-export function createSwitchRoutes({ switches, stepUp, devices, ready = async () => ({ backup: false, counted: false }), tell = () => {}, event = async () => ({ status: 'off' }), onDiscord = () => {}, log = console.log }) {
+// the lead's event; `onDiscord()` has the Discord switch's watch look now. `start` is
+// lib/start-switch.mjs's, without which its row is off and can't be turned on.
+export function createSwitchRoutes({ switches, stepUp, devices, start = null, ready = async () => ({ backup: false, counted: false }), tell = () => {}, event = async () => ({ status: 'off' }), onDiscord = () => {}, log = console.log }) {
   const owns = path => path === BASE || path.startsWith(`${BASE}/`);
 
   function gate(req, { requireDevice, requireLogin, notifyHosts }, write) {
@@ -92,7 +98,8 @@ export function createSwitchRoutes({ switches, stepUp, devices, ready = async ()
       approver: device.approver === true,
       passkey: stepUp.has(device.id),
       rows: SWITCH_ROWS.map(r => { const s = all.rows[r.id]; return { id: r.id, value: s.value, from: s.from, at: s.at, by: s.by, odd: s.odd !== null, can: s.can }; }),
-      notReady: await notReady()
+      notReady: await notReady(),
+      ...(start !== null && rowOf(START_ROW) !== null ? { start: await start.view() } : {})
     };
   }
 
@@ -107,8 +114,15 @@ export function createSwitchRoutes({ switches, stepUp, devices, ready = async ()
     if (now.value !== body.from) throw new HttpError(409, SET_WORDS.stale);
     if (body.value === body.from) throw new HttpError(409, SWITCH_ROUTE_WORDS.same);
     let knowing = [];
-    if (row.id === DISCORD_ROW && body.value === 'jarvisos') {
-      knowing = await notReady();
+    const without = row.id === START_ROW && body.value === 'on';
+    if (without) {
+      if (start === null) throw new HttpError(409, SET_WORDS.unavailable);
+      if (now.odd !== null) throw new HttpError(409, START_WORDS.odd);
+      const [stop] = await start.stops();
+      if (stop !== undefined) throw new HttpError(409, STOPS[stop]);
+    }
+    if (without || (row.id === DISCORD_ROW && body.value === 'jarvisos')) {
+      knowing = without ? knowingOf(await start.cards()) : await notReady();
       const said = Array.isArray(body.knowing) ? body.knowing : [];
       if (said.length !== knowing.length || said.some((k, i) => k !== knowing[i])) throw new HttpError(409, SWITCH_ROUTE_WORDS.ready);
     }

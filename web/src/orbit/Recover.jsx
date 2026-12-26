@@ -55,11 +55,11 @@ export function RecoverProvider({ down, children }) {
 }
 
 // The one line, with Copy: the way back when the button can't be used.
-export function CommandLine() {
+export function CommandLine({ command = RECOVER_COMMAND }) {
   const [copied, setCopied] = useState(null);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(RECOVER_COMMAND);
+      await navigator.clipboard.writeText(command);
       setCopied('Copied');
     } catch {
       setCopied('Copy failed: select the line instead');
@@ -69,7 +69,7 @@ export function CommandLine() {
     <div className="o-recover-cmd">
       <p className="o-recover-where">{RECOVER_WHERE}</p>
       <div className="o-recover-cmdrow">
-        <code className="o-mono o-recover-code">{RECOVER_COMMAND}</code>
+        <code className="o-mono o-recover-code">{command}</code>
         <button type="button" className="o-btn o-recover-copy" onClick={copy} aria-label="Copy the command">{copied === 'Copied' ? 'Copied' : 'Copy'}</button>
       </div>
       {copied && copied !== 'Copied' && <p className="o-recover-why" role="status">{copied}</p>}
@@ -108,8 +108,11 @@ export function RecoverCard({ now }) {
   );
 }
 
-// A "Restart Jarvis" button that opens the sheet (the Chat banner), shown only on a
-// device that may restart.
+// How the last restart ended, or null (Switches.jsx: "Start Jarvis without Discord" waits for one).
+export const useLastRestart = () => useRecover()?.status?.last ?? null;
+
+// A "Restart Jarvis" button that opens the sheet (the Chat banner, and that row of Switches), shown only
+// on a device that may restart.
 export function RecoverButton({ className }) {
   const ctx = useRecover();
   if (!ctx || !buttonState(ctx.status).show) return null;

@@ -1,0 +1,119 @@
+// "Start Jarvis without Discord" on the page (src/lib/orbit/start-switch.js, StartAsk.jsx and its part of
+// Switches.jsx): what the row says and offers in each state, and what he is told before Face ID.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { BACK_COMMAND, FAILED_KEEP, FAILED_OFF, FAILED_ON, knowingOf, ODD_START, STANDS, START_ABOUT, startAsk, startLines, STOPS } from '../src/lib/orbit/start-switch.js';
+import { choiceLabel, doneNote, INTRO, INTRO_START, START_VIEW, SWITCH_VIEW, switchesView } from '../src/lib/orbit/switches.js';
+import { cardRow } from '../src/lib/orbit/retire.js';
+import { RECOVER_COMMAND, RESULT_SHOW_MS } from '../src/lib/orbit/recover.js';
+import { STOPS as SERVER_STOPS, knowingOf as serverKnowing, START_WORDS } from '../../server/lib/start-switch.mjs';
+
+const src = p => readFile(new URL(`../src/${p}`, import.meta.url), 'utf8');
+const NOW = new Date(2027, 2, 4, 9, 30).getTime(), MIN = 60e3;
+const DONE = [{ id: 'backup', state: 'done', at: NOW }, { id: 'iphone', state: 'done', name: 'Porch phone' }, { id: 'feeds', state: 'done', at: null }, { id: 'drill', state: 'done', at: NOW }];
+const LEFT = [{ id: 'backup', state: 'unknown' }, DONE[1], { id: 'feeds', state: 'open', why: 'both' }, { id: 'drill', state: 'open', why: 'none' }];
+const start = over => ({ stand: 'with', stops: [], cards: DONE, ...over });
+const row = over => ({ id: 'start', value: 'off', from: 'own', at: null, by: null, odd: false, can: true, ...over });
+const status = (r, s, over) => ({ store: 'none', approver: true, passkey: true, rows: [row(r)], notReady: [], start: s, ...over });
+const one = (r, s, over, opts) => switchesView(status(r, s, over), { now: NOW, ...opts }).rows[0];
+
+test('off: what it does, and the way to it', () => {
+  const r = one({}, start());
+  assert.deepEqual([r.name, r.state, r.lines, r.restart, r.source], ['Start Jarvis without Discord', 'off', [START_ABOUT], false, null]);
+  assert.deepEqual(r.choices.map(c => choiceLabel(r, c)), ['Turn it on…']);
+  assert.deepEqual(one({}, start({ cards: LEFT })).lines, [START_ABOUT, 'Not ready yet: Backup alerts; Feeds and alerts in JarvisOS only; Fire drill.']);
+});
+
+test('what stops it is said, and there is no way to turn it on; the words are the server\'s', () => {
+  assert.deepEqual({ ...STOPS }, { ...SERVER_STOPS });
+  for (const k of ['launch', 'away', 'channel', 'approvals']) {
+    const r = one({}, start({ stops: [k] }));
+    assert.deepEqual([r.lines, r.choices], [[START_ABOUT, STOPS[k]], []], k);
+  }
+  assert.deepEqual(one({}, start({ stops: ['release', 'away'], cards: LEFT })).lines, [STOPS.release]);
+  assert.match(one({}, start({ stops: ['constructor'] })).lines[1], /^This can't be turned on from here now\.$/, 'a reason this page does not know');
+  for (const odd of [undefined, null, {}, start({ stops: null }), start({ stops: ['constructor'] }), start({ cards: null })]) assert.deepEqual(one({}, odd).choices, [], JSON.stringify(odd));
+});
+
+test('turning it off is offered in every state of an on row, whatever stops the other way', () => {
+  for (const s of [undefined, start(), start({ stand: 'unknown', stops: ['launch', 'away', 'channel', 'approvals'], cards: [] }), start({ stand: 'without' }), start({ stand: 'waits-on' })]) {
+    const r = one({ value: 'on', at: NOW }, s);
+    assert.deepEqual(r.choices.map(c => choiceLabel(r, c)), ['Turn it off']);
+  }
+});
+
+test('each state of it, and where a restart is what is left', () => {
+  const line = (r, stand) => { const v = one(r, start({ stand })); return [v.lines, v.restart]; };
+  const on = { value: 'on', at: NOW };
+  assert.match(line(on, 'waits-on')[0][0], /^Turned on Thu, Mar 4, 9:30 AM\. Not in effect until he restarts\. Any restart takes it, the weekly one too\.$/);
+  assert.deepEqual(['waits-on', 'without', 'kept', 'unknown', 'with', 'sideways'].map(s => line(on, s)[1]), [true, false, true, false, false, false]);
+  assert.ok(line(on, 'without')[0][0].endsWith(STANDS.without));
+  for (const s of ['unknown', 'sideways', 'constructor']) assert.ok(line(on, s)[0][0].endsWith(STANDS.unknown), s);
+  assert.deepEqual(line({}, 'waits-off'), [[STANDS['waits-off']], true]);
+  assert.deepEqual(line({}, 'unknown'), [[START_ABOUT], false]);
+  // Only where he may change it.
+  assert.equal(one(on, start({ stand: 'waits-on' }), { approver: false }).restart, false);
+  assert.deepEqual(one(on, start({ stand: 'waits-on' }), { approver: false }).choices, []);
+});
+
+test('something odd in its place has its own words and no button', () => {
+  const r = one({ odd: true }, start({ stand: 'unknown' }));
+  assert.deepEqual([r.lines, r.choices, r.restart], [[ODD_START], [], false]);
+  assert.match(START_WORDS.odd, /starts with Discord/);
+});
+
+test('a restart that did not go through says what that leaves, each way, for as long as its result shows', () => {
+  const last = { id: 'r1', verdict: 'not-ok', startedAt: NOW - 3 * MIN, finishedAt: NOW - MIN };
+  const on = { value: 'on', at: NOW - 5 * MIN }, waits = start({ stand: 'waits-on' }), back = start({ stand: 'waits-off' });
+  assert.equal(one(on, waits, {}, { last }).lines.at(-1), FAILED_ON);
+  assert.equal(one({}, back, {}, { last }).lines.at(-1), `${FAILED_OFF} ${FAILED_KEEP}`);
+  assert.deepEqual(one({}, start({ stand: 'waits-off', stops: ['away'] }), {}, { last }).lines, [STANDS['waits-off'], FAILED_OFF, STOPS.away], 'on again only while it can be');
+  assert.ok(one({}, back, {}, { last }).choices.length === 1, 'and it can be turned on again');
+  assert.equal(one(on, waits, {}, { last: { ...last, verdict: null } }).lines.at(-1), FAILED_ON, 'no answer is no OK');
+  for (const no of [null, { ...last, verdict: 'ok' }, { ...last, finishedAt: NOW - RESULT_SHOW_MS }, { ...last, startedAt: NOW - 9 * MIN }]) assert.equal(one(on, waits, {}, { last: no }).lines.length, 1, JSON.stringify(no));
+  assert.equal(one(on, start({ stand: 'without' }), {}, { last }).lines.length, 1);
+});
+
+test('before Face ID: what changes, what he can lose, what is not ready in the card\'s words, and both ways back', () => {
+  const ask = startAsk(start({ cards: LEFT }), NOW);
+  assert.match(ask.changes, /next start.*This tap restarts nothing/);
+  assert.match(ask.lose, /You lose one of your ways to reach him when this page is down/);
+  assert.match(ask.lose, /Claude app.*Termius.*open both once before/);
+  assert.deepEqual(ask.notReady, ['Backup alerts: can\'t tell. The Mac mini could not look.', `Feeds and alerts in JarvisOS only: not yet. ${cardRow(LEFT[2], NOW).line}`, `Fire drill: not yet. ${cardRow(LEFT[3], NOW).line}`]);
+  assert.equal(ask.go, 'Turn it on anyway');
+  assert.deepEqual(ask.knowing, ['backup:unknown', 'feeds:both', 'drill:none']);
+  assert.deepEqual(knowingOf(LEFT), serverKnowing(LEFT));
+  const all = startAsk(start(), NOW);
+  assert.deepEqual([all.go, all.notReady, all.knowing], ['Turn it on', [], []]);
+  assert.match(all.lose, /You lose one of your ways/, 'said also when all is ready');
+  assert.equal(BACK_COMMAND, `rm ~/.local/state/jarvis-os/discord-plugin-off && ${RECOVER_COMMAND}`);
+  assert.doesNotMatch(BACK_COMMAND, /[*?]|sudo|rm -| -\w/);
+});
+
+test('no word on it says that it counts at once', () => {
+  assert.equal(doneNote('start', 'on'), 'Done: Start Jarvis without Discord is now "on". Nothing has restarted: it counts from his next start.');
+  assert.match(doneNote('night', 'always'), /It counts from now/);
+  assert.match(INTRO, /at once/);
+  assert.match(INTRO_START, /Start Jarvis without Discord, counts from his next start/);
+  for (const w of [START_ABOUT, ...Object.values(STANDS), ...Object.values(STOPS)]) assert.doesNotMatch(w, /at once|right away/);
+});
+
+test('an old server has no such row, and the page draws none', () => {
+  assert.deepEqual(switchesView({ store: 'none', approver: true, passkey: true, rows: [], notReady: [] }).rows, []);
+  assert.equal(START_VIEW.id, 'start');
+  assert.ok(!SWITCH_VIEW.includes(START_VIEW), 'no word of Take me there yet');
+});
+
+test('Switches.jsx and StartAsk.jsx: one more tap before Face ID, and a restart only by its own sheet', async () => {
+  const code = await src('orbit/Switches.jsx'), ask = await src('orbit/StartAsk.jsx');
+  assert.match(code, /onGo=\{knowing => change\(row, 'on', knowing\)\}/);
+  assert.match(code, /\{row\.restart && <div className="o-switches-row"><RecoverButton /);
+  assert.match(code, /r\.id === START_ROW\) \? ` \$\{INTRO_START\}` : ''/);
+  assert.match(ask, /<CommandLine command=\{BACK_COMMAND\} \/>/);
+  assert.match(ask, /onClick=\{\(\) => onGo\(ask\.knowing\)\}/);
+  for (const part of ['ask.changes', 'ask.lose', 'ask.ready', 'ask.back']) assert.ok(ask.includes(`{${part}}`), part);
+  assert.ok(!/fetch\(|recoverStart|startRecover|setSwitch|credentials/.test(ask));
+  assert.ok(!/recoverApi|startRecover/.test(code));
+  assert.equal(typeof startLines, 'function');
+});

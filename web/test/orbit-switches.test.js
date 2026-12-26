@@ -110,7 +110,8 @@ test('Switches.jsx: every change goes through Face ID for that one change, and m
   assert.deepEqual(api.match(/post\('[a-z]+'/g), ["post('challenge'", "post('set'"]);
   assert.match(code, /setSwitch\(\{ row: row\.id, value, from: row\.value, knowing \}\)/, 'the value the page showed goes with it');
   // Off Discord: the first tap only opens the ask; the change is the ask's own button, with what it showed.
-  assert.match(code, /if \(row\.id === DISCORD_ROW && choice\.value === 'jarvisos'\) \{ setError\(null\); setNote\(null\); setAsking\(true\); return; \}/);
+  // (And so for "Start Jarvis without Discord": orbit-start-switch.test.js.)
+  assert.match(code, /if \(\(row\.id === DISCORD_ROW && choice\.value === 'jarvisos'\) \|\| \(row\.id === START_ROW && choice\.value === 'on'\)\) \{ setError\(null\); setNote\(null\); setAsking\(row\.id\); return; \}/);
   assert.match(code, /onClick=\{\(\) => change\(row, 'jarvisos', ask\.knowing\)\}/);
   assert.match(code, /<p className="o-switches-line">\{ask\.changes\}<\/p>/);
   // Nothing is kept on the device, and no free text goes anywhere.

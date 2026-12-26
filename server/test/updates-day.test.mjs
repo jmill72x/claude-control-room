@@ -387,8 +387,8 @@ test('an end that cannot be written takes the file away; one that can do neither
 
 test('the row is the day\'s own: nothing in switches.json, in the defaults or in the row\'s absence turns it on', async t => {
   const env = await setup(t);
-  assert.deepEqual([DAY_ROW, { ...OWN_ROWS }], ['day', { day: 'off' }]);
-  assert.deepEqual(rowOf(DAY_ROW), SWITCH_ROWS.at(-1));
+  assert.deepEqual([DAY_ROW, { ...OWN_ROWS }], ['day', { day: 'off', start: 'off' }]);
+  assert.ok(SWITCH_ROWS.includes(rowOf(DAY_ROW)));
   assert.deepEqual({ ...rowOf(DAY_ROW) }, { id: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', values: rowOf(DAY_ROW).values });
   const files = { path: join(env.dir, SWITCHES_FILE), discordPath: join(env.dir, DISCORD_SWITCH_NAME) };
   const defaults = { night: 'hold', repush: 'off', story: 'on', coming: 'on', front: 'off', release: 'off', waited: 'on' };
@@ -665,7 +665,7 @@ test('server.mjs: one day\'s yes, beside the sockets; only its row gives it; the
   assert.ok(code.includes("passkey: () => null, dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };"), 'until the chat is up, the holds are not known, which holds');
   assert.ok(code.includes('restartHooks.dayHold = () => dayHoldOf({ files: () => chat.uploadsWaiting() !== 0, undo: () => chatChoices.view().tap !== null || readyList?.undoRuns() === true });'));
   // The row can be turned off whenever it is on, also while an update is being checked (his low 4).
-  assert.ok(code.includes("defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: "), 'its row in Switches');
+  assert.ok(code.includes("defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row, start: startSwitch.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: "), 'its row in Switches');
   assert.ok(!/switchDefaults[^\n]*\bday\b/.test(code.split('\n').find(l => l.startsWith('const switchDefaults')) ?? ''), 'config gives the row no default');
   assert.ok(code.includes('createUpdatesRoutes({ yes: updatesYes, offer: () => restartLoop.letInUntil(), stepUp, devices: chatDevices, day: updatesDay,'), 'the line\'s Turn off');
   // Every use of it in server.mjs is one of those: nothing else there calls it, and nothing reads

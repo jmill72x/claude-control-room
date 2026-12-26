@@ -26,7 +26,8 @@
 // for it and never counts it. A row that is plainly not done is 'open' whatever else is unread.
 //
 // Discord itself is off once three things hold: the start's own switch (PLUGIN_SWITCH_NAME, a plain
-// file only the owner makes, read by the same rule as the feeds' switch), a start of the lead since,
+// file only the owner makes, by hand or with Face ID in Switches (lib/start-switch.mjs), read by the same
+// rule as the feeds' switch), a start of the lead since,
 // which says in launch.json that it left Discord out (`"discord": false`; a later file alone shows
 // only that he started), and the feeds' switch. The two files' own times are compared; both are in the
 // folder that the agent fence guards whole. The first time that is seen is kept in data/retire.json,
@@ -233,6 +234,16 @@ export async function ledgerPlain(store, path, opts = {}) {
   return Array.isArray((await store.read())?.drills) || fileGone(path, opts);
 }
 
+// What a source answers, or null: a throw, a source that isn't there and one that takes longer than `ms`
+// are all "not read".
+export async function inTime(fn, ms) {
+  let timer = null;
+  try {
+    const late = new Promise(ok => { timer = setTimeout(ok, ms, null); });
+    return (await Promise.race([(async () => fn())(), late])) ?? null;
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
 // `reads` has one function a source, each asked only when the page asks; any may throw, wait or be
 // missing: backup(), iphones(), feeds(), feedsSince(), drills(), channel(), feed(), board(),
 // archived(), plugin(), launch(). `store` is lib/sent-store.mjs's on data/retire.json, `gone`
@@ -245,16 +256,7 @@ export function createRetire({ steps = [], agents = [], reads = {}, store, gone 
   let unsaved = false, saving = null, saveSaid = false;
   let kept = null, asking = null;
 
-  // What a source answers, or null: a throw, a source that isn't there and one that takes too long
-  // are all "not read".
-  const inTime = async fn => {
-    let timer = null;
-    try {
-      const late = new Promise(ok => { timer = setTimeout(ok, readMs, null); });
-      return (await Promise.race([(async () => fn())(), late])) ?? null;
-    } catch { return null; } finally { clearTimeout(timer); }
-  };
-  const ask = name => inTime(() => reads[name]?.());
+  const ask = name => inTime(() => reads[name]?.(), readMs);
   const write = async () => {
     unsaved = false;
     try { await store.write({ ...(offAt === null ? {} : { offAt }), seen: Object.fromEntries(seen), ...(sure ? {} : { part: true }) }); saveSaid = false; } catch (err) {
@@ -268,7 +270,7 @@ export function createRetire({ steps = [], agents = [], reads = {}, store, gone 
   const save = async () => {
     if (!unsaved) return;
     saving ??= write().finally(() => { saving = null; });
-    await inTime(() => saving);
+    await inTime(() => saving, readMs);
   };
   const noteSeen = (feed, at) => {
     for (const key of newestPosts(feed, agents, at)?.keys() ?? []) if (!seen.has(key) && seen.size < SEEN_MAX) { seen.set(key, at); unsaved = true; }

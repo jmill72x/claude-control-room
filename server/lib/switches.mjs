@@ -30,6 +30,8 @@
 // - The `day` row (OWN_ROWS) has no value in the file either, and none in config: its state is
 //   the standing yes of lib/updates-day.mjs, asked at every read and set only through it. With
 //   no such module handed in it reads off and can't be changed.
+// - The `start` row (OWN_ROWS) is the same: its state is the file that the lead's start reads
+//   (lib/start-switch.mjs), and it counts from his next start, not at once.
 // - A write is whole: a temp file beside it, then a rename. A failed write changes nothing.
 // - `set` takes the value the page showed (`from`): a row that changed since is refused, so two
 //   devices tapping at once can't both win.
@@ -48,6 +50,11 @@ export const SWITCHES_MAX_BYTES = 4096;
 export const SWITCHES_VERSION = 1;
 export const BY_MAX = 80;
 
+// False takes "Start Jarvis without Discord" out: no page draws it and no request can name it. The file it
+// made, if any, stays and counts as before.
+export const START_ROW_ON = true;
+export const START_ROW = 'start';
+
 // The whole list. `values` is each value with the words the Feed and the lead read for it;
 // web/src/lib/orbit/switches.js has the page's copy, and a test holds the two equal.
 export const SWITCH_ROWS = Object.freeze([
@@ -62,14 +69,17 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } },
   { id: 'ready', name: 'Tell me when few builds are ready', values: { on: 'on', off: 'off' } },
   { id: 'choices', name: 'Answer buttons in Chat', values: { on: 'on', off: 'off' } },
-  { id: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', values: { off: 'off', on: 'on' } }
+  { id: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', values: { off: 'off', on: 'on' } },
+  ...(START_ROW_ON ? [{ id: START_ROW, name: 'Start Jarvis without Discord', values: { off: 'off', on: 'on' } }] : [])
 ].map(r => Object.freeze({ ...r, values: Object.freeze(r.values) })));
 export const DISCORD_ROW = 'discord';
 // Rows whose state is another module's own, handed in as `own[id]` (`read()` and `set()`), and
 // what each reads as when nobody hands one in. Nothing in switches.json or config counts for
 // such a row, so a file made by hand can't turn one on. `day` is the standing yes to updates by
-// day (lib/updates-day.mjs): its own file, written only after Face ID.
-export const OWN_ROWS = Object.freeze({ day: 'off' });
+// day (lib/updates-day.mjs): its own file, written only after Face ID. `start` is the file that leaves
+// Discord out of the lead's next start (lib/start-switch.mjs). Its `odd` says that something at that
+// place does not count.
+export const OWN_ROWS = Object.freeze({ day: 'off', start: 'off' });
 // Rows that start off whatever config or a caller says: only a saved tap with Face ID turns one
 // on. `keep` (lib/keep-building.mjs; NEXT §202) lets a usage card be left out, so no line of
 // config may ship it on.
@@ -210,7 +220,7 @@ export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWI
         let o = null;
         try { o = typeof own[row.id]?.read === 'function' ? own[row.id].read() : null; } catch { o = null; }
         const there = o !== null && typeof o === 'object' && isValue(row, o.value);
-        rows[row.id] = { value: there ? o.value : OWN_ROWS[row.id], from: 'own', at: there && Number.isFinite(o.at) ? o.at : null, by: null, odd: null, can: there && can(row.id) };
+        rows[row.id] = { value: there ? o.value : OWN_ROWS[row.id], from: 'own', at: there && Number.isFinite(o.at) ? o.at : null, by: null, odd: there && typeof o.odd === 'string' ? o.odd : null, can: there && can(row.id) };
         continue;
       }
       if (kept !== null && kept.value !== null) rows[row.id] = { value: kept.value, from: 'store', at: kept.at, by: kept.by, odd: null, can: can(row.id) };
@@ -326,11 +336,17 @@ export const DISCORD_CHANGES = Object.freeze({
   both: 'The feeds and alerts go to Discord again, as well as JarvisOS.'
 });
 
+// The same for the `start` row, which changes nothing until the lead starts again.
+export const START_CHANGES = Object.freeze({
+  on: 'It counts from Jarvis\'s next start: he starts without Discord, and #jarvis goes quiet.',
+  off: 'It counts from Jarvis\'s next start: he starts with Discord again.'
+});
+
 // The Feed's line for one flip: the device by its paired name, and the time on this server's clock.
 export function switchLine({ id, was, value, device, at }) {
   const row = rowOf(id);
   if (row === null || !isValue(row, was) || !isValue(row, value)) return null;
-  return `Switched with Face ID on ${device}, ${clockOf(at)}. ${row.name}: ${row.values[value]} (it was: ${row.values[was]}).${row.id === DISCORD_ROW ? ` ${DISCORD_CHANGES[value]}` : ''}`;
+  return `Switched with Face ID on ${device}, ${clockOf(at)}. ${row.name}: ${row.values[value]} (it was: ${row.values[was]}).${row.id === DISCORD_ROW ? ` ${DISCORD_CHANGES[value]}` : row.id === START_ROW ? ` ${START_CHANGES[value]}` : ''}`;
 }
 
 // The lead's line, for the maker of events to store (lib/events.mjs is the one module that
@@ -342,5 +358,5 @@ export function switchEventText({ id, was, value, kind, deviceId, at }) {
   if (row === null || !isValue(row, was) || !isValue(row, value)) return null;
   const which = kind === 'iPhone' || kind === 'iPad' || kind === 'Mac' ? `an approver ${kind}` : 'an approver device';
   const short = typeof deviceId === 'string' && /^[A-Za-z0-9_-]{6,}$/.test(deviceId) ? ` (id ${deviceId.slice(0, 6)})` : '';
-  return `Switches: with Face ID on ${which}${short}, at ${clockOf(at)}, the owner set "${row.name}" to "${row.values[value]}" (row ${row.id}: ${was} to ${value}). It counts at once, with no restart. This is a record of a tap on a fixed list, no message of his: it approves nothing, answers nothing else and asks for nothing.`;
+  return `Switches: with Face ID on ${which}${short}, at ${clockOf(at)}, the owner set "${row.name}" to "${row.values[value]}" (row ${row.id}: ${was} to ${value}). ${row.id === START_ROW ? 'It counts from the lead\'s next start, and restarts nothing.' : 'It counts at once, with no restart.'} This is a record of a tap on a fixed list, no message of his: it approves nothing, answers nothing else and asks for nothing.`;
 }

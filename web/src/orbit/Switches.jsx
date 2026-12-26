@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setSwitch, switchesStatus } from './switchesApi.js';
-import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, INTRO, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
+import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, INTRO, INTRO_START, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
+import { START_ROW } from '../lib/orbit/start-switch.js';
 import { FRONT_ABOUT, handLine } from '../lib/orbit/front.js';
 import { rowDomId } from '../lib/orbit/go-there.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { deviceWord, hand, useHand } from './inHand.js';
+import { RecoverButton, useLastRestart } from './Recover.jsx';
+import { StartAsk } from './StartAsk.jsx';
 import './switches.css';
 
 // Switches, in Chat's settings ("single pane" build 32; src/lib/orbit/switches.js has the
 // words and the list). Each row is a sentence with its state; a tap on a choice asks for Face
 // ID and changes that one row at once. Moving the feeds off Discord first shows what changes
-// and what is not ready, and takes a second tap.
+// and what is not ready, and takes a second tap; so does "Start Jarvis without Discord" (StartAsk.jsx),
+// which restarts nothing and leads to the Restart Jarvis sheet, with its own Face ID.
 
 export function Switches() {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(null);   // "row:value" of the change under way
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
-  const [asking, setAsking] = useState(false); // the Discord row's "before you move them"
+  const [asking, setAsking] = useState(null); // the row whose "before you do" is open: Discord's or start's
   // One that fails after a change leaves that change's own words up.
   const load = useCallback(() => switchesStatus().then(setStatus, err => setError(was => was ?? (err?.status ? String(err.message) : NO_ANSWER))), []);
   useEffect(() => {
@@ -27,6 +31,9 @@ export function Switches() {
     document.addEventListener('visibilitychange', onSee);
     return () => document.removeEventListener('visibilitychange', onSee);
   }, [load]);
+  // A restart that ended while this is open: the start row says how he runs now.
+  const last = useLastRestart(), ended = last?.id ?? null;
+  useEffect(() => { if (ended !== null) load(); }, [ended, load]);
 
   const change = async (row, value, knowing = null) => {
     if (busy !== null) return;
@@ -42,22 +49,22 @@ export function Switches() {
       setError(err?.status ? String(err.message) : err?.name !== 'TypeError' ? faceIdError(err) : NO_ANSWER);
       await load();
     } finally {
-      setAsking(false);
+      setAsking(null);
       setBusy(null);
     }
   };
   const tap = (row, choice) => {
-    if (row.id === DISCORD_ROW && choice.value === 'jarvisos') { setError(null); setNote(null); setAsking(true); return; }
+    if ((row.id === DISCORD_ROW && choice.value === 'jarvisos') || (row.id === START_ROW && choice.value === 'on')) { setError(null); setNote(null); setAsking(row.id); return; }
     change(row, choice.value);
   };
 
   const said = useHand(); // what the server last said of this device: whether it is the one in hand
-  const view = status === null ? null : switchesView(status);
-  const ask = status !== null && asking ? discordAsk(status) : null;
+  const view = status === null ? null : switchesView(status, { last });
+  const ask = status !== null && asking === DISCORD_ROW ? discordAsk(status) : null;
   return (
     <section className="o-switches" aria-labelledby="o-switches-title">
       <h3 id="o-switches-title" className="o-chat-label">Switches</h3>
-      <p className="o-chat-sub">{INTRO}</p>
+      <p className="o-chat-sub">{INTRO}{view?.rows.some(r => r.id === START_ROW) ? ` ${INTRO_START}` : ''}</p>
       {view === null && error === null && <p className="o-chat-sub">Checking…</p>}
       {view === null && error !== null && <div className="o-switches-row"><button type="button" className="o-cbtn" onClick={() => { setError(null); load(); }}>Look again</button></div>}
       {view !== null && (
@@ -72,14 +79,18 @@ export function Switches() {
                 {row.id === FRONT_ROW && <p className="o-chat-sub">{FRONT_ABOUT}</p>}
                 {row.source && <p className="o-chat-sub">{row.source}</p>}
                 {row.id === FRONT_ROW && handLine(row.value, said, deviceWord) && <p className="o-switches-line">{handLine(row.value, said, deviceWord)}</p>}
-                {row.id === DISCORD_ROW && ask !== null ? (
+                {row.lines?.map(line => <p key={line} className="o-chat-sub">{line}</p>)}
+                {row.restart && <div className="o-switches-row"><RecoverButton className="o-cbtn o-cbtn-primary" /></div>}
+                {row.id === START_ROW && asking === START_ROW && row.choices.some(c => c.value === 'on') ? (
+                  <StartAsk start={status.start} busy={busy !== null} onGo={knowing => change(row, 'on', knowing)} onNot={() => setAsking(null)} />
+                ) : row.id === DISCORD_ROW && ask !== null ? (
                   <div className="o-switches-ask" role="group" aria-label="Before you move them">
                     <p className="o-switches-line">{ask.changes}</p>
                     {ask.notReady.length > 0 && <ul className="o-switches-not">{ask.notReady.map(line => <li key={line}>{line}</li>)}</ul>}
                     <p className="o-chat-sub">{ask.ready}</p>
                     <div className="o-switches-row">
                       <button type="button" className="o-cbtn o-cbtn-deny" disabled={busy !== null} onClick={() => change(row, 'jarvisos', ask.knowing)}>{busy !== null ? 'Waiting for Face ID…' : ask.go}</button>
-                      <button type="button" className="o-cbtn" disabled={busy !== null} onClick={() => setAsking(false)}>Not now</button>
+                      <button type="button" className="o-cbtn" disabled={busy !== null} onClick={() => setAsking(null)}>Not now</button>
                     </div>
                   </div>
                 ) : row.choices.length > 0 && (

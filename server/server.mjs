@@ -166,6 +166,7 @@ import { createProven, PROVEN_FILE_MAX_BYTES } from './lib/proven.mjs';
 import { createProvenRoutes } from './lib/proven-routes.mjs';
 import { createSwitches, SWITCHES_FILE } from './lib/switches.mjs';
 import { createSwitchRoutes } from './lib/switches-routes.mjs';
+import { createStartSwitch, CHANNEL_FLAG_NAME, APPROVALS_FLAG_NAME } from './lib/start-switch.mjs';
 import { markerPath as drillMarkerPath } from './lib/drill-gate.mjs';
 import { createDrill, FILE_MAX_BYTES as DRILL_FILE_MAX_BYTES, PASS_MS as DRILL_PASS_MS } from './lib/drill.mjs';
 import { createDrillRoutes } from './lib/drill-routes.mjs';
@@ -1116,7 +1117,16 @@ let releaseRun = null;
 // Guarded by a source test (test/switches.test.mjs).
 const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off', waited: 'on' };
 let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made only while push is on
-const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
+// "Start Jarvis without Discord" (lib/start-switch.mjs): the file his start reads, by one path here and on
+// the Discord card. Whether he is connected is what GET /api/health says; what is only not ready are the
+// card's own sources, there once the chat is up. Guarded by a source test (test/start-switch.test.mjs).
+const pluginSwitchPath = join(stateDir, PLUGIN_SWITCH_NAME);
+const startSwitch = createStartSwitch({
+  path: pluginSwitchPath, launchPath: join(stateDir, LAUNCH_NAME), channelPath: join(stateDir, CHANNEL_FLAG_NAME), approvalsPath: join(stateDir, APPROVALS_FLAG_NAME),
+  hears: () => channelLine?.().connected === true,
+  reads: { backup: () => retireReads.backup?.(), iphones: () => retireReads.iphones?.(), feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH), drills: () => retireReads.drills?.() }
+});
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row, start: startSwitch.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
 // "A tap is coming" (lib/coming.mjs; NEXT §203): what the ingest socket's route is told, one line at
 // a time. Read here, before that socket listens; the chat sets up the rest (coming.begin, below). Its
 // row in Switches turns off the notification alone. `comingHand` is a second createFront, so "is a
@@ -1696,7 +1706,7 @@ if (chatSettings.on && socketsReady) {
   // none here. Before the feeds leave Discord the page shows what is not ready: a proven test of
   // the backup alerts, and an iPhone that counts.
   const switchRoutes = createSwitchRoutes({
-    switches, stepUp, devices: chatDevices,
+    switches, stepUp, devices: chatDevices, start: startSwitch,
     ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)) }),
     tell: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
     onDiscord: () => lookAtDiscordSwitch(),
@@ -2158,7 +2168,7 @@ if (retireSettings.on) {
     feed: () => feedReader.read(),
     board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')),
     archived: async () => (await todos.archived()).items,
-    plugin: () => readPluginSwitch(join(stateDir, PLUGIN_SWITCH_NAME)),
+    plugin: () => readPluginSwitch(pluginSwitchPath),
     launch: () => readLaunch(join(stateDir, LAUNCH_NAME))
   });
   retire = createRetire({ steps: retireSettings.steps, agents: roster.agents.map(a => ({ key: a.key, name: a.name })), reads: retireReads, store: retireFile, gone: () => fileGone(retirePath), log: line => console.log(oneLine(line)) });

@@ -95,7 +95,8 @@ function stepLine(r) {
   return of === 1 ? (r.state === 'done' ? 'Its item on the board is done.' : r.state === 'open' ? 'Its item on the board is not done yet.' : 'Its item is not on the board.') : `${ready} of its ${of} items on the board ${ready === 1 ? 'is' : 'are'} done.${gone}`;
 }
 
-function rowOf(r, now) {
+// (The Switches' last row shows four of these before Discord's own switch is made: start-switch.js.)
+export function cardRow(r, now) {
   const known = Object.hasOwn(ROWS, r.id) ? ROWS[r.id] : null;
   const base = { key: r.id, state: r.state, mark: STATE_WORDS[r.state], button: null, next: null };
   if (known === null) {
@@ -127,7 +128,7 @@ export const OFF_LINE = 'Discord is off. Jarvis started without it, and the feed
 export function retireView(data, now) {
   if (data === null || data.state === 'gone') return null;
   if (data.state === 'off') return { off: true, line: OFF_LINE, rows: [], notes: [] };
-  const rows = data.rows.map(r => rowOf(r, now));
+  const rows = data.rows.map(r => cardRow(r, now));
   const done = rows.filter(r => r.state === 'done').length;
   const next = rows.find(r => r.state === 'open') ?? null, lost = rows.filter(r => r.state === 'unknown');
   // A word for the switch that this page does not know is one it can't read.

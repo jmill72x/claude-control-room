@@ -19,7 +19,7 @@ import { readDiscordSwitch, DISCORD_SWITCH_PATH, DISCORD_SWITCH_NAME } from '../
 import { createApprovalReminders, NIGHT_POLICIES } from '../lib/approval-wait.mjs';
 import { createRepush, REPUSH_EVERY_MS } from '../lib/repush.mjs';
 import { isQuiet } from '../lib/events.mjs';
-import { SWITCH_VIEW } from '../../web/src/lib/orbit/switches.js';
+import { SWITCH_VIEW, START_VIEW } from '../../web/src/lib/orbit/switches.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on', coming: 'on', front: 'off', release: 'off', waited: 'on' });
@@ -42,8 +42,9 @@ function make(opts = {}) {
 // Without `keep`: it starts off whatever config says, and its own tests hold it to that
 // (test/keep-building-routes.test.mjs). Nor `ready` and `choices`: they are on with no default from a
 // caller (STARTS_ON), and test/ready.test.mjs and test/chat-choices.test.mjs hold them to that.
-// Nor `day`: its state is its own yes, never this file or config (test/updates-day.test.mjs).
-const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready' && k !== 'choices' && k !== 'day').map(([k, v]) => [k, v.value]));
+// Nor `day`: its state is its own yes, never this file or config (test/updates-day.test.mjs), and `start`
+// the same with the file his start reads (test/start-switch.test.mjs).
+const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready' && k !== 'choices' && k !== 'day' && k !== 'start').map(([k, v]) => [k, v.value]));
 
 // ---- 1. a fixed list ----
 
@@ -60,7 +61,8 @@ test('the list is fixed, each with its own short list of values, and the page ha
     ['waited', ['on', 'off']],
     ['ready', ['on', 'off']],
     ['choices', ['on', 'off']],
-    ['day', ['off', 'on']]
+    ['day', ['off', 'on']],
+    ['start', ['off', 'on']]
   ]);
   assert.ok(Object.isFrozen(SWITCH_ROWS) && SWITCH_ROWS.every(r => Object.isFrozen(r) && Object.isFrozen(r.values)));
   // No row is an approval rule, a host, a folder, a path, a user or a limit.
@@ -68,7 +70,7 @@ test('the list is fixed, each with its own short list of values, and the page ha
     assert.ok(!/approv|host|folder|path|user|login|limit|token|allow/i.test(`${r.id} ${Object.keys(r.values).join(' ')}`), r.id);
     for (const v of Object.keys(r.values)) assert.match(v, /^[a-z]{2,8}$/);
   }
-  assert.deepEqual(SWITCH_VIEW.map(r => [r.id, r.name, Object.fromEntries(r.values.map(v => [v.value, v.words]))]), SWITCH_ROWS.map(r => [r.id, r.name, { ...r.values }]));
+  assert.deepEqual([...SWITCH_VIEW, START_VIEW].map(r => [r.id, r.name, Object.fromEntries(r.values.map(v => [v.value, v.words]))]), SWITCH_ROWS.map(r => [r.id, r.name, { ...r.values }]));
   assert.deepEqual(NIGHT_POLICIES, Object.keys(rowOf('night').values), 'the night row is the reminders\' own list');
 });
 
@@ -342,7 +344,8 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'ready', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'choices', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     // Its own yes says, and none is wired here: off, and not to be turned on.
-    { id: 'day', value: 'off', from: 'own', at: null, by: null, odd: false, can: false }
+    { id: 'day', value: 'off', from: 'own', at: null, by: null, odd: false, can: false },
+    { id: 'start', value: 'off', from: 'own', at: null, by: null, odd: false, can: false }
   ], notReady: [] });
   const r = await env.flip(phone, { row: 'night', value: 'always', from: 'hold' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -645,7 +648,7 @@ test('server.mjs: config is only the default; every use of a switched setting as
   assert.match(src, /const storyPass = \(\) => \{ if \(storyNow\(\) === null\) return; storyQuestion\.pass\(\)/);
   // The routes: made with the chat, behind its guards, with the Feed, the event and the watch.
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\bdeviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks,/);
-  assert.match(src, /const switchRoutes = createSwitchRoutes\(\{\s*switches, stepUp, devices: chatDevices,\s*ready: async \(\) => \(\{ backup: \(await backupTopic\.status\(\)\)\.provenAt !== null, counted: chatDevices\.list\(\)\.some\(d => !d\.revokedAt && countedDevices\(\)\.includes\(d\.id\)\) \}\),\s*tell: line => sendFeedAlert\(\{ title: 'JarvisOS', message: oneLine\(line\) \}\),\s*onDiscord: \(\) => lookAtDiscordSwitch\(\),/);
+  assert.match(src, /const switchRoutes = createSwitchRoutes\(\{\s*switches, stepUp, devices: chatDevices, start: startSwitch,\s*ready: async \(\) => \(\{ backup: \(await backupTopic\.status\(\)\)\.provenAt !== null, counted: chatDevices\.list\(\)\.some\(d => !d\.revokedAt && countedDevices\(\)\.includes\(d\.id\)\) \}\),\s*tell: line => sendFeedAlert\(\{ title: 'JarvisOS', message: oneLine\(line\) \}\),\s*onDiscord: \(\) => lookAtDiscordSwitch\(\),/);
   assert.match(src, /lookAtDiscordSwitch = \(\) => \{ switchWatch\.pass\(\)\.catch\(\(\) => \{\}\); \};/);
   // Never in /api/dashboard: the dashboard's routes know nothing of them.
   assert.ok(!/switches/i.test((await readFile(new URL('../routes.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '')));

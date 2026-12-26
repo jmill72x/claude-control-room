@@ -4,6 +4,7 @@
 // drawn by Switches.jsx. The server's own copy of the list is held equal to this one by a
 // test (server/test/switches.test.mjs), and takes no row or value that is not on it.
 import { dayTime } from './day-times.js';
+import { START_ROW, startLines } from './start-switch.js';
 
 export const SWITCH_VIEW = Object.freeze([
   { id: 'night', name: 'Remind me at night about a waiting card', values: [
@@ -56,6 +57,13 @@ export const SWITCH_VIEW = Object.freeze([
     { value: 'on', words: 'on' }
   ] }
 ]);
+// The last row, by itself: it counts from Jarvis's next start and not at once (start-switch.js), and it has
+// no word of "Take me there" yet (go-there.js makes one of every row above).
+export const START_VIEW = Object.freeze({ id: START_ROW, name: 'Start Jarvis without Discord', values: [
+  { value: 'off', words: 'off' },
+  { value: 'on', words: 'on' }
+] });
+const ALL_ROWS = [...SWITCH_VIEW, START_VIEW];
 // "Updates go in by themselves, by day" (server/lib/updates-day.mjs): only a tap here turns it on,
 // and nothing set up on the Mac mini does.
 export const DAY_ROW = 'day';
@@ -76,6 +84,8 @@ export const WAITED_ROW = 'waited';
 export const WAITED_ABOUT = 'On until you turn it off here. One notification a day at most, between 8 AM and 9 PM, when a post or a new question has waited a day.';
 
 export const INTRO = 'A tap and Face ID changes one of these at once. Nothing stops for it.';
+// Said after it while that row is drawn.
+export const INTRO_START = 'The last one, Start Jarvis without Discord, counts from his next start.';
 export const NOT_APPROVER = 'Only a device that may approve can change these.';
 export const NO_FACE_ID = 'Changing one takes Face ID on this device, which isn\'t set up yet. In the Chat menu, tap Restart Jarvis: it opens a sheet that sets Face ID up first. Nothing restarts.';
 export const STORE_UNREADABLE = 'The saved choices can\'t be read on the Mac mini, so each of these is as the Mac mini itself is set up. Changing one here saves them afresh.';
@@ -124,16 +134,25 @@ function source(row, s) {
 
 // Everything the section draws, from the server's answer. `note` is one line over the rows,
 // or null. Each row: its name, its state in words, where that comes from, and the choices it
-// offers now (`{ value, words }`; none when this device can't change it, or the row can't be).
-export function switchesView(status) {
+// offers now (`{ value, words }`; none when this device can't change it, or the row can't be). The
+// `start` row has `lines` in place of the source, and `restart` while a restart is what is left; `last`
+// is how the last Restart Jarvis ended, or null.
+export function switchesView(status, { last = null, now = Date.now() } = {}) {
   const may = status.approver === true && status.passkey === true;
   const no = status.approver !== true ? NOT_APPROVER : status.passkey !== true ? NO_FACE_ID : null;
   const rows = [];
-  for (const row of SWITCH_VIEW) {
+  for (const row of ALL_ROWS) {
     const s = (Array.isArray(status.rows) ? status.rows : []).find(r => r?.id === row.id);
     const state = s ? wordsOf(row, s.value) : null;
     // A row the server did not send, or sent with a value this page does not know: not drawn.
     if (state === null) continue;
+    if (row.id === START_ROW) {
+      // On can be out of reach; off never is, while the file counts.
+      const { lines, on, restart } = startLines(s, status.start, { last, now });
+      const other = s.value === 'on' ? 'off' : on ? 'on' : null;
+      rows.push({ id: row.id, name: row.name, value: s.value, state, source: null, lines, restart: may && restart, choices: may && other !== null ? [{ value: other, words: other }] : [] });
+      continue;
+    }
     const stuck = s.can !== true ? NOT_SET_UP : row.id === DISCORD_ROW && s.odd ? ODD_DISCORD : null;
     rows.push({
       id: row.id, name: row.name, value: s.value, state,
@@ -158,10 +177,11 @@ export function discordAsk(status) {
 }
 
 // The button for one choice, and what the page says once it is done.
-export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === COMING_ROW || row.id === WAITED_ROW || row.id === READY_ROW || row.id === CHOICES_ROW || row.id === DAY_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
+export const choiceLabel = (row, choice) => (row.id === START_ROW ? (choice.value === 'on' ? 'Turn it on…' : 'Turn it off') : row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === COMING_ROW || row.id === WAITED_ROW || row.id === READY_ROW || row.id === CHOICES_ROW || row.id === DAY_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
 export const doneNote = (rowId, value) => {
-  const row = SWITCH_VIEW.find(r => r.id === rowId);
+  const row = ALL_ROWS.find(r => r.id === rowId);
   const words = row ? wordsOf(row, value) : null;
   if (words === null) return null;
+  if (rowId === START_ROW) return `Done: ${row.name} is now "${words}". Nothing has restarted: it counts from his next start.`;
   return `Done: ${row.name} is now "${words}". It counts from now.${rowId === DISCORD_ROW ? ` ${DISCORD_CHANGES[value]}` : ''}`;
 };

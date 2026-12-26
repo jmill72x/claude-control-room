@@ -15,6 +15,7 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 | Tell me when something has waited a day | on, off | on (it has no setting in config) | each look of "Nothing waits a day unseen", every 5 minutes |
 | Tell me when few builds are ready | on, off | on (it has no setting in config) | the one notification of "Always something ready", at each look of its list (every 15 seconds); the list itself stays |
 | Answer buttons in Chat | on, off | on (it has no setting in config) | the chat's status, each tap on such a button, and the tap once more as it goes ("Answer here") |
+| Start Jarvis without Discord | off, on | the file his start reads; no file is off | his next start, and not at once ([its own section](start-without-discord.md)) |
 
 - **A fixed list in code** (`SWITCH_ROWS` in `server/lib/switches.mjs`, and the page's copy in `web/src/lib/orbit/switches.js`; a test
   holds them equal). A row is never an approval rule, a host, a folder, a path, a user or a limit, and there is no general editor.
