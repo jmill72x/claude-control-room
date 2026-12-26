@@ -4,7 +4,8 @@
 //         in-hand mark (lib/front-routes.mjs): the owner's tailnet login, a paired device's
 //         cookie, the page's own origin and JSON, and no Authorization header, so a Shortcut key
 //         counts nothing. The answer is `{ ok: true }`, or 400 for a send that is not one.
-//   GET   every day kept, names and numbers, for a paired device.
+//   GET   every day kept, names and numbers, for a paired device. With `?names` the names alone, which
+//         is what the page asks before it sends a new one; a server from before that answers with all.
 //
 // The device that sent a count is checked and then forgotten: nothing of it is kept or logged.
 // Not in /api/dashboard, which any tailnet browser reads.
@@ -21,7 +22,10 @@ export function createUsedRoutes({ used, devices = null, login = null, log = lin
   async function handler(req, res) {
     try {
       requireOwner(req);
-      if (req.method === 'GET') return json(res, 200, used.view(), NO_STORE);
+      if (req.method === 'GET') {
+        const { names, days } = used.view();
+        return json(res, 200, new URL(req.url, 'http://localhost').searchParams.has('names') ? { names } : { names, days }, NO_STORE);
+      }
       if (req.method !== 'POST') throw new HttpError(405, 'GET or POST only');
       guardWrite(req);
       if (req.headers?.authorization !== undefined) throw new HttpError(403, 'a Shortcut key opens no screen');

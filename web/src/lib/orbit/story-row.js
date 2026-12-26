@@ -18,7 +18,7 @@
 // - He sends it himself, with the Chat's own Send, and it goes as the card's answers went.
 // - Words not sent bring the row back with "Go on", also after a reload, and also for an earlier question.
 import { clock } from './page.js';
-import { STALE_SEND_MS, writtenAt } from './chat.js';
+import { writtenLongAgo } from './chat.js';
 import { newestSaid } from './chat-choices.js';
 import { OFF_NOTE, SKIPS_MAX, dayWord, storyLine, wordCount } from './story-question.js';
 
@@ -140,9 +140,8 @@ export const noteKeptLine = ({ saved, off }) => (saved ? NOTE_KEPT : off === tru
 export const OK_ASK = 'This reads as an OK for Jarvis. Sent as your answer, it is kept as a story and approves nothing.';
 // Written longer ago than the chat's own window for a late message: when, and that Jarvis hears it too.
 export const okWritten = (edited, now) => {
-  if (now - edited <= STALE_SEND_MS) return null;
-  const days = Math.floor((now - edited) / 86400e3);
-  return `Written ${days >= 6 ? `${days} days ago` : writtenAt(edited, now)}. Jarvis is told so: it is no new OK.`;
+  const when = writtenLongAgo(edited, now);
+  return when && `Written ${when}. Jarvis is told so: it is no new OK.`;
 };
 // `edited` as a time that can be right, else 0 for not known: one before 2020 the server refuses, and one
 // ahead of now (a clock that was wrong) would read as new. A minute ahead is two clocks that differ.

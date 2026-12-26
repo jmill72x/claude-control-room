@@ -32,7 +32,7 @@ export const USED_NAMES = Object.freeze([
 export const USED_DAYS = 60;
 export const SEND_MAX = 500;        // the most one name may add in one send
 export const DAY_MAX = 99_999;      // the most one name counts in a day
-export const USED_FILE_MAX_BYTES = 64 * 1024;
+export const USED_FILE_MAX_BYTES = 128 * 1024; // about twice the fullest file as it is written, indented
 const VERSION = 1;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);

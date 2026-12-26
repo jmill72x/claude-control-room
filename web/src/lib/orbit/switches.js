@@ -135,8 +135,8 @@ function source(row, s) {
 // or null. Each row: its name, its state in words, where that comes from, and the choices it
 // offers now (`{ value, words }`; none when this device can't change it, or the row can't be). The
 // `start` row has `lines` in place of the source, and `restart` while a restart is what is left; `last`
-// is how the last Restart Jarvis ended, or null.
-export function switchesView(status, { last = null, now = Date.now() } = {}) {
+// is how the last Restart Jarvis ended, or null, and `restarting` whether one is going now.
+export function switchesView(status, { last = null, restarting = false, now = Date.now() } = {}) {
   const may = status.approver === true && status.passkey === true;
   const no = status.approver !== true ? NOT_APPROVER : status.passkey !== true ? NO_FACE_ID : null;
   const rows = [];
@@ -147,7 +147,7 @@ export function switchesView(status, { last = null, now = Date.now() } = {}) {
     if (state === null) continue;
     if (row.id === START_ROW) {
       // On can be out of reach; off never is, while the file counts.
-      const { lines, on, restart, back = false } = startLines(s, status.start, { last, now });
+      const { lines, on, restart, back = false } = startLines(s, status.start, { last, restarting, now });
       const other = s.value === 'on' ? 'off' : on ? 'on' : null;
       rows.push({ id: row.id, name: row.name, value: s.value, state, source: null, lines, restart: may && restart, back, choices: may && other !== null ? [{ value: other, words: other }] : [] });
       continue;

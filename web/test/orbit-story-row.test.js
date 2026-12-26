@@ -16,7 +16,7 @@ import { composedAtOf, leadText, sendMeta, staleSend } from '../../server/lib/ch
 import { OFF_NOTE, PARTS_MAX, PART_MAX, TOO_LONG, answerBox, createStoryDesk } from '../src/lib/orbit/story-question.js';
 import { STORY_IN_CHAT } from '../src/lib/orbit/story-place.js';
 import { CHOICE_AGE_MS } from '../src/lib/orbit/chat-choices.js';
-import { EMPTY_DRAFT, createDraft } from '../src/lib/orbit/chat-draft.js';
+import { EMPTY_DRAFT, createDraft, earlier } from '../src/lib/orbit/chat-draft.js';
 import { createOutBox } from '../src/lib/orbit/out-box.js';
 import { holdsBack } from '../src/lib/orbit/new-here.js';
 
@@ -369,8 +369,13 @@ test('a failed note\'s words keep the time they were spoken in the message, the 
   p.keepNote(null, 'And no.', null, 7000); assert.equal(at(), 5000);
   p.keepNote(null, 'Now.'); assert.equal(at(), 5000);
   p.keepNote(null, 'Then.', { title: 'The bins', at: 1 }, 4000); assert.deepEqual([at(), p.draft.get().was.title], [4000, 'The bins']);
-  p.draft.clear(); p.on(KITE); p.keepNote(p.boxNow(), 'It flew.', null, 5000);
-  assert.deepEqual([p.words(KITE), at()], ['It flew.', null], 'an answer\'s are the question\'s own');
+  // An answer's go to the question's own draft, on the device, until he writes on; no time ahead of now.
+  const edited = () => [p.desk.get().drafts.kite.edited, JSON.parse(p.kept.values().next().value).drafts[0].edited];
+  p.draft.clear(); p.on(KITE); p.keepNote(p.boxNow(), 'Yes.', null, 5000);
+  assert.deepEqual([p.words(KITE), at(), edited()], ['Yes.', null, [5000, 5000]]);
+  const from = Date.now(); p.writeBox('Yes. It flew.'); assert.ok(edited().every(t => t >= from));
+  p.keepNote(p.boxNow(), 'High.'); assert.ok(edited().every(t => t >= from));
+  p.keepNote(p.boxNow(), 'Far.', null, from + 9e6); assert.ok(edited().every(t => t >= from && t <= Date.now()));
 });
 
 test('a note that comes while that answer is being sent is not taken then, and is once it went', async () => {
@@ -411,7 +416,7 @@ test('the page keeps a note to its own: the recording goes with nothing else, an
   assert.match(chat, /const noteSend = strayed \? null : noteForSend\(note, text\);/);
   assert.equal(chat.match(/if \(!strayed\) clearNote\(\);/g).length, 1, 'a send of an answer leaves it');
   // A message leaves also the one of its own that it could not take along; an answer waits for that one.
-  assert.match(chat, /ref, written: earlier\([^\n]*\) \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
+  assert.match(chat, /ref, written: since \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
   assert.match(chat, /const failedNote = !strayed && noteAgain\(note\);/);
   assert.match(chat, /failed: failedNote, audio:/);
   assert.match(answerBlock({ files: 0, preparing: 0, replyTo: false, failed: true, audio: true }), /^Your recording is not in this answer\. Try it again or remove it/);
@@ -482,7 +487,9 @@ test('an OK written long before it is sent to Jarvis says when, there and to him
   assert.equal(staleSend({ composedAt: written, confirmed: body.confirmed }, NOW), false);
   assert.match(leadText({ from: 'jeff', kind: 'chat', text: 'C&P', at: NOW, meta: sendMeta(written, NOW) }), /^\[Written [^\]]* 6 min late\. Read it as of when it was written\.\]\n\nC&P$/);
   assert.match(src('orbit/Chat.jsx'), /chat\.send\(\{ text: text\.trim\(\), voice: noteSend, written: saidAt \}\); dropAnswer\(\);/, 'a spoken one stays a voice note');
-  assert.match(src('orbit/Chat.jsx'), /const saidAt = noteSend\?\.written \?\? answer\?\.edited;/, 'and one whose note had failed is as old as his voice');
+  // A note that failed and brought no words is no newer time for a "Yes" of yesterday, nor one for words with none.
+  assert.match(src('orbit/Chat.jsx'), /const saidAt = earlier\(noteSend\?\.written, answer\?\.edited\);/, 'and one whose note had failed is as old as his voice');
+  assert.deepEqual([earlier(NOW, NOW - DAY), earlier(NOW - DAY, NOW), earlier(undefined, NOW), earlier(NOW, 0)], [NOW - DAY, NOW - DAY, NOW, 0]);
   const use = src('orbit/useChat.js');
   assert.match(use, /voice\?\.transcribed \? \{ id: voice\.id \} : null, ref, written\n/);
   assert.match(use, /deliver\(pending, \{ confirmed: isOldSend\(pending\) \}\);/);

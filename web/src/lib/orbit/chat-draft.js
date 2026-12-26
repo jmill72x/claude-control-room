@@ -9,11 +9,21 @@
 // `written`: when the oldest words in it were his, if that was before this box: those of a bubble that
 // came back, or of a voice note that failed. It goes with Send, so an old "yes" is not a new one, and
 // stays until the box is empty.
-import { writtenOf } from './chat.js';
+import { writtenLongAgo, writtenOf } from './chat.js';
 
 export const EMPTY_DRAFT = Object.freeze({ text: '', files: Object.freeze([]), replyTo: null, ref: null, was: null, written: null });
 // The earlier of two such times; null when neither is one.
 export const earlier = (a, b) => [a, b].filter(Number.isSafeInteger).sort((x, y) => x - y)[0] ?? null;
+// Over the box while Send would mark its words late, also new ones typed over the old: from when, and what
+// ends it. null for a message that is new. `box`: the time the box keeps (`written`), `files` whether it has
+// some, `note`: the time of the voice note by it.
+export function countsAs({ box, files = false, note }, now) {
+  const when = writtenLongAgo(earlier(box, note), now);
+  if (when === null) return null;
+  const clear = writtenLongAgo(box, now) && `clear the box${files ? ' and its files' : ''}`;
+  const ends = [clear, writtenLongAgo(note, now) && 'remove the voice note'].filter(Boolean).join(' and ');
+  return `Counts as written ${when}. ${ends[0].toUpperCase()}${ends.slice(1)} to start anew.`;
+}
 
 export function createDraft() {
   let state = EMPTY_DRAFT;

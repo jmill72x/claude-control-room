@@ -42,19 +42,19 @@ function unbegunBack() {
 export const boxNow = () => { const { ref } = draft.get(); return isAnswer(ref) ? ref : null; };
 // Into the words of one of them: an answer's, or the message's. `v` is a value, or a function of what is
 // there, as draft.setText takes them. False when it was not taken.
-function writeTo(q, v) {
+function writeTo(q, v, written = null) {
   if (q === null) { draft.setText(v); return true; }
   const have = story.get().drafts[q.id]?.text ?? '';
-  return story.write({ id: q.id, shown: q.shown, question: q.title }, typeof v === 'function' ? v(have) : v);
+  return story.write({ id: q.id, shown: q.shown, question: q.title }, typeof v === 'function' ? v(have) : v, written);
 }
 export const writeBox = v => writeTo(boxNow(), v);
 // A voice note's words, to `q`, which it was begun for. One that fails was not taken.
 // `was`: the message they replied to, which is gone (chat-draft.js), said over the box with them.
-// `written`: when he spoke them, for a note that failed; the message keeps it, also without the note.
+// `written`: when he spoke them, for a note that failed; the message, or the answer, keeps it, also without the note.
 export const keepNote = (q, text, was = null, written = null) => tried('storybox', () => noteTo(q, text, was, written), false);
 function noteTo(q, text, was, written) {
   if (q !== null) story.sync();
-  if (!writeTo(q, have => mergeTranscript(have, text))) return false;
+  if (!writeTo(q, have => mergeTranscript(have, text), written)) return false;
   if (q === null) draft.set({ ...(was !== null ? { was } : {}), written: earlier(draft.get().written, written) });
   return true;
 }
@@ -78,7 +78,7 @@ export async function sendBox() {
 
 export const useStory = () => useSyncExternalStore(story.subscribe, story.get, story.get);
 // What the box has while he answers, or null. `tried`: some of it went as the answer, or was sent so.
-// `edited`: when he last wrote in it, 0 when that is not known.
+// `edited`: when he last wrote in it, or spoke what came last; 0 when that is not known.
 export function useAnswer(ref) {
   const state = useStory();
   if (!isAnswer(ref)) return null;

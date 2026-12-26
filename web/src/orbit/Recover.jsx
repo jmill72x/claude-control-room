@@ -110,6 +110,11 @@ export function RecoverCard({ now }) {
 
 // How the last restart ended, or null (Switches.jsx: "Start Jarvis without Discord" waits for one).
 export const useLastRestart = () => useRecover()?.status?.last ?? null;
+// Whether one is going now.
+export function useRestarting() {
+  const status = useRecover()?.status;
+  return status?.usable === true && Boolean(status.running);
+}
 
 // A "Restart Jarvis" button that opens the sheet (the Chat banner, and that row of Switches), shown only
 // on a device that may restart.

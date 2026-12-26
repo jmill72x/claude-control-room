@@ -383,7 +383,7 @@ test('while the device check runs a new name is neither counted nor asked about'
 test('the page ties it to the address, a tap and the page going away, and sends nothing else', () => {
   const glue = code('orbit/used.js');
   assert.match(glue, /fetch\('\/api\/used', \{ method: 'POST', cache: 'no-store', headers: \{ 'Content-Type': 'application\/json' \}, body: JSON\.stringify\(body\), \.\.\.\(last \? \{ keepalive: true \} : \{ signal: AbortSignal\.timeout\(TIMEOUT_MS\) \}\) \}\)/);
-  assert.match(glue, /fetch\('\/api\/used', \{ cache: 'no-store', signal: AbortSignal\.timeout\(TIMEOUT_MS\) \}\);\s*if \(!res\.ok\) throw new Error\(`HTTP \$\{res\.status\}`\);\s*return \(await res\.json\(\)\)\.names;/);
+  assert.match(glue, /fetch\('\/api\/used\?names', \{ cache: 'no-store', signal: AbortSignal\.timeout\(TIMEOUT_MS\) \}\);\s*if \(!res\.ok\) throw new Error\(`HTTP \$\{res\.status\}`\);\s*return \(await res\.json\(\)\)\.names;/);
   assert.equal(glue.match(/fetch\(/g).length, 2);
   assert.match(glue, /if \(!res\.ok\) throw Object\.assign\(new Error\(`HTTP \$\{res\.status\}`\), \{ status: res\.status \}\);/);
   assert.match(glue, /createTally\(\{ send, takes, quiet: \(\) => !\['idle', 'done'\]\.includes\(run\.get\(\)\.phase\) \}\)/);

@@ -44,17 +44,18 @@ const open = start => rowsOf(start).filter(c => c.state !== 'done');
 
 // The row under its name: `lines`, whether it may be turned on, and whether a restart is what is left
 // (`restart`); `back` while it is on, for the line that goes back without this page. `s` is the row as the server sent it and `start` its picture; `last` is how the last Restart
-// Jarvis ended (Recover.jsx), or null. Turning it off is never in question while the file counts.
-export function startLines(s, start, { last = null, now = Date.now() } = {}) {
+// Jarvis ended (Recover.jsx), or null. `restarting`: one is going now, and in it he is always away for a
+// minute or two, so nothing is said to be wrong until it ended. Turning it off is never in question while the file counts.
+export function startLines(s, start, { last = null, restarting = false, now = Date.now() } = {}) {
   if (s.odd) return { lines: [ODD_START], on: false, restart: false };
   const stand = Object.hasOwn(STANDS, start?.stand ?? '') || start?.stand === 'with' ? start.stand : 'unknown';
   const stops = Array.isArray(start?.stops) ? start.stops : ['launch'];
-  const failed = last !== null && !verdictWords(last.verdict).ok && now - last.finishedAt < RESULT_SHOW_MS;
+  const failed = !restarting && last !== null && !verdictWords(last.verdict).ok && now - last.finishedAt < RESULT_SHOW_MS;
   if (s.value === 'on') {
     const lines = [`${Number.isFinite(s.at) ? `Turned on ${dayTime(s.at)}. ` : ''}${STANDS[stand] ?? STANDS.unknown}`];
     // A restart from before it was turned on says nothing about it.
     const wrong = [...(failed && !(last.startedAt < s.at) ? [FAILED] : []), ...(stops.includes('away') ? [AWAY] : []), ...(stops.includes('allow') ? [NO_ALLOW] : [])];
-    if (wrong.length > 0) lines.push([...wrong, stand === 'waits-on' ? BACK_WAITS : BACK_DONE].join(' '));
+    if (wrong.length > 0 && !restarting) lines.push([...wrong, stand === 'waits-on' ? BACK_WAITS : BACK_DONE].join(' '));
     return { lines, on: false, restart: WAITS.includes(stand), back: true };
   }
   // An older release runs: nothing else about it matters yet.

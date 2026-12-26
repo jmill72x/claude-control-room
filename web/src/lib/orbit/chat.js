@@ -83,6 +83,13 @@ export function writtenAt(at, ref) {
   const same = d.getFullYear() === r.getFullYear() && d.getMonth() === r.getMonth() && d.getDate() === r.getDate();
   return same || Number.isNaN(d.getTime()) ? clock(at) : `${DAYS[d.getDay()]} ${clock(at)}`;
 }
+// The same for words longer ago than the late window: from six days on a weekday alone would be the wrong
+// week's. null when they are not that old, or their time is not known.
+export function writtenLongAgo(at, now) {
+  if (!Number.isSafeInteger(at) || now - at <= STALE_SEND_MS) return null;
+  const days = Math.floor((now - at) / 86400e3);
+  return days >= 6 ? `${days} days ago` : writtenAt(at, now);
+}
 
 // The server's "written too long ago, not stored" answer.
 export const isStaleRefusal = err => err?.status === 409 && err?.body?.stale === true;

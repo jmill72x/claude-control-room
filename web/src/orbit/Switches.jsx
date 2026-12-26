@@ -6,7 +6,8 @@ import { FRONT_ABOUT, handLine } from '../lib/orbit/front.js';
 import { rowDomId } from '../lib/orbit/go-there.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { deviceWord, hand, useHand } from './inHand.js';
-import { RecoverButton, useLastRestart } from './Recover.jsx';
+import { latestReads } from '../lib/orbit/latest.js';
+import { RecoverButton, useLastRestart, useRestarting } from './Recover.jsx';
 import { StartAsk, StartBack } from './StartAsk.jsx';
 import './switches.css';
 
@@ -22,8 +23,11 @@ export function Switches() {
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
   const [asking, setAsking] = useState(null); // the row whose "before you do" is open: Discord's or start's
+  // Of several readings on their way only the newest applies, and none from before a change was made.
+  const [reads] = useState(latestReads);
+  const read = useCallback((may = () => true) => { const ticket = reads.take(); return switchesStatus().then(s => { if (may() && reads.claim(ticket)) setStatus(s); }); }, [reads]);
   // One that fails after a change leaves that change's own words up.
-  const load = useCallback(() => switchesStatus().then(setStatus, err => setError(was => was ?? (err?.status ? String(err.message) : NO_ANSWER))), []);
+  const load = useCallback(() => read().catch(err => setError(was => was ?? (err?.status ? String(err.message) : NO_ANSWER))), [read]);
   useEffect(() => {
     load();
     // Back on the page: another device may have changed one.
@@ -32,18 +36,18 @@ export function Switches() {
     return () => document.removeEventListener('visibilitychange', onSee);
   }, [load]);
   // A restart that ended while this is open: the start row says how he runs now.
-  const last = useLastRestart(), ended = last?.id ?? null;
+  const last = useLastRestart(), restarting = useRestarting(), ended = last?.id ?? null;
   useEffect(() => { if (ended !== null) load(); }, [ended, load]);
   // While he may run without Discord, whether he is connected is looked at again and again. Not during a
-  // change or an ask, and an answer that comes after one began is dropped. One that fails says nothing.
-  const startOn = status?.rows?.find(r => r.id === START_ROW)?.value === 'on', still = busy === null && asking === null;
+  // change, an ask or a restart, and an answer that comes after one began is dropped. One that fails says nothing.
+  const startOn = status?.rows?.find(r => r.id === START_ROW)?.value === 'on', still = busy === null && asking === null && !restarting;
   useEffect(() => {
     if (!startOn || !still) return undefined;
     let over = false;
-    const look = () => { if (document.visibilityState === 'visible') switchesStatus().then(s => { if (!over) setStatus(s); }, () => {}); };
+    const look = () => { if (document.visibilityState === 'visible') read(() => !over).catch(() => {}); };
     const timer = setInterval(look, START_LOOK_MS);
     return () => { over = true; clearInterval(timer); };
-  }, [startOn, still]);
+  }, [startOn, still, read]);
 
   const change = async (row, value, knowing = null) => {
     if (busy !== null) return;
@@ -51,7 +55,9 @@ export function Switches() {
     setError(null);
     setNote(null);
     try {
-      setStatus(await setSwitch({ row: row.id, value, from: row.value, knowing }));
+      const after = await setSwitch({ row: row.id, value, from: row.value, knowing });
+      reads.reset();
+      setStatus(after);
       setNote(doneNote(row.id, value));
       if (row.id === FRONT_ROW || row.id === COMING_ROW) hand.again();
     } catch (err) {
@@ -69,7 +75,7 @@ export function Switches() {
   };
 
   const said = useHand(); // what the server last said of this device: whether it is the one in hand
-  const view = status === null ? null : switchesView(status, { last });
+  const view = status === null ? null : switchesView(status, { last, restarting });
   const ask = status !== null && asking === DISCORD_ROW ? discordAsk(status) : null;
   return (
     <section className="o-switches" aria-labelledby="o-switches-title">

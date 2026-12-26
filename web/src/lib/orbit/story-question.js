@@ -19,6 +19,7 @@
 //   as it is stored. Put together again they are what he wrote, to the letter.
 import { clock } from './page.js';
 import { newClientId } from './chat.js';
+import { earlier } from './chat-draft.js';
 
 export const PART_MAX = 5000;          // the server's STORY_PART_MAX and STORY_PARTS_MAX (a test holds them equal)
 export const PARTS_MAX = 8;
@@ -310,15 +311,16 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
     return false;
   }
 
-  // `q` is the box: { id, shown, question }. Answers whether it was taken.
-  function write(q, text) {
+  // `q` is the box: { id, shown, question }. Answers whether it was taken. `written`: when he said them,
+  // for a voice note that had failed; the draft is as old as that until he writes on.
+  function write(q, text, written = null) {
     if (state.busy === q.id || hidden) return false;
     const was = state.drafts[q.id] ?? null;
     if (text === '' && !(was?.done > 0)) { put(q.id, null); return true; }
     // Other words are another message: a new id, and no note about the last try.
     const fresh = was === null || was.text !== text ? { key: null, at: null, tried: false, note: null } : {};
     const base = was ?? { id: q.id, shown: q.shown, question: q.question, done: 0, parts: 0 };
-    put(q.id, { ...base, text, edited: now(), ...fresh });
+    put(q.id, { ...base, text, edited: earlier(now(), written), ...fresh });
     return true;
   }
 

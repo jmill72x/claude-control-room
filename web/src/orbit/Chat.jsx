@@ -36,7 +36,7 @@ import { whoseTurn } from '../lib/orbit/chat-turn.js';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
-import { BACK_LABEL, earlier } from '../lib/orbit/chat-draft.js';
+import { BACK_LABEL, countsAs, earlier } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway, useVoices } from './useSpeaker.js';
 import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
@@ -945,7 +945,9 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   }, [unsent]);
 
   const noteSend = strayed ? null : noteForSend(note, text);
-  const saidAt = noteSend?.written ?? answer?.edited; // an answer's words: when he spoke them, if its note had failed
+  const saidAt = earlier(noteSend?.written, answer?.edited); // an answer's words: the older of its own time and a failed note's
+  const since = earlier(written, noteSend?.written); // the same for the message
+  const counts = answer || was ? null : countsAs({ box: written, files: files.length > 0, note: noteSend?.written }, Date.now());
   const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
   const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, failed: failedNote, audio: !strayed && noteWordless(note) && text.trim() === '' }) : null;
   const canSend = answer
@@ -971,7 +973,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     // An answer goes as the card's did (story-question.js): the words alone, and they leave the box
     // once the server has them. A voice note's words are in the box; its recording does not go.
     if (answer) { if (answer.tried || !isGoAhead(text)) sendAnswer(true); else setOkFor({ id: ref.id, text }); return; }
-    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref, written: earlier(written, noteSend?.written) });
+    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref, written: since });
     still.current = false;
     setFolded(false);
     setText('');
@@ -1056,6 +1058,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
       {strayed && noteFor !== null && (notePending(note) || note.id || noteAgain(note)) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
       {noteKept && !answer && <p className="o-chat-sub" role="status">{noteKeptLine(storyNow)}</p>}
       {was && <WasStrip was={was} now={Date.now()} />}
+      {counts && <p className="o-chat-sub" role="status">{counts}</p>}
       {replyTo && (
         <div className="o-chat-replying">
           <span className="o-chat-quote-who">Replying to {replyTo.from === 'jeff' ? 'yourself' : 'Jarvis'}</span>

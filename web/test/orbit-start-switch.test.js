@@ -98,6 +98,18 @@ test('on, and he is not connected: said for as long as it is so, in every state,
   for (const w of Object.values(STANDS)) assert.doesNotMatch(w, /\b(?:runs|connected|has started)\b/, w);
 });
 
+test('while a restart from the page is going nothing is called wrong, and no going back is advised', () => {
+  const on = { value: 'on', at: NOW - 60 * MIN }, bad = start({ stand: 'waits-on', stops: ['away', 'allow'] });
+  const last = { id: 'r1', verdict: 'not-ok', startedAt: NOW - 5 * MIN, finishedAt: NOW - 3 * MIN };
+  assert.equal(one(on, bad, {}, { last }).lines.length, 2);
+  const during = one(on, bad, {}, { last, restarting: true });
+  assert.deepEqual([during.lines.length, during.back, during.lines.join().includes(STANDS['waits-on'])], [1, true, true], 'how it stands, and the terminal line, stay');
+  // The other way: "restart him once more" waits as well.
+  const off = start({ stand: 'waits-off' });
+  assert.notDeepEqual(one({}, off, {}, { last }).lines, one({}, off).lines);
+  assert.deepEqual(one({}, off, {}, { last, restarting: true }).lines, one({}, off).lines);
+});
+
 test('while it is on, the line that goes back without this page stands under it, for every device', () => {
   for (const stand of ['without', 'waits-on', 'kept', 'unknown']) for (const approver of [true, false]) assert.equal(one({ value: 'on', at: NOW }, start({ stand }), { approver }).back, true);
   assert.deepEqual([one({}, start()).back, one({}, start({ stand: 'waits-off' })).back, one({ odd: true }, start()).back], [false, false, false]);
@@ -147,8 +159,11 @@ test('Switches.jsx and StartAsk.jsx: one more tap before Face ID, and a restart 
   for (const part of ['ask.changes', 'ask.lose', 'ask.ready', 'ask.back']) assert.ok(ask.includes(`{${part}}`), part);
   assert.ok(!/fetch\(|recoverStart|startRecover|setSwitch|credentials/.test(ask));
   // While it is on it is read again by the clock: in sight only, and never over a change or an ask.
-  assert.match(code, /const startOn = status\?\.rows\?\.find\(r => r\.id === START_ROW\)\?\.value === 'on', still = busy === null && asking === null;/);
-  assert.match(code, /if \(!startOn \|\| !still\) return undefined;\n\s*let over = false;\n\s*const look = \(\) => \{ if \(document\.visibilityState === 'visible'\) switchesStatus\(\)\.then\(s => \{ if \(!over\) setStatus\(s\); \}, \(\) => \{\}\); \};\n\s*const timer = setInterval\(look, START_LOOK_MS\);\n\s*return \(\) => \{ over = true; clearInterval\(timer\); \};\n\s*\}, \[startOn, still\]\);/);
+  assert.match(code, /const startOn = status\?\.rows\?\.find\(r => r\.id === START_ROW\)\?\.value === 'on', still = busy === null && asking === null && !restarting;/);
+  assert.match(code, /if \(!startOn \|\| !still\) return undefined;\n\s*let over = false;\n\s*const look = \(\) => \{ if \(document\.visibilityState === 'visible'\) read\(\(\) => !over\)\.catch\(\(\) => \{\}\); \};\n\s*const timer = setInterval\(look, START_LOOK_MS\);\n\s*return \(\) => \{ over = true; clearInterval\(timer\); \};\n\s*\}, \[startOn, still, read\]\);/);
+  assert.match(code, /restarting = useRestarting\(\)/);
+  assert.match(code, /switchesView\(status, \{ last, restarting \}\);/);
+  assert.match(await src('orbit/Recover.jsx'), /export function useRestarting\(\) \{\n\s*const status = useRecover\(\)\?\.status;\n\s*return status\?\.usable === true && Boolean\(status\.running\);\n\}/);
   assert.ok(!/recoverApi|startRecover/.test(code));
   assert.equal(typeof startLines, 'function');
 });

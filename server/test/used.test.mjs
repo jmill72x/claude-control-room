@@ -2,7 +2,7 @@
 // each day, and nothing else. The file is in a temp folder; nothing touches :8322 or data/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, readdir, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createUsed, cleanCounts, dayLine, USED_NAMES, USED_DAYS, SEND_MAX, DAY_MAX, USED_FILE_MAX_BYTES } from '../lib/used.mjs';
@@ -122,7 +122,16 @@ test('sixty days are kept, and an older one leaves with the next write', async t
   assert.equal(days[0], '2031-01-04');
   assert.equal(days.at(-1), '2031-03-04');
   assert.equal(Object.keys((await m.file()).days).length, USED_DAYS);
-  assert.ok(Buffer.byteLength(JSON.stringify({ v: 1, logged: '2031-03-04', days: Object.fromEntries(days.map(d => [d, Object.fromEntries(USED_NAMES.map(n => [n, DAY_MAX]))])) })) < USED_FILE_MAX_BYTES, 'the fullest file fits');
+  // The fullest file, as it is really written, fits with room to spare, and is read again whole.
+  const full = Object.fromEntries(USED_NAMES.map(n => [n, DAY_MAX]));
+  await writeFile(m.path, JSON.stringify({ v: 1, logged: days.at(-1), days: Object.fromEntries(days.map(d => [d, full])) }));
+  const u = await m.start();
+  await u.add({ overview: 1 });
+  const { size } = await stat(m.path);
+  assert.ok(size > Buffer.byteLength(JSON.stringify(await m.file())), 'written indented');
+  assert.ok(size * 1.5 < USED_FILE_MAX_BYTES, String(size));
+  const again = await m.start();
+  assert.deepEqual(again.view().days, days.map(day => ({ day, counts: full })));
 });
 
 test('a restart keeps the count; a file that can\'t be written is said once and counted in memory', async t => {
@@ -245,6 +254,12 @@ test('the route: the names it takes are the ones it says, and all of them fit in
   const me = { ...OWNER, cookie };
   const { names } = (await e.call({ path: USED_PATH, headers: me })).json;
   assert.deepEqual(names, USED_NAMES);
+  // The page's own question gets the names alone; one that reads the count, or an older page, gets the days too.
+  await m.u.add({ chat: 2 });
+  const asked = await e.call({ path: `${USED_PATH}?names`, headers: me });
+  assert.deepEqual([asked.status, asked.json, asked.headers['cache-control']], [200, { names: USED_NAMES }, 'no-store']);
+  assert.deepEqual((await e.call({ path: USED_PATH, headers: me })).json, { names: USED_NAMES, days: [{ day: dayOf(5), counts: { chat: 2 } }] });
+  for (const headers of [OWNER, { ...me, 'tailscale-user-login': 'someone@example.com' }]) assert.equal((await e.call({ path: `${USED_PATH}?names`, headers })).json.names, undefined);
   const post = counts => e.call({ method: 'POST', path: USED_PATH, headers: me, body: { counts } });
   assert.equal((await post(Object.fromEntries(names.map(n => [n, SEND_MAX])))).status, 200);
   // An older page, which knows the first names alone, is counted as ever.

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { askItem, askPost, askFile, canRef, canDropRef, cleanLook, itemText, oneTitle, postTitle, refBody, refHash, refLine, refNote, refOn, refTaken, POST_GONE } from '../src/lib/orbit/ask-about.js';
-import { backInBox, boxFull, BOX_FULL, createDraft, hasDraft, forWord, BACK_LABEL, earlier, EMPTY_DRAFT } from '../src/lib/orbit/chat-draft.js';
+import { backInBox, boxFull, BOX_FULL, createDraft, hasDraft, forWord, BACK_LABEL, countsAs, earlier, EMPTY_DRAFT } from '../src/lib/orbit/chat-draft.js';
 import { createLooks, LOOK_KEPT_MS } from '../src/lib/orbit/ref-looks.js';
 import { parseRoute } from '../src/lib/orbit/page.js';
 import { sendBody } from '../src/lib/orbit/chat.js';
@@ -143,6 +143,26 @@ test('words back from a bubble keep the time they were his, until the box is emp
   d.set({ written: 7 }); d.setText(''); d.setFiles([{}]); assert.equal(d.get().written, null);
   assert.equal(backInBox(EMPTY_DRAFT, { text: 'x', at: 9000 }).written, 9000);
   assert.deepEqual([earlier(3, 5), earlier(5, 3), earlier(null, 5), earlier(5, undefined), earlier(null, NaN)], [3, 3, 5, 5, null]);
+});
+
+test('words that count as old say so over the box, and what ends it; a new message says nothing', () => {
+  const MIN = 60e3, DAY = 24 * 60 * MIN, now = new Date(2026, 5, 1, 12, 20).getTime(), old = now - 10 * MIN; // Mon
+  for (const box of [null, undefined, now, now - 5 * MIN, now + DAY]) assert.equal(countsAs({ box, note: null }, now), null, String(box));
+  assert.equal(countsAs({ box: old }, now), 'Counts as written 12:10 PM. Clear the box to start anew.');
+  assert.equal(countsAs({ box: old, files: true }, now), 'Counts as written 12:10 PM. Clear the box and its files to start anew.');
+  assert.equal(countsAs({ box: null, files: true, note: old }, now), 'Counts as written 12:10 PM. Remove the voice note to start anew.');
+  assert.equal(countsAs({ box: now - 20 * MIN, note: old }, now), 'Counts as written 12:00 PM. Clear the box and remove the voice note to start anew.');
+  assert.equal(countsAs({ box: old, note: now - MIN }, now), 'Counts as written 12:10 PM. Clear the box to start anew.');
+  assert.match(countsAs({ box: now - DAY }, now), /^Counts as written Sun 12:20 PM\. /);
+  assert.match(countsAs({ box: now - 8 * DAY }, now), /^Counts as written 8 days ago\. /);
+  // Typed over the old words, or with a space or a file left: what goes is what the line says.
+  const d = createDraft(); d.set(backInBox(d.get(), { text: 'Yes', at: old, files: [{}] }));
+  d.setText('No, wait'); assert.ok(countsAs({ box: d.get().written, files: true }, now));
+  d.setFiles([]); assert.ok(countsAs({ box: d.get().written }, now)); d.setText(' '); assert.ok(countsAs({ box: d.get().written }, now));
+  d.setText(''); assert.equal(countsAs({ box: d.get().written }, now), null);
+  const chat = src('orbit/Chat.jsx');
+  assert.match(chat, /const counts = answer \|\| was \? null : countsAs\(\{ box: written, files: files\.length > 0, note: noteSend\?\.written \}, Date\.now\(\)\);/, 'one line, and "Was about" has its own');
+  assert.match(chat, /\{counts && <p className="o-chat-sub" role="status">\{counts\}<\/p>\}/);
 });
 
 // Ultron's M2: an OK typed after Open Chat was tied to the message he had begun to reply to.

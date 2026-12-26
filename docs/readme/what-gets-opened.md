@@ -21,7 +21,7 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
   - `notnow`, `dropit`: a tap in what Not now and Drop it open: a day or the second Drop it, and also Cancel or Keep it. The tap that only opens them is not counted.
   - `stillopen`: a tap in the row about a question that is still open, over the message box, its cross too. `chatrun`: a tap in "Go through them", the questions one at a time over the Chat.
 - **A new name goes in `TAP_MARKS` and in the server's list, in any order of page build and restart.** A server refuses a send whole for one name it does not know, so the page
-  sends a name of `TAP_MARKS` only once the server has listed it (`names` in `GET /api/used`), which it asks at the first tap that has one. A server that does not list it
+  sends a name of `TAP_MARKS` only once the server has listed it (`GET /api/used?names`, the names and no numbers), which it asks at the first tap that has one. A server that does not list it
   loses that count alone, and is asked again at the next such tap; with no answer the count waits. The older names are sent without asking, so nothing may be added to their lists.
 - **A look** is one screen until the owner goes to another or comes back to the page. A screen counts once a look, and so does each panel tapped in it, however often.
 - **The page sends** its counts once an hour while it is on screen and once more as it is put away (`POST /api/used`, `{ "counts": { "chat": 2 } }`). A send that fails is kept
@@ -31,7 +31,7 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
   Shortcut key (`server/lib/used-routes.mjs`). The device is checked and then forgotten. Counts go under the Mac mini's own day as they arrive. 60 days are kept.
 - **One line a day in the log,** for a day that is over, at the next day's first count: `used: 2026-05-19: overview 12, chat 9, needs 4`.
 - **Reading it:** `GET /api/used` gives a paired device every day kept. Nothing on the page shows it yet; build 40 (fold what was not opened in two weeks) is its first reader. Not in `/api/dashboard`.
-- **The file** is `server/data/used.json` (0600, gitignored). One that can't be read as written is set aside as `used.json.damaged` and the count starts again.
+- **The file** is `server/data/used.json` (0600, gitignored), at most 128 KB; the fullest one is under half of that. One that can't be read as written is set aside as `used.json.damaged` and the count starts again.
   A name in it that this server does not know, from a newer one, is skipped, and leaves the file with the next count; the rest stays. A server from before 2026-12-25's names
   sets the whole file aside instead: copy it before going back to one.
 - Code: `server/lib/used.mjs`, `server/lib/used-routes.mjs`, `web/src/lib/orbit/used.js`, `web/src/orbit/used.js` (started from `main.jsx`). Tests: `server/test/used.test.mjs`, `web/test/orbit-used.test.js`.

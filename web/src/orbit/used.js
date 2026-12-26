@@ -10,9 +10,9 @@ async function send(body, { last }) {
   const res = await fetch('/api/used', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...(last ? { keepalive: true } : { signal: AbortSignal.timeout(TIMEOUT_MS) }) });
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
 }
-// The names this server takes: what it says to a page that reads the count.
+// The names this server takes, without the days (an older server sends those too).
 async function takes() {
-  const res = await fetch('/api/used', { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await fetch('/api/used?names', { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()).names;
 }
