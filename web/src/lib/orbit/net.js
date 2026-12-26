@@ -98,7 +98,7 @@ export const NOT_SENT = 'Not sent.';
 // `marks`: what the message's own line says of it, each worked out by itself, for one may be what failed.
 export const STOP_UNDELIVERED = "Not delivered: Jarvis's channel did not take it in time";
 const MARKS = [
-  m => (m.kind === 'event' ? eventLine(m).note : null),
+  m => (m.kind === 'event' || m.kind === 'permission' ? eventLine(m).note : null),
   m => (m.kind === 'stop' && m.state === 'undelivered' ? STOP_UNDELIVERED : null),
   m => (m.kind === 'chat' ? writtenWords(m) : null),
   m => (m.kind === 'chat' && m.from === 'jeff' && viaWords(m) ? `via ${viaWords(m)}` : null)

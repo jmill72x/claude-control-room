@@ -37,10 +37,10 @@ export function LetInButton({ offer, onChanged }) {
   );
 }
 
-export function NightLine({ night, now, onChanged }) {
+export function NightLine({ night, day, now, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState(null);
-  const line = nightLine(night, now);
+  const line = nightLine(night, now, day);
   const still = useSettled(line?.stop ?? '');
   if (line === null) return null;
   const off = async () => {
@@ -75,10 +75,10 @@ export function NightLine({ night, now, onChanged }) {
 // "Updates go in by themselves, by day": the same line for the day's standing yes (the row in
 // Switches). While it is on, Turn off, one tap from any device. Once something stopped it, Back on
 // (the row's own change, with Face ID on a device that may approve) and Leave off.
-export function DayLine({ day, now, onChanged }) {
+export function DayLine({ day, night, now, onChanged }) {
   const [busy, setBusy] = useState(null); // 'off' or 'on'
   const [said, setSaid] = useState(null);
-  const line = dayLine(day, now);
+  const line = dayLine(day, now, night);
   // (Leave off comes where Turn off stood.)
   const still = useSettled(`${line?.stop ?? ''} ${line?.back === true}`);
   if (line === null) return said && <section className="o-night" aria-label="Updates by day"><div className="o-night-words"><p className="o-night-said" role="status">{said}</p></div></section>;

@@ -1164,6 +1164,8 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-chat-day span { font-size: 0.7em; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c-sub); }
 .o-chat-notice { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px 10px; padding: 6px 12px; text-align: center; font-size: 0.8em; color: var(--c-notice); }
 .o-chat-notice time { font-size: 0.85em; opacity: 0.8; }
+/* How a request ended, on a line of its own: beside the time it was asked, that would read as this one's. */
+.o-chat-ended { flex: 0 0 100%; }
 .o-chat-row { display: flex; align-items: flex-end; gap: 6px; max-width: 100%; }
 .o-chat-theirs { justify-content: flex-start; }
 .o-chat-mine { justify-content: flex-end; }

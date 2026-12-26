@@ -36,8 +36,15 @@ export function inside(updates, merges) {
 
 const times = went => (went.length > 3 ? `${went.length} times, the last at ${clock(went.at(-1).at)}` : `at ${joined(went.map(w => clock(w.at)))}`);
 
+// Whether the other of the two yeses still lets updates in, for a line that says one is over. The
+// night's counts by this page's own clock too.
+const nightOn = (night, now) => night !== null && typeof night === 'object' && night.on === true && finite(night.until) && now < night.until;
+const dayOn = day => day !== null && typeof day === 'object' && day.on === true;
+const STILL_BY_DAY = 'By day, from 7 AM to 11 PM, they still go in by themselves.';
+
 // The line, or null: { title, sub, stop, bad }. `stop` is the yes's id while it can be turned off.
-export function nightLine(night, now) {
+// `day`: the day's part of the same answer, which may still let updates in.
+export function nightLine(night, now, day = null) {
   if (night === null || typeof night !== 'object' || typeof night.id !== 'string' || !finite(night.until)) return null;
   const went = list(night.went).filter(w => finite(w?.at));
   const inIt = inside(night.updates, night.merges);
@@ -53,11 +60,12 @@ export function nightLine(night, now) {
   }
   const why = night.ended?.why ?? 'time', at = finite(night.ended?.at) ? night.ended.at : night.until;
   const bad = why === 'trouble';
-  const over = why === 'time' ? null : `Since ${clock(at)} they wait for your tap again: ${stoppedWhy(why)}.`;
+  const over = why === 'time' ? null : dayOn(day) ? `They are no longer let in for the night since ${clock(at)}: ${stoppedWhy(why)}. ${STILL_BY_DAY}` : `Since ${clock(at)} they wait for your tap again: ${stoppedWhy(why)}.`;
   if (went.length > 0) return { title: `${now >= night.until ? 'Overnight: updated' : 'Updated'} ${times(went)}`, sub: sub(inIt, over), stop: null, bad };
   if (why === 'time') return { title: 'No update went in overnight', sub: 'None was ready at a quiet moment.', stop: null, bad: false };
   // Turned off again with nothing in it: nothing to tell him.
   if (why === 'owner') return null;
+  if (dayOn(day)) return { title: 'Updates are no longer let in for the night', sub: `Since ${clock(at)}: ${stoppedWhy(why)}. ${STILL_BY_DAY}`, stop: null, bad };
   return { title: 'Updates wait for your tap again', sub: `Since ${clock(at)}: ${stoppedWhy(why)}.`, stop: null, bad };
 }
 
@@ -104,6 +112,7 @@ function heldWords(held, now) {
   return `An update has waited since ${clock(held.since)}${on}: ${held.why}.`;
 }
 export const DAY_BACK = 'Back on lets them go in by themselves again, with Face ID. Leave off keeps the card.';
+export const DAY_BACK_NIGHT = 'Back on lets them go in by day again too, with Face ID. Leave off keeps the card by day.';
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const todayOf = went => (went.length === 0 ? null : went.length === 1 ? `1 went in today, at ${clock(went[0].at)}.` : `${went.length} went in today, the last at ${clock(went.at(-1).at)}.`);
@@ -112,7 +121,8 @@ const todayOf = went => (went.length === 0 ? null : went.length === 1 ? `1 went 
 // { title, sub, stop, back, bad }. `stop` is the yes's id while Turn off (or, once something
 // stopped it, Leave off) can be tapped; `back` says that Back on is offered. Nothing here turns
 // anything on: Back on is the row in Switches, with Face ID (server/lib/switches-routes.mjs).
-export function dayLine(day, now) {
+// `night`: the night's part of the same answer, which may still let updates in.
+export function dayLine(day, now, night = null) {
   if (day === null || typeof day !== 'object' || typeof day.id !== 'string') return null;
   const sub = (...parts) => parts.filter(Boolean).join(' ');
   if (day.on === true) {
@@ -134,7 +144,9 @@ export function dayLine(day, now) {
   const head = finite(at) ? `Since ${clock(at)}${on}: ${said}` : `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
   // Alarm colour for what he should look at: an update's trouble, one that did not stay up at
   // first, and a start nobody can explain.
-  return { title: 'Updates wait for your tap again', sub: `${head}. ${DAY_BACK}`, stop: day.id, back: true, bad: why === 'trouble' || why === 'unsteady' || why === 'start' };
+  const bad = why === 'trouble' || why === 'unsteady' || why === 'start';
+  if (nightOn(night, now)) return { title: 'Updates no longer go in by themselves by day', sub: `${head}. Until ${hourOf(night.until)} they still do, as you let them in for the night. ${DAY_BACK_NIGHT}`, stop: day.id, back: true, bad };
+  return { title: 'Updates wait for your tap again', sub: `${head}. ${DAY_BACK}`, stop: day.id, back: true, bad };
 }
 // What Back on says once it is done, and Leave off.
 export const DAY_BACK_DONE = 'Back on. Jarvis is told, and this line turns it off.';

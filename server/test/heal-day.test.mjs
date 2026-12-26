@@ -1299,6 +1299,43 @@ test('turning it on while an update is on its way is refused: from the moment a 
   assert.equal(q.loop.dayMay(), null);
 });
 
+test('one yes over while the other still lets updates in: the lead\'s line and the owner\'s push say so, and neither says that they wait now', async t => {
+  // The day's ends at 6 PM with the night's on, from the same evening on: its file was changed.
+  const w = await world(t, { at: at(23, 17, 30) });
+  const p = await w.start();
+  const y = await p.turnOn();
+  const n = await p.allow();
+  await p.day.end('file');
+  await settle();
+  const end = p.day.current().ended.at;
+  assert.deepEqual(w.told.at(-1), { kind: 'shut', at: end, why: 'file', ref: y.id, day: true, night: n.until });
+  await p.looks(1);
+  assert.deepEqual(w.pushes, [[dayStoppedPush('file', n.until), 'default']]);
+  assert.equal(w.pushes[0][0], "Updates no longer go in by themselves by day: the Mac's note of it was gone or changed. Until 7:00 AM they still do, as you let them in for the night; after that they wait for your tap. Back on is on the line at the top of the Overview, with Face ID.");
+  // The night's ends with the day's on: at its own time, every morning, and by his tap.
+  for (const why of ['time', 'owner']) {
+    const m = await world(t, { at: at(23, 17, 30) });
+    const q = await m.start();
+    await q.turnOn();
+    const z = await q.allow();
+    if (why === 'time') { m.clock.t = at(24, 7, 0, 30); await q.looks(1); } else await q.yes.end(why);
+    await settle();
+    const l = m.told.at(-1);
+    assert.deepEqual([l.kind, l.why, l.ref, l.byDay, 'night' in l], ['shut', why, z.id, true, false]);
+    assert.match(restartText(l, m.clock.t), /they are no longer let in for the night: .*\. By day, from 7 AM to 11 PM, they still go in by themselves, by the owner's standing yes; outside those hours they wait for his tap\.$/);
+  }
+  // Trouble ends both, and then neither line names the other: updates do wait.
+  const b = await world(t, { at: at(23, 17, 30) });
+  const r = await b.start();
+  await r.turnOn();
+  await r.allow();
+  await Promise.all([r.yes.end('clock'), r.day.end('clock')]);
+  await settle();
+  const ends = b.told.filter(l => l.kind === 'shut');
+  assert.deepEqual([ends.length, ends.some(l => 'night' in l || 'byDay' in l)], [2, false]);
+  for (const l of ends) assert.match(restartText(l, b.clock.t), /wait for the owner's tap again/);
+});
+
 test('a stop that no update is behind says what it was, and he gets one push of it: a fire drill\'s return and the Mac starting in their own calm words', async t => {
   for (const [was, why] of [['drill', 'drill'], ['reboot', 'reboot'], ['start', 'start'], ['throws', 'start'], ['trouble', 'start'], [undefined, 'start']]) {
     const w = await world(t);
@@ -1529,6 +1566,17 @@ test('the lead\'s lines by day: fixed words that say the hours and what to do, a
   }
   assert.deepEqual(Object.keys(DAY_END_WHY).sort(), ['clock', 'device', 'drill', 'file', 'heals-off', 'owner', 'reboot', 'start', 'trouble', 'unsaved', 'unsteady']);
   assert.deepEqual(DAY_START_WHY, ['start', 'drill', 'reboot']);
+  // With updates let in for the night as well, the line says until when they still go in, and never that they wait now.
+  const seven = t + 9 * HOUR, clockOf = /at (\d\d:\d\d) /.exec(restartText({ kind: 'open', ref, at: seven, day: true }, seven))[1];
+  for (const why of Object.keys(DAY_END_WHY)) {
+    const f = { kind: 'shut', ref, at: NOON, day: true, why }, plain = restartText(f, t);
+    const both = restartText({ ...f, night: seven }, t);
+    assert.equal(both, plain.replace(", and wait for the owner's tap again: ", ': ').replace(`: ${DAY_END_WHY[why]}.`, `: ${DAY_END_WHY[why]}. Until ${clockOf} they still go in by themselves, as the owner let them in for the night, and only after that wait for his tap.`), why);
+    assert.doesNotMatch(both, /wait for the owner's tap again/);
+    assert.ok(both.endsWith(' Only the owner turns it back on, with Face ID.'));
+    for (const night of [t, t - 1, 'x', null, undefined, NaN, true]) assert.equal(restartText({ ...f, night }, t), plain, String(night));
+  }
+  assert.ok(!('night' in checkRestart({ kind: 'open', ref, at: NOON, day: true, night: seven }, t)), 'on an end alone');
   // Not the day's: a reason of the night's alone, one off the list, a time that is not yet, a ref that is none.
   for (const bad of [{ why: 'time' }, { why: 'toString' }, { why: undefined }, { at: t + 1 }, { at: 'x' }, { ref: 'x' }]) assert.equal(checkRestart({ kind: 'shut', ref, at: NOON, day: true, why: 'owner', ...bad }, t), null, JSON.stringify(bad));
   // Only the plain true is the day's: anything else on a line with no end is no line at all.

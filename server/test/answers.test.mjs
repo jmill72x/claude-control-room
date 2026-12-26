@@ -61,7 +61,7 @@ const inbound = (m, sentAt = m.at) => toInbound(m, { sentAt });
 // lead's reply finds this card: the id of `m`, the answer's message. `again` is the
 // part that names a replaced answer; `which` and `said` differ for a mod-made id.
 const printOf = t => questionPrint(t);
-const NOTE_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately.';
+const NOTE_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone. If acting on it needs any of those, ask him for that step separately.';
 const replyTo = m => `When there is a result or a question, reply to this message (reply_to ${m.id}).]`;
 const lineFor = (t, m, what, { which = `board item ${t.id}`, said = t.id, again = '' } = {}) =>
   `[Answer on the Needs you card for ${which}, question print ${printOf(t)}. ${what}.${again} ${NOTE_RULE} Check the question with bin/ask-print ${said} ${printOf(t)} before you act on it, then clear the item's ask. ${replyTo(m)}`;
@@ -258,7 +258,7 @@ test('a button sends a token only: a label, extra fields, a choice the ask lacks
 // ---- Drop it: he won't answer, and nothing is done ----
 
 const DROP_LINE = "Jeff tapped Drop it. That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. Do not ask him this again, in these words or others, unless he brings it up. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.";
-const DROP_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend).';
+const DROP_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone.';
 
 test('Drop it: the lead reads that it is no answer and no OK, on a decision and on a step to take alike, and nothing of the board or of his words', async t => {
   const { e, send, list } = await make(t);

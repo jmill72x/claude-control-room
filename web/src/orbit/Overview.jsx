@@ -329,9 +329,9 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       {/* "Used it all?": how full the day's sessions ended, in the evening hours (lib/orbit/filled.js). */}
       {bed && <FilledLine day={bed.night} now={now} card cardCount={payload?.cardCount} />}
       {/* Updates let in for the night: on, with its way off, and in the morning what went in. */}
-      <NightLine night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
+      <NightLine night={payload?.loops?.night ?? null} day={payload?.loops?.day ?? null} now={now} onChanged={onChanged} />
       {/* Updates by themselves by day: on, with its way off; and once something stopped it, Back on. */}
-      <DayLine day={payload?.loops?.day ?? null} now={now} onChanged={onChanged} />
+      <DayLine day={payload?.loops?.day ?? null} night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
       {/* Keep building until the reset: on, with its way off; at 98% what still runs; and why it ended. */}
       <KeepLine now={now} readingAt={payload?.usage?.fetchedAt ?? null} onShowRunning={() => { setAgentsTab?.('now'); document.getElementById('o-agents')?.scrollIntoView({ block: 'start' }); }} />
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}

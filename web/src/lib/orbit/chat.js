@@ -7,6 +7,7 @@ import { markdownPlain } from './markdown.js';
 import { stuckSince } from './runbook.js';
 import { clock } from './page.js';
 import { refBody } from './ask-about.js';
+import { rowRefused } from './refused.js';
 
 // A card's window when the server sends no `expiresAt` (an older server): the old
 // 10 minutes. A server now sends how long the channel holds the request, up to 12 h.
@@ -148,14 +149,16 @@ export function mergeFresh(list, page) {
     let out = m;
     if (SETTLED.has(old.state) && m.state === 'queued') out = { ...out, state: old.state };
     if (Number.isFinite(old.editedAt) && !(Number.isFinite(m.editedAt) && m.editedAt >= old.editedAt)) out = { ...out, text: old.text, editedAt: old.editedAt };
+    if (old.refused && !m.refused) out = { ...out, refused: old.refused };
     return out;
   });
   return mergeMessages(list, fresh);
 }
 
-// An edit or a state event names one message; the rest stay as they were.
-export function applyEdit(list, { id, text, editedAt }) {
-  return list.map(m => (m.id === id ? { ...m, text, editedAt: editedAt ?? m.editedAt ?? null } : m));
+// An edit or a state event names one message; the rest stay as they were. An edit of a request's row
+// says how it ended (`refused`; refused.js, rowRefused).
+export function applyEdit(list, { id, text, editedAt, refused }) {
+  return list.map(m => (m.id === id ? { ...m, text, editedAt: editedAt ?? m.editedAt ?? null, ...(refused ? { refused } : {}) } : m));
 }
 export function applyState(list, { id, state }) {
   return list.map(m => (m.id === id && m.state !== state ? { ...m, state } : m));
@@ -859,9 +862,11 @@ export function threadRows(list, now = Date.now()) {
 // plain text (React escapes them; nothing here is ever HTML), and whether it was
 // kept from the lead because the kill switch was on when it was made.
 // `note`: why the lead never got it, when it didn't: made while events were off, or
-// skipped at delivery (too old, cleared, the switch on, or a channel without events).
+// skipped at delivery (too old, cleared, the switch on, or a channel without events). For a
+// request's row, that it refused itself.
 export function eventLine(m) {
   const text = String(m?.text ?? '').replace(/\s+/g, ' ').trim() || 'An event';
+  if (m?.kind === 'permission') return { text, off: false, note: rowRefused(m) };
   const off = m?.state === 'off';
   const note = off ? 'Not sent to Jarvis: events were off' : m?.state === 'undelivered' ? 'Not delivered to Jarvis' : null;
   return { text, off, note };

@@ -566,7 +566,7 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
     return <li data-mid={mid} className={`o-chat-notice o-chat-event${foundClass}`}><span><Named text={ev.text} files={false} /></span>{ev.note && <span>{ev.note}</span>}<time className="o-mono">{hhmm(m.at)}</time></li>;
   }
   if (m.kind === 'permission') {
-    return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span>Jarvis asked for a permission{m.meta?.tool ? ` (${m.meta.tool})` : ''}: {m.text}</span><time className="o-mono">{hhmm(m.at)}</time></li>;
+    return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span>Jarvis asked for a permission{m.meta?.tool ? ` (${m.meta.tool})` : ''}: {m.text}</span><time className="o-mono">{hhmm(m.at)}</time>{eventLine(m).note && <span className="o-chat-ended">{eventLine(m).note}</span>}</li>;
   }
   // A stop asked from the war room (server lib/agent-stop.mjs): fixed words; Jarvis answers in the thread.
   if (m.kind === 'stop') {

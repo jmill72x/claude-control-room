@@ -6,10 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createChatStore, REFUSED_ALREADY } from '../lib/chat-store.mjs';
+import { createChatStore, publicMessage, REFUSED_ALREADY, REFUSED_ROWS_MAX } from '../lib/chat-store.mjs';
 import { createDeviceStore, COOKIE_NAME, PAIR_COOKIE_NAME } from '../lib/chat-devices.mjs';
 import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { createChatRoutes, chatRouteName } from '../lib/chat-routes.mjs';
@@ -80,7 +80,7 @@ async function world({ dir = null, clock = newClock(), channel = NEW } = {}) {
   let token = null, seq = 0;
   store.subscribe(e => { if (e.type === 'message') seq = e.message.seq; });
   Object.assign(w, {
-    here, ae, needsYou,
+    here, ae, needsYou, port: wp,
     ack: () => store.ack(seq),
     channel: (path, body, method = 'POST', withToken = true) => call(sp, method, path, body, withToken && token ? { [SESSION_HEADER]: token } : {}),
     async hello(what = NEW, who = CHANNEL) { starts.set(who.pid, who.startedAt); const r = await w.channel('/v1/hello', { ...who, relay: 'allow', test: false, ...what }); assert.equal(r.status, 200, JSON.stringify(r.json)); token = r.json.token; return r; },
@@ -287,6 +287,142 @@ run('an Allow that came too late: the card, the line and the thread all say that
   assert.ok(!w.store.requestStates().some(c => c.requestId === 'ozbmq' && c.how === 'allow'), 'nothing lists it as allowed');
   assert.deepEqual(w.here.untaken().map(x => x.answer.how), ['refused'], 'what is on its way is the refusal');
   assert.deepEqual(w.here.runs(), []);
+});
+
+// ---- the request's own row in the thread ----
+
+const rowOf = (w, id, n = 0) => w.store.list({ after: 0, limit: 100 }).filter(m => m.kind === 'permission' && m.meta.requestId === id)[n];
+const endOf = m => publicMessage(m).refused;
+
+run('the row in the thread says that it refused itself, for good: after Leave it, after the records are gone, after a restart; one that was answered has nothing', async (w, restart) => {
+  const at = await w.ask('ozbmq'), other = await w.ask('ozbmr');
+  assert.ok(!('refused' in publicMessage(rowOf(w, 'ozbmq'))), 'nothing while it waits');
+  assert.equal((await w.tap('ozbmr')).status, 200);
+  w.pass();
+  w.clock.t = at + LIMIT;
+  await w.refuse('ozbmq', at);
+  assert.deepEqual(endOf(rowOf(w, 'ozbmq')), { at: at + LIMIT, as: 'unless' });
+  assert.equal(w.events.filter(e => e.type === 'row').length, 1, 'the open pages hear it once');
+  await w.refuse('ozbmq', at);
+  assert.equal(w.events.filter(e => e.type === 'row').length, 1, 'and nothing of a word said again');
+  assert.equal((await w.again('leave', [{ id: 'ozbmq', relayedAt: at }])).status, 200);
+  w = await restart(KEEP_MS * 3);
+  assert.equal(w.store.refusedLines().length, 0);
+  assert.deepEqual(endOf(rowOf(w, 'ozbmq')), { at: at + LIMIT, as: 'unless' });
+  const row = rowOf(w, 'ozbmr');
+  assert.ok(!('refused' in publicMessage(row)), 'the answered one');
+  assert.deepEqual(Object.keys(publicMessage(row)), ['seq', 'id', 'at', 'from', 'kind', 'text', 'replyTo', 'device', 'attachments', 'editedAt', 'state', 'meta'], 'a row with no such end is exactly as it was');
+  assert.ok(other > at);
+  // What the page reads: the thread's own route.
+  const page = (await w.page('GET', '/api/chat/messages?limit=20')).json.messages;
+  assert.deepEqual(page.filter(m => m.kind === 'permission').map(m => m.refused?.as ?? null), ['unless', null]);
+});
+
+run('how sure the row is follows the transcripts: borne out, or its call still open, and then it says nothing of a refusal', async (w, restart) => {
+  const at = await w.ask('ozbmq'), two = await w.ask('ozbmr', { command: 'count-more' });
+  w.pass();
+  w.clock.t = two + LIMIT;
+  await w.refuse('ozbmq', at);
+  await w.refuse('ozbmr', two);
+  w.store.judgeRefused('ozbmq', at, 'sure');
+  w.store.judgeRefused('ozbmr', two, 'open');
+  await w.store.flushRefused();
+  await w.store.edit('m_nosuchone1', 'x'); // (what is queued before it is written)
+  assert.deepEqual([endOf(rowOf(w, 'ozbmq')).as, endOf(rowOf(w, 'ozbmr')).as], ['sure', 'open']);
+  w = await restart();
+  assert.deepEqual([endOf(rowOf(w, 'ozbmq')).as, endOf(rowOf(w, 'ozbmr')).as], ['sure', 'open'], 'the last word counts');
+});
+
+run('a reason this server does not know is not called unanswered; a word the channel can\'t vouch for marks no row', async w => {
+  const at = await w.ask('ozbmq'), two = await w.ask('ozbmr');
+  w.clock.t = two + LIMIT;
+  await w.refuse('ozbmq', at, { reason: 'moon' });
+  await w.refuse('ozbmr', two, { restored: true });
+  assert.equal(endOf(rowOf(w, 'ozbmq')).as, 'other');
+  assert.equal(endOf(rowOf(w, 'ozbmr')), undefined);
+});
+
+run('one answered at the terminal first keeps its row as it was, whatever the channel says', async w => {
+  const at = await w.ask('ozbmq');
+  w.store.closePermissionsElsewhere({ upTo: w.clock.t + 1, ids: new Set(['ozbmq']) });
+  w.clock.t = at + LIMIT;
+  assert.equal((await w.refuse('ozbmq', at)).status, 200);
+  assert.equal(endOf(rowOf(w, 'ozbmq')), undefined);
+});
+
+run('a request id that comes round again: the row of its own time is marked, never the new one', async (w, restart) => {
+  const one = await w.ask('ozbmq');
+  w.clock.t = one + LIMIT;
+  await w.refuse('ozbmq', one);
+  await w.newChannel();
+  w.clock.t += HOUR;
+  await w.ask('ozbmq');
+  await w.refuse('ozbmq', one);
+  assert.deepEqual([endOf(rowOf(w, 'ozbmq')).as, endOf(rowOf(w, 'ozbmq', 1))], ['unless', undefined]);
+  // A card this server never had (it was down), whose id is another card's since: that one's row is left alone.
+  const two = await w.ask('ozbmr');
+  await w.refuse('ozbmr', two - 6 * HOUR);
+  assert.equal(endOf(rowOf(w, 'ozbmr')), undefined);
+  // And after a restart, with no card held: found in the thread by its id and time.
+  w = await restart();
+  await w.hello(NEW);
+  await w.refuse('ozbmr', two);
+  assert.equal(endOf(rowOf(w, 'ozbmr')).as, 'unless');
+});
+
+run('stopped between the record and the row: the word said again gives the row its end', async (w, restart) => {
+  const at = await w.ask('ozbmq');
+  w.clock.t = at + LIMIT;
+  await w.refuse('ozbmq', at);
+  await w.stop();
+  const dir = join(w.dir, 'chat'), name = (await readdir(dir)).find(n => n.startsWith('messages-'));
+  const log = await readFile(join(dir, name), 'utf8');
+  assert.equal(log.split('\n').filter(l => l.includes('"op":"refused"')).length, 1, 'one line for it');
+  await writeFile(join(dir, name), log.split('\n').filter(l => !l.includes('"op":"refused"')).join('\n'));
+  w = await restart();
+  assert.equal(endOf(rowOf(w, 'ozbmq')), undefined, 'as from before the server kept this');
+  await w.hello(NEW);
+  await w.refuse('ozbmq', at);
+  assert.equal(endOf(rowOf(w, 'ozbmq')).as, 'unless');
+});
+
+run('a line in the log that is not whole marks nothing', async (w, restart) => {
+  await w.ask('ozbmq');
+  const said = await w.store.append({ from: 'jarvis', kind: 'chat', text: 'The shed is done.' });
+  const row = rowOf(w, 'ozbmq'), dir = join(w.dir, 'chat');
+  await w.stop();
+  const name = (await readdir(dir)).find(n => n.startsWith('messages-'));
+  const bad = [{ id: said.id, at: T0, as: 'sure' }, { id: row.id, at: 'x', as: 'sure' }, { id: row.id, at: T0, as: 'answered' }, { id: row.id, at: T0 }, { id: 'm_nosuchone1', at: T0, as: 'sure' }];
+  await writeFile(join(dir, name), `${await readFile(join(dir, name), 'utf8')}${bad.map(b => JSON.stringify({ op: 'refused', ...b })).join('\n')}\n`);
+  w = await restart();
+  assert.deepEqual(w.store.list({ after: 0, limit: 100 }).filter(m => endOf(m)), []);
+});
+
+run('the open pages hear it at once, and one that connects again hears the rows it already holds', async w => {
+  const listen = async after => {
+    const got = [];
+    const q = request({ host: '127.0.0.1', port: w.port, path: `/api/chat/stream?after=${after}`, headers: { Host: HOST, Cookie: w.cookies.phone } }, s => { s.setEncoding('utf8'); s.on('data', c => got.push(c)); s.on('error', () => {}); });
+    q.on('error', () => {}); q.end();
+    const edits = () => got.join('').split('\n\n').filter(x => x.startsWith('event: edit\n')).map(x => JSON.parse(/^data: (.*)$/m.exec(x)[1]));
+    for (let i = 0; i < 200 && !got.join('').includes('event: status'); i++) await new Promise(ok => setTimeout(ok, 5));
+    return { edits, async until(n) { for (let i = 0; i < 200 && edits().length < n; i++) await new Promise(ok => setTimeout(ok, 5)); return edits(); }, end: () => q.destroy() };
+  };
+  const at = await w.ask('ozbmq');
+  const id = rowOf(w, 'ozbmq').id;
+  const a = await listen(w.store.seq);
+  w.clock.t = at + LIMIT;
+  await w.refuse('ozbmq', at);
+  const live = await a.until(1);
+  assert.deepEqual(live.map(m => [m.id, m.refused, m.text]), [[id, { at: at + LIMIT, as: 'unless' }, 'Count the invented things']]);
+  a.end();
+  const b = await listen(w.store.seq);
+  assert.deepEqual((await b.until(1)).map(m => [m.id, m.refused.as]), [[id, 'unless']]);
+  b.end();
+  // Only the rows up to the one it has: the rest come as messages, with their end.
+  assert.deepEqual(w.store.refusedRows(rowOf(w, 'ozbmq').seq - 1), []);
+  w.clock.t += 25 * HOUR;
+  assert.deepEqual(w.store.refusedRows(w.store.seq), [], 'a day of them');
+  assert.equal(REFUSED_ROWS_MAX, 100);
 });
 
 run('two cards: the word is for one id, and the other takes its answer', async w => {

@@ -46,10 +46,10 @@ export const askFile = p => (canRef('file', p?.id) && typeof p.text === 'string'
 // thing to try alone (try-once.js, askTry).
 export const refBody = r => ({ type: r.type, id: r.id, ...(typeof r.shown === 'string' ? { shown: r.shown } : {}), ...(r.type === 'try' ? { on: r.on } : {}) });
 
-// The lead's channel hands on 8,000 characters, the server's line among them (at most 1,200), and
+// The lead's channel hands on 8,000 characters, the server's line among them (at most 1,300), and
 // beside it a late note, a voice note's and one for each line his words may imitate. So that much
 // less fits in the box: his own last words would be what is cut. A server test holds the sum.
-export const REF_TEXT_MAX = 6000;
+export const REF_TEXT_MAX = 5900;
 
 // Under the title over the message box: what sending this does not do.
 export const refNote = r => (r?.type === 'try' ? 'Say what is off, typed or dictated, and tap Send. It approves nothing.' : r?.asks === 'word'

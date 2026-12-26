@@ -194,7 +194,8 @@ const DAY_STOPPED = Object.freeze({
   file: "the Mac's note of it was gone or changed",
   unsaved: 'the Mac could not write an update down'
 });
-export const dayStoppedPush = why => (typeof why === 'string' && Object.hasOwn(DAY_STOPPED, why) ? `Updates no longer go in by themselves by day: ${DAY_STOPPED[why]}. They wait for your tap, as before. Back on is on the line at the top of the Overview, with Face ID.` : null);
+// `night`: until when they are still let in for the night, or null.
+export const dayStoppedPush = (why, night = null) => (typeof why === 'string' && Object.hasOwn(DAY_STOPPED, why) ? `Updates no longer go in by themselves by day: ${DAY_STOPPED[why]}. ${night === null ? 'They wait for your tap, as before.' : `Until ${clockOf(night)} they still do, as you let them in for the night; after that they wait for your tap.`} Back on is on the line at the top of the Overview, with Face ID.` : null);
 
 // What must be over before a restart that nobody taps for, past the card's own rules: a WHY_WORDS
 // key, or null when all is quiet. The checks are server.mjs's: `cards()` how many approval cards
@@ -393,6 +394,9 @@ export function createRestartLoop({
     return 'off';
   }
   const yesNow = () => stateOf(yes);
+  // Until when updates are let in for the night, while they are, or null: what is said of the
+  // day's yes once it is over depends on it.
+  const nightEnd = () => (yesNow() === 'off' ? null : yes.current().until);
   function endOne(y, why) {
     try { y?.end(why)?.catch?.(() => {}); } catch (err) { log(`heal: ${y === day ? "the day's yes" : 'the timed yes'} could not be ended (${err?.code ?? err?.name ?? 'error'})`); }
   }
@@ -478,7 +482,7 @@ export function createRestartLoop({
       if (ends().some(l => l.outcome === 'escalated' && l.at >= startedAt)) { stopSaid.add(y.id); return; }
     }
     stopSaid.add(y.id);
-    const words = dayStoppedPush(y.ended.why);
+    const words = dayStoppedPush(y.ended.why, nightEnd());
     if (words === null) return;
     try { await notify(words, { priority: 'default', ntfyTitle: NTFY.updatesByDayOff }); } catch (err) { log(`heal: the push that updates by day stopped failed (${err?.code ?? err?.name ?? 'error'})`); }
   }
@@ -586,6 +590,12 @@ export function createRestartLoop({
   const dayMay = () => (day === null ? 'unready' : verifying !== null ? 'going' : !on() ? 'unready' : troubleNow() !== null ? 'trouble' : restarting !== null || (card !== null && card.state !== 'waiting') ? 'going' : null);
   // A yes itself, to the lead: when it was given, and when and why it ended. Offered at each
   // pass for an hour, like the ends below; his events keep each, so none is told twice.
+  // What the other yes still lets in, for the line that this one is over.
+  function otherOf(from) {
+    if (from !== day) return stateOf(day) === 'off' ? {} : { byDay: true };
+    const night = nightEnd();
+    return night === null ? {} : { night };
+  }
   async function tellOne(from) {
     const y = from?.current?.() ?? null;
     if (y === null) return;
@@ -593,7 +603,7 @@ export function createRestartLoop({
     const key = `${y.id}:${line.kind}`;
     if (told.has(key) || now() - line.at >= TELL_FOR_MS) return;
     let r = null;
-    try { r = await tell({ ...line, ref: y.id, ...(from === day ? { day: true } : { until: y.until }) }); } catch { r = null; }
+    try { r = await tell({ ...line, ref: y.id, ...(from === day ? { day: true } : { until: y.until }), ...(line.kind === 'shut' ? otherOf(from) : {}) }); } catch { r = null; }
     if (['made', 'known', 'refused'].includes(r?.status)) told.add(key);
   }
   async function tellYes() {

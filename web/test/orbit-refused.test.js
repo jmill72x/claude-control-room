@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { permissionView, refusesLine, expiredLine, sentLine, cardGone, effectiveStatus, REFUSED_CARD_MS } from '../src/lib/orbit/chat.js';
+import { applyEdit, eventLine, mergeFresh, permissionView, refusesLine, expiredLine, sentLine, cardGone, effectiveStatus, REFUSED_CARD_MS } from '../src/lib/orbit/chat.js';
 import { NO_CARD, CLOSED_HOLD_MS, NO_WORD_MS, CARD_POLL_MS, applyAnswer, applyStatus, homeCard, cardPollDelay, createHomeCard } from '../src/lib/orbit/home-card.js';
-import { ASK_AGAIN_NOTE, CLEAR_FROM, NO_LINE, REFUSED_IN_CHAT, askedLine, canClear, clearWords, lineAnswered, withoutAnswered, readRefused, refusedInChat, refusedView, tapProblem } from '../src/lib/orbit/refused.js';
+import { ASK_AGAIN_NOTE, CLEAR_FROM, NO_LINE, REFUSED_IN_CHAT, askedLine, canClear, clearWords, lineAnswered, withoutAnswered, readRefused, refusedInChat, refusedView, rowRefused, tapProblem } from '../src/lib/orbit/refused.js';
+import { messageWritten } from '../src/lib/orbit/net.js';
 import { keptScroll } from '../src/lib/orbit/cards-kept.js';
 import { approvalNote, liveRows, okWaits, refusesWords } from '../src/lib/orbit/live.js';
 import { okCard } from '../src/lib/orbit/waiting.js';
@@ -159,6 +160,37 @@ test('the line: the spec\'s words when it is sure, and what it can\'t know when 
   assert.equal(said([]), null);
   assert.deepEqual(readRefused(undefined), []);
   assert.deepEqual(readRefused([null, { id: 'x' }, { id: 'x', relayedAt: 'a', refusedAt: 1 }]), []);
+});
+
+test('the request\'s own row in the thread: that it refused itself and when, as sure as it is; a row without the field reads as it always did', () => {
+  const row = (refused, extra = {}) => ({ seq: 4, id: 'm_request01', at: T0, from: 'jarvis', kind: 'permission', text: 'Count the invented things', meta: { tool: 'Bash' }, ...(refused === undefined ? {} : { refused }), ...extra });
+  assert.equal(rowRefused(row({ at: OVER, as: 'sure' })), 'Refused itself at 2:13 AM. Nothing in it ran.');
+  assert.equal(rowRefused(row({ at: OVER, as: 'unless' })), 'Refused itself at 2:13 AM. Nothing in it ran, unless you had already answered it at the Mac mini.');
+  assert.equal(rowRefused(row({ at: OVER, as: 'other' })), "Refused by Jarvis's channel at 2:13 AM, which didn't say why. Nothing in it ran, unless you had already answered it at the Mac mini.");
+  // Asked on one day and refused on the next: the row's own time has no day, so this one says it.
+  assert.match(rowRefused(row({ at: OVER, as: 'sure' }, { at: T0 - 3 * HOUR })), /^Refused itself at 2:13 AM on \S.*\. Nothing in it ran\.$/);
+  // Never called refused: an old row, one whose call still looked open, and anything that can't be read.
+  for (const none of [undefined, null, {}, true, 'sure', { as: 'sure' }, { at: 'x', as: 'sure' }, { at: OVER }, { at: OVER, as: 'open' }, { at: OVER, as: 'toString' }]) {
+    assert.equal(rowRefused(row(none)), null, JSON.stringify(none));
+    assert.deepEqual(eventLine(row(none)), { text: 'Count the invented things', off: false, note: null });
+  }
+  for (const none of [null, undefined, {}]) assert.equal(rowRefused(none), null);
+  assert.equal(eventLine(row({ at: OVER, as: 'sure' })).note, 'Refused itself at 2:13 AM. Nothing in it ran.');
+  // An event's words can't draw it, and the plain bubble of a row that can't be drawn has it too.
+  assert.equal(eventLine({ kind: 'event', at: T0, text: 'x', refused: { at: OVER, as: 'sure' } }).note, null);
+  assert.deepEqual(messageWritten(row({ at: OVER, as: 'sure' })).marks, ['Refused itself at 2:13 AM. Nothing in it ran.']);
+  // It comes to an open page as an edit of that row, and a page read again never takes it off.
+  const list = [row(), row(undefined, { seq: 5, id: 'm_request02' })], end = { at: OVER, as: 'unless' };
+  const next = applyEdit(list, { ...row(end), editedAt: null });
+  assert.deepEqual([next[0].refused, 'refused' in next[1]], [end, false]);
+  assert.deepEqual(applyEdit(next, row({ at: OVER, as: 'sure' }))[0].refused, { at: OVER, as: 'sure' });
+  assert.ok(!('refused' in applyEdit(list, row())[0]));
+  assert.deepEqual(mergeFresh(list, [row(end)])[0].refused, end);
+  assert.deepEqual(mergeFresh(next, [row()])[0].refused, end, 'one that was on its way as the word came');
+  assert.deepEqual(mergeFresh(next, [row({ at: OVER, as: 'open' })])[0].refused, { at: OVER, as: 'open' });
+  const jsx = src('orbit/Chat.jsx');
+  assert.ok(jsx.includes("{m.text}</span><time className=\"o-mono\">{hhmm(m.at)}</time>{eventLine(m).note && <span className=\"o-chat-ended\">{eventLine(m).note}</span>}</li>;"), 'after the time it was asked');
+  assert.match(src('orbit/orbit.css'), /\.o-chat-ended \{ flex: 0 0 100%; \}/, 'on a line of its own, so the two times do not stand side by side');
 });
 
 test('several: one line, each named, and a tap answers for exactly those', () => {

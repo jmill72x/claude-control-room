@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dayLine, nightLine, BY_DAY_META, DAY_HOW, DAY_REST, DAY_BACK, DAY_BACK_DONE, DAY_STOPPED, LET_IN_META, STOPPED } from '../src/lib/orbit/let-in.js';
+import { dayLine, nightLine, BY_DAY_META, DAY_HOW, DAY_REST, DAY_BACK, DAY_BACK_DONE, DAY_BACK_NIGHT, DAY_STOPPED, LET_IN_META, STOPPED } from '../src/lib/orbit/let-in.js';
 import { healCards } from '../src/lib/orbit/loops.js';
 import { choiceLabel, doneNote, switchesView, DAY_ROW, DAY_ABOUT, DAY_ON_ABOUT, NOT_SET_UP, NOT_APPROVER, SWITCH_VIEW } from '../src/lib/orbit/switches.js';
 import { DAY_END_WHY, DAY_START_WHY, DAY_FROM_HOUR, DAY_UNTIL_HOUR, DAY_ROW as SERVER_ROW } from '../../server/lib/updates-day.mjs';
@@ -168,10 +168,37 @@ test('no word of it says restart; "Restart Jarvis" stays Jarvis\'s own', () => {
   assert.doesNotMatch(part.replace(/^\s*\/\/.*$/gm, ''), /restart/i);
 });
 
+test('one yes over while the other still lets updates in: the line says until when, or by day, and never that they wait now', () => {
+  const EVENING = at(23, 21, 0), SEVEN_NEXT = at(24, 7, 0), ID2 = 'f'.repeat(16);
+  const night = x => ({ id: ID2, on: true, at: at(23, 19, 0), until: SEVEN_NEXT, ended: null, went: [], updates: [], merges: null, ...x });
+  assert.deepEqual(dayLine(stopped('trouble'), EVENING, night()), {
+    title: 'Updates no longer go in by themselves by day', sub: `Since 1:12 PM: an update had trouble. Until 7 AM they still do, as you let them in for the night. ${DAY_BACK_NIGHT}`, stop: ID, back: true, bad: true
+  });
+  assert.equal(DAY_BACK_NIGHT, 'Back on lets them go in by day again too, with Face ID. Leave off keeps the card by day.');
+  // Off, over by this page's own clock, or nothing that can be read: they do wait, as before.
+  const plain = dayLine(stopped('trouble'), EVENING);
+  assert.equal(plain.title, 'Updates wait for your tap again');
+  for (const none of [night({ on: false }), night({ on: 'yes' }), night({ until: EVENING }), night({ until: 'x' }), null, undefined, 'on', {}]) assert.deepEqual(dayLine(stopped('trouble'), EVENING, none), plain, JSON.stringify(none));
+  // While the day's is on its line needs none of it.
+  assert.deepEqual(dayLine(day(), NOW, night()), dayLine(day(), NOW));
+  // The other way round: the night's over, with the day's on.
+  const over = (why, x = {}) => night({ on: false, ended: { at: at(24, 1, 12), why }, ...x }), MORNING = at(24, 8, 0);
+  assert.deepEqual(nightLine(over('trouble'), MORNING, day()), {
+    title: 'Updates are no longer let in for the night', sub: 'Since 1:12 AM: an update had trouble, or JarvisOS did not stay up. By day, from 7 AM to 11 PM, they still go in by themselves.', stop: null, bad: true
+  });
+  const went = nightLine(over('device', { went: [{ at: at(23, 23, 42), to: 'b2b2b2b' }] }), MORNING, day());
+  assert.deepEqual([went.title, went.sub], ['Overnight: updated at 11:42 PM', 'They are no longer let in for the night since 1:12 AM: the device that allowed it may no longer approve. By day, from 7 AM to 11 PM, they still go in by themselves.']);
+  for (const none of [day({ on: false }), day({ on: 1 }), null, undefined, 'on', {}]) assert.equal(nightLine(over('trouble'), MORNING, none).title, 'Updates wait for your tap again', JSON.stringify(none));
+  assert.equal(nightLine(over('owner'), MORNING, day()), null, 'his own tap still needs no line');
+  assert.deepEqual(nightLine(over('time'), MORNING, day()), nightLine(over('time'), MORNING), 'nor does its own end');
+  const jsx = src('LetIn.jsx');
+  assert.ok(jsx.includes('const line = nightLine(night, now, day);'));
+});
+
 test('LetIn.jsx: Turn off and Leave off are the stop route with the line\'s own id; Back on is the row\'s change, and nothing else turns it on', () => {
   const jsx = src('LetIn.jsx');
   const part = jsx.slice(jsx.indexOf('export function DayLine')).replace(/^\s*\/\/.*$/gm, '');
-  assert.ok(part.includes('const line = dayLine(day, now);'));
+  assert.ok(part.includes('const line = dayLine(day, now, night);'));
   assert.ok(part.includes("stopUpdates(line.stop)"), 'the id the server sent');
   assert.ok(part.includes("setSwitch({ row: DAY_ROW, value: 'on', from: 'off' })"), 'the Switches change, with its Face ID');
   assert.equal(part.split('setSwitch(').length, 2, 'once');
@@ -192,8 +219,8 @@ test('LetIn.jsx: Turn off and Leave off are the stop route with the line\'s own 
 
 test('Overview.jsx: the day\'s line sits under the night\'s, above Since, and reads only what the server sent', () => {
   const jsx = src('Overview.jsx');
-  const a = jsx.indexOf('<NightLine night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />');
-  const b = jsx.indexOf('<DayLine day={payload?.loops?.day ?? null} now={now} onChanged={onChanged} />');
+  const a = jsx.indexOf('<NightLine night={payload?.loops?.night ?? null} day={payload?.loops?.day ?? null} now={now} onChanged={onChanged} />');
+  const b = jsx.indexOf('<DayLine day={payload?.loops?.day ?? null} night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />');
   const c = jsx.indexOf('{away && <Since ');
   assert.ok(a > 0 && a < b && b < c, 'in that order');
   assert.equal(jsx.split('<DayLine ').length, 2);

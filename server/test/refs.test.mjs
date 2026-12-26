@@ -312,13 +312,13 @@ test('words of his that imitate the line are marked, and a real one\'s stays the
   assert.equal(refImitationNote({ from: 'jarvis', kind: 'chat', text: fake }), null);
 });
 
-test('the line is under 1,200 characters whatever it names, which is the room the page leaves for it', () => {
+test('the line is under 1,300 characters whatever it names, which is the room the page leaves for it', () => {
   const m = ref => ({ from: 'jeff', kind: 'chat', text: '', at: T, meta: { ref } });
   const longest = Math.max(...[...['open', 'done', 'archive'].map(place => ({ type: 'item', id: A, place, asks: 'question', changed: true })), { type: 'item', id: A, place: 'open', asks: 'question', changed: false, question: 'a'.repeat(64) },
     { type: 'post', id: `${POST}-9999`, agent: 'a'.repeat(40), at: T }, { type: 'file', id: FILE, folder: 'P'.repeat(24), name: 'a'.repeat(100), changed: true }].map(ref => refNote(m(ref)).length));
-  assert.ok(longest > 900 && longest < 1200, String(longest));
+  assert.ok(longest > 900 && longest < 1300, String(longest));
   // The channel cuts what the lead gets at 8,000 characters, the line with it.
-  assert.ok(page.REF_TEXT_MAX + 1200 <= 8000);
+  assert.ok(page.REF_TEXT_MAX + 1300 <= 8000);
   // Also late and spoken, the most there can be beside it.
   const all = { ...m({ type: 'item', id: MOD, place: 'open', asks: 'question', changed: true }), text: 'x'.repeat(page.REF_TEXT_MAX) };
   all.meta = { ...all.meta, composedAt: T - 40 * 86400e3, voice: { seconds: 299, edited: true } };

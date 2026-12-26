@@ -1,4 +1,4 @@
-# A card's notification goes when the card is over (staged 2026-12-25; needs a restart and a web build)
+# A card's notification goes when the card is over (built 2026-12-25; needs a restart and a web build)
 
 Three points in one round. How the first works, and what iOS does not allow, is in [the README's section](../readme/a-cards-notification-goes-when-it-is-over.md).
 

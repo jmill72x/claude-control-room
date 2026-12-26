@@ -102,7 +102,7 @@ async function make(t, { login = null } = {}) {
   };
   return env;
 }
-const NOT_AN_OK = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend).';
+const NOT_AN_OK = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone.';
 const many = n => (n > 1 ? ` That reply answered ${n} failures at once.` : '');
 const goLine = (f, words = false, name = 'Nightly backup', n = 1, stands = '') => `[Go ahead, tapped on the failure card for event ${f.event}${name ? ` (${name})` : ''}, on your reply ${f.reply.id}, finding print ${findingPrint(f)}. Jeff tapped Go ahead${words ? ', and his words follow' : ''}. It covers only the proposal in that reply as the card showed it to him.${many(n)}${stands} Read that reply again before you act; if you can't find it, ask him. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]`;
 

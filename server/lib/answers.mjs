@@ -177,11 +177,14 @@ export function aboutOf(m) {
   return { item: a.item, shown: a.shown, choice: a.choice ?? null, replaces };
 }
 
-// What the lead reads on every line made from a card, here and in lib/finding-note.mjs: the
-// steps of his safety rule 1, none of which a card can settle. The cards say the same in
-// plain words (STILL_ASKS, web/src/lib/orbit/answers.js).
+// What the lead reads on every line made from a card, a button in Chat or another tap (each
+// *-note.mjs beside this file): the steps of his safety rule 1, none of which a card can settle,
+// and then in open words whatever else is of that kind (ANYTHING_ELSE), so that a step the list
+// doesn't name, such as an install or a merge, is not one the line leaves open. The cards name the
+// same steps in plain words (STILL_ASKS, web/src/lib/orbit/answers.js).
 export const SAFETY_STEPS = 'commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend';
-export const NOT_AN_OK = `It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (${SAFETY_STEPS}).`;
+export const ANYTHING_ELSE = 'anything else that reaches someone outside or can\'t be undone';
+export const NOT_AN_OK = `It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (${SAFETY_STEPS}), or ${ANYTHING_ELSE}.`;
 
 const TAPS = { yes: 'Yes', no: 'No', done: 'Done', steps: 'Send me the steps', drop: 'Drop it' };
 const tapOf = (choice, who) => (!choice ? null : `${who} tapped ${Object.hasOwn(TAPS, choice) ? TAPS[choice] : `choice (${choice})`}`);

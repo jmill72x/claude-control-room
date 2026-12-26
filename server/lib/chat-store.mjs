@@ -190,8 +190,19 @@ export const publicMessage = m => ({
   seq: m.seq, id: m.id, at: m.at, from: m.from, kind: m.kind, text: m.text,
   replyTo: m.replyTo ?? null, device: m.device ?? null,
   attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })),
-  editedAt: m.editedAt ?? null, state: m.state ?? null, meta: m.meta ?? null
+  editedAt: m.editedAt ?? null, state: m.state ?? null, meta: m.meta ?? null,
+  ...(m.refused ? { refused: { at: m.refused.at, as: m.refused.as } } : {})
 });
+
+// How a request in the thread ended, when the channel refused it because nobody answered: `at`
+// when, and `as` how sure that is, in the words its card has (refusedAs, below). `open`: its call
+// was still open well after, so the row says nothing of a refusal. Kept with the message as a
+// `refused` line in the log, the last one counting, so the row says it for as long as the thread
+// has it, on any device and after any restart; the records (lib/refused-cards.mjs) go after a day.
+// A server from before it skips the line, and a row with none says only that it was asked.
+const REFUSED_AS = new Set(['unless', 'sure', 'other', 'open']);
+// At most this many such rows go again to a page that connects (refusedRows).
+export const REFUSED_ROWS_MAX = 100;
 
 export function createChatStore({ dir, now = () => Date.now(), log = () => {} }) {
   const messages = [];          // in seq order
@@ -266,6 +277,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
           byId.get(rec.id).state = rec.state;
         } else if (rec.op === 'verdict' && byId.get(rec.id)?.kind === 'verdict' && Number.isFinite(rec.relayedAt)) {
           fates.set(rec.id, { taken: rec.taken === true, relayedAt: rec.relayedAt });
+        } else if (rec.op === 'refused' && byId.get(rec.id)?.kind === 'permission' && Number.isSafeInteger(rec.at) && REFUSED_AS.has(rec.as)) {
+          byId.get(rec.id).refused = { at: rec.at, as: rec.as };
         } else if (rec.op === 'told' && byId.get(rec.id)?.kind === 'event' && Number.isSafeInteger(rec.at) && isMessageId(rec.as)) {
           byId.get(rec.id).told = { at: rec.at, as: rec.as, n: Number.isSafeInteger(rec.n) && rec.n > 0 ? rec.n : 1 };
         }
@@ -371,6 +384,20 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       return noted;
     });
   }
+
+  // How a request in the thread ended (REFUSED_AS). The open pages hear it at once, also when the
+  // line can't be written; it then lasts until this server's next start.
+  function markRefused(m, { at, as }) {
+    return serial(async () => {
+      if (m?.kind !== 'permission' || m.refused?.as === as) return;
+      m.refused = { at, as };
+      emit({ type: 'row', message: m });
+      try { await appendLine(join(dir, monthFile(m.at)), JSON.stringify({ op: 'refused', id: m.id, at, as })); } catch (err) { log(`chat: that a request refused itself could not be written beside it (${err?.code ?? err?.name ?? 'error'})`); }
+    });
+  }
+  // The rows up to `upTo` that got such an end in the last day, oldest first, for a page that
+  // connects again: it fetches only the newest page of the thread anew, and may hold more.
+  const refusedRows = upTo => messages.filter(m => m.refused && m.seq <= upTo && now() - m.refused.at < DAY).slice(-REFUSED_ROWS_MAX);
 
   // The messages after a seq (oldest first), or before a message id (the `limit`
   // newest before it, oldest first), at most 100 a page.
@@ -1027,6 +1054,12 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
         permChanged();
       }
       emit({ type: 'refused-cards' });
+    }
+    // The request's own row in the thread. Also for a word said again, when this server stopped
+    // before the row had it. A row stored after the refusal is another request under the same id.
+    const kept = refused.find(word.id, word.relayedAt);
+    if (kept !== null && !kept.restored && m !== null && !m.refused && (m.id === p?.messageId || m.at <= word.refusedAt + SAME_CARD_MS)) await markRefused(m, { at: kept.refusedAt, as: kept.open ? 'open' : !kept.unanswered ? 'other' : kept.sure ? 'sure' : 'unless' });
+    if (out.is === 'new') {
       // The thread says "Allowed" where he tapped, and it was not.
       if (tapped !== null && !word.restored) await append({ from: 'system', kind: 'notice', text: LATE_TAP[tapped], meta: { event: 'card-refused' } }).catch(err => log(`chat: that a tap came too late was not noted (${err?.code ?? err?.name ?? 'error'})`));
     }
@@ -1046,6 +1079,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     refused.settle(requestId, relayedAt, what);
     if (what === 'open') p.refusedAs = 'open';
     else if (p.refusedAs === 'unless') p.refusedAs = 'sure';
+    void markRefused(byId.get(p.messageId), { at: p.refusedAt, as: p.refusedAs });
     emit({ type: 'permission-closed', request: p });
     emit({ type: 'refused-cards' });
   }
@@ -1305,7 +1339,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     openPermission, answerPermission, openPermissions, redrawPermission, publicPermission, newPermissionSession, closePermissionsElsewhere, closablePermissions, cardPermissions,
     setPermissionHold, awayUntold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
     // The cards that refused themselves (NEXT §180): `cardLimit` is the channel's limit in ms, or null.
-    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), refusedOlder: () => refused.older(), refusedCount: (from, to) => refused.count(from, to), flushRefused: () => refused.flush(),
+    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedRows, refusedLines: () => refused.lines(), refusedOlder: () => refused.older(), refusedCount: (from, to) => refused.count(from, to), flushRefused: () => refused.flush(),
     setCardRun(fn) { runOf = fn; },
     get cardLimit() { return permRefuses; },
     get awayLimit() { return permAway; },

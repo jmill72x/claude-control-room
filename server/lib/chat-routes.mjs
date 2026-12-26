@@ -405,7 +405,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   const writeEvent = (res, name, id, data) => { try { res.write(`event: ${name}\n${id !== null ? `id: ${id}\n` : ''}data: ${JSON.stringify(data)}\n\n`); } catch { /* gone */ } };
   const eventFor = event => {
     if (event.type === 'message') return ['message', event.message.seq, publicMessage(event.message)];
-    if (event.type === 'edit') return ['edit', null, publicMessage(event.message)];
+    // (`row`: a request's own row says how it ended, lib/chat-store.mjs, markRefused.)
+    if (event.type === 'edit' || event.type === 'row') return ['edit', null, publicMessage(event.message)];
     if (event.type === 'state') return ['state', null, { id: event.message.id, state: event.message.state }];
     if (event.type === 'permission') return ['permission', null, pubPermission(event.request)];
     if (event.type === 'permission-closed') return ['permission-closed', null, pubPermission(event.request)];
@@ -824,6 +825,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         sendStatus(entry, state());
         if (Number.isInteger(lastId)) {
           for (const m of store.list({ after: lastId, limit: 100 })) writeEvent(res, 'message', m.seq, publicMessage(m));
+          for (const m of store.refusedRows?.(lastId) ?? []) writeEvent(res, 'edit', null, publicMessage(m));
         }
         // The open requests, and those that timed out here unanswered in the last hour.
         for (const p of (store.cardPermissions ?? store.openPermissions)()) {

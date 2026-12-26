@@ -24,6 +24,9 @@
 //   shut     over, when and why.
 // `day` beside `timed`, or on `open` and `shut`: it was the owner's standing yes to updates by
 // day (lib/updates-day.mjs), which has hours and no end of its own. Only the plain true counts.
+// And on `shut`, what the other yes still does, as it stands when the line is made: `night`
+// beside `day`, until when updates are let in for the night; `byDay` on the night's, that they
+// still go in by day. Without one, updates wait for the owner's tap.
 import { shortCommit } from './heal.mjs';
 import { clockTime } from './chat-socket.mjs';
 import { END_WHY } from './updates-yes.mjs';
@@ -123,12 +126,12 @@ export function checkRestart(f, now) {
   const { tappedAt, at, by } = f;
   if ((f.kind === 'open' || f.kind === 'shut') && f.day === true) {
     if (!Number.isFinite(at) || at > now || (f.kind === 'shut' && !own(DAY_END_WHY, f.why))) return null;
-    return { kind: f.kind, ref: f.ref, at, day: true, from: null, to: null, ...(f.kind === 'shut' ? { why: f.why } : {}) };
+    return { kind: f.kind, ref: f.ref, at, day: true, from: null, to: null, ...(f.kind === 'shut' ? { why: f.why, ...(Number.isFinite(f.night) && f.night > now ? { night: f.night } : {}) } : {}) };
   }
   if (f.kind === 'open' || f.kind === 'shut') {
     const { until } = f;
     if (!Number.isFinite(at) || at > now || !Number.isFinite(until) || (f.kind === 'open' ? !(until > at) : !own(END_WHY, f.why))) return null;
-    return { kind: f.kind, ref: f.ref, at, until, from: null, to: null, ...(f.kind === 'shut' ? { why: f.why } : {}) };
+    return { kind: f.kind, ref: f.ref, at, until, from: null, to: null, ...(f.kind === 'shut' ? { why: f.why, ...(f.byDay === true ? { byDay: true } : {}) } : {}) };
   }
   if (!Number.isFinite(tappedAt) || !Number.isFinite(at) || tappedAt > at || at > now) return null;
   const from = shortCommit(f.from), to = shortCommit(f.to), got = shortCommit(f.got);
@@ -146,8 +149,9 @@ export function restartText(f, now) {
   const c = checkRestart(f, now);
   if (c === null) return null;
   if (c.kind === 'open' && c.day) return `JarvisOS updates: at ${clockTime(c.at)} the owner turned on, with Face ID, updates that go in by themselves by day, with no tap on each: from ${DAY_HOURS} every day, until he turns it off or the first trouble stops it. In those hours a server change that is on GitHub's main goes in by itself at a quiet moment, a minute or two after it lands, and the JarvisOS server is gone for a few seconds; each commit once. So land only server code whose start you have rehearsed; land nothing in this repo between a line that says the server goes down and the line that says it is back; and start the server by no command of your own while this is on, at any hour, since a start that no update of the card or of this kind explains turns it off until the owner turns it back on. Outside those hours an update waits for the owner's tap. On each line that says the server goes down by this yes, wait until its "by" time and look for the line that says it is back. The page is still yours to build. It approves no commit, push or landing: the usual rules stand.`;
-  if (c.kind === 'shut' && c.day) return `JarvisOS updates: since ${clockTime(c.at)} updates no longer go in by themselves by day, and wait for the owner's tap again: ${DAY_END_WHY[c.why]}.${c.why === 'drill' || c.why === 'reboot' ? ' That is as it is meant to be: every start of the server that no update explains turns it off.' : ''}${c.why === 'owner' || c.why === 'trouble' ? '' : c.why === 'unsteady' ? ' Once that update is checked, the owner is sent one push that says so, outside the quiet hours; if the update then needs a look, the page for that is the word he gets.' : ' The owner is sent one push that says so, outside the quiet hours.'} Only the owner turns it back on, with Face ID.`;
+  if (c.kind === 'shut' && c.day) return `JarvisOS updates: since ${clockTime(c.at)} updates no longer go in by themselves by day${c.night === undefined ? ", and wait for the owner's tap again" : ''}: ${DAY_END_WHY[c.why]}.${c.night === undefined ? '' : ` Until ${clockTime(c.night)} they still go in by themselves, as the owner let them in for the night, and only after that wait for his tap.`}${c.why === 'drill' || c.why === 'reboot' ? ' That is as it is meant to be: every start of the server that no update explains turns it off.' : ''}${c.why === 'owner' || c.why === 'trouble' ? '' : c.why === 'unsteady' ? ' Once that update is checked, the owner is sent one push that says so, outside the quiet hours; if the update then needs a look, the page for that is the word he gets.' : ' The owner is sent one push that says so, outside the quiet hours.'} Only the owner turns it back on, with Face ID.`;
   if (c.kind === 'open') return `JarvisOS updates: at ${clockTime(c.at)} the owner let updates in without a tap on each, with Face ID, until ${clockTime(c.until)}. Until then a server change that is on GitHub's main goes in by itself at a quiet moment, a minute or two after it lands, and the JarvisOS server is gone for a few seconds; each commit once, and the first trouble ends it. So land only server code whose start you have rehearsed. The page is still yours to build. It approves no commit, push or landing: the usual rules stand.`;
+  if (c.kind === 'shut' && c.byDay) return `JarvisOS updates: since ${clockTime(c.at)} they are no longer let in for the night: ${END_WHY[c.why]}. By day, from ${DAY_HOURS}, they still go in by themselves, by the owner's standing yes; outside those hours they wait for his tap.`;
   if (c.kind === 'shut') return `JarvisOS updates: since ${clockTime(c.at)} they wait for the owner's tap again: ${END_WHY[c.why]}.`;
   const tapped = c.day ? `by the owner's standing yes for the day and no tap, begun at ${clockTime(c.tappedAt)}` : c.timed ? `by the owner's timed yes and no tap, begun at ${clockTime(c.tappedAt)}` : `tapped at ${clockTime(c.tappedAt)}`;
   if (c.kind === 'going') return `JarvisOS update: the JarvisOS server goes down now and comes back on commit ${c.to} (from ${c.from}), ${tapped}${c.timed ? '' : ' on its card'}. A line says when it is back and checked, by ${clockTime(c.by)} at the latest; with none by then, it did not come back.`;

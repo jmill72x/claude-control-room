@@ -75,7 +75,7 @@ lead gets says so, and so does the card.
 - **What the lead receives.** The message's `meta.about` makes the lead's copy
   (`lib/chat-late.mjs`, `leadText`) start with a line this server writes, then a blank line,
   then the owner's words if he typed any:
-  `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask. When there is a result or a question, reply to this message (reply_to <message id>).]`,
+  `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can't be undone. If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask. When there is a result or a question, reply to this message (reply_to <message id>).]`,
   with "Jeff tapped Yes", "Jeff tapped No" or "Jeff tapped choice (b) of the item's ask" for a
   button ("…, and his words follow" when he typed too). `<print>` is the sha256 of the
   question he saw, all 64 characters: part of a hash is no check, because whoever writes an

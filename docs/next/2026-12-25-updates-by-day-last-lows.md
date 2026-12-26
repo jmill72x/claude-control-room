@@ -1,8 +1,8 @@
-# Updates by day, the last lows (built 2026-12-25, staged, not committed; needs a restart and a web build; the row stays off)
+# Updates by day, the last lows (built 2026-12-25; needs a restart and a web build; the row stays off)
 
 A second review, of the tree with [the round after the first review](2026-12-25-updates-by-day-after-the-review.md) and "Taps that aren't taken" on it, gave a go with six lows. This closes them, and one left open in that round's own notes (the trouble line and the hour's cap). How it works now is in [the README's section](../readme/updates-go-in-by-themselves-by-day.md).
 
-**Where it stands:** staged on `pepper/day-updates-1225`, on top of main. The row is off and nothing here turns it on: no new switch, no config key, no file an agent can write. With no yes given, the only change anyone can meet is the cap of the lead's update lines (the last point below), which also holds for a tapped update.
+**Where it stands:** the row is off and nothing here turns it on: no new switch, no config key, no file an agent can write. With no yes given, the only change anyone can meet is the cap of the lead's update lines (the last point below), which also holds for a tapped update.
 
 **What changed, by finding**
 

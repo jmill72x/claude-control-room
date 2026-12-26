@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { choicesOf, LABEL_MAX, LETTERS } from '../lib/choice-rule.mjs';
 import { choiceImitationNote, choiceNote, choiceOf, choiceRef, choiceSay } from '../lib/choice-note.mjs';
 import { CHOICE_AGE_MS, CHOICE_PATH, createChoices, newestSaid, NOTHING_WAITS, printOf, TAPS_PER_MINUTE, UNDO_MS, WENT, WHY } from '../lib/chat-choices.mjs';
-import { askChoices, CHOICE_LABEL_MAX, CHOICE_LETTERS, NOT_AN_OK } from '../lib/answers.mjs';
+import { ANYTHING_ELSE, askChoices, CHOICE_LABEL_MAX, CHOICE_LETTERS, NOT_AN_OK } from '../lib/answers.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
 import { leadText, STALE_SEND_MS } from '../lib/chat-late.mjs';
 import { refNote } from '../lib/ref-note.mjs';
@@ -123,8 +123,9 @@ const stored = (over = {}, ref = {}) => ({ id: 'm_answer1', seq: 9, at: T0, from
 
 test('the line the lead reads, word for word', () => {
   const line = choiceNote(stored(), { when: () => '9:14 PM EST' });
-  assert.equal(line, '[Answer by a button in Chat, to your message m_question1, sent 9:14 PM EST. Jeff tapped choice (b) under it and typed nothing. (b) means what choice (b) of that message said when he tapped. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). Nor is it the OK for an install, a merge, a landing, a release, an access change, or anything else that reaches someone outside or can\'t be undone. Each of those needs his own words, whatever (b) says: if acting on it needs one, ask him for that step separately and wait until he writes it himself. If (b) does not fit what you asked, start nothing and ask him. When there is a result or a question, reply to this message (reply_to m_answer1).]');
+  assert.equal(line, '[Answer by a button in Chat, to your message m_question1, sent 9:14 PM EST. Jeff tapped choice (b) under it and typed nothing. (b) means what choice (b) of that message said when he tapped. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone. Nor is it the OK for an install, a merge, a landing, a release or an access change. Each of those needs his own words, whatever (b) says: if acting on it needs one, ask him for that step separately and wait until he writes it himself. If (b) does not fit what you asked, start nothing and ask him. When there is a result or a question, reply to this message (reply_to m_answer1).]');
   assert.ok(line.includes(NOT_AN_OK));
+  assert.equal(line.split(ANYTHING_ELSE).length, 2, 'the open words once, from the one place that has them');
   // It is all the lead gets: no bare letter after it, and the words a late one starts with.
   const said = leadText(stored());
   assert.ok(said.startsWith('[Answer by a button in Chat, to your message m_question1, sent ') && said.endsWith('(reply_to m_answer1).]') && !said.includes('\n'));

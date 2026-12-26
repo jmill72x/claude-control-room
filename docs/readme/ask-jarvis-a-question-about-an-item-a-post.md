@@ -26,7 +26,7 @@ second tap somewhere else takes the first one's place.
   unread, so the page sends nothing there and says so.
 - **On the bubble:** what it was about, with its title as it is now, and a tap opens it. The titles are read when the bubble is
   drawn (`GET /api/refs/<type>/<id>`, a paired device and the owner's login, uncached), so no copy is kept. `#feed/post/<id>` is a post's own address.
-- **6,000 characters** fit with a thing attached, not 8,000: the lead's channel cuts at 8,000 with the line in it, and it would be the end of his words.
+- **5,900 characters** fit with a thing attached, not 8,000: the lead's channel cuts at 8,000 with the line in it, and it would be the end of his words.
 - **The draft is the page's,** no more the Chat tab's: text, photos (also one still being made ready, which Send goes on waiting for, 30 seconds at most) and the thing stay when he looks at another tab, and a new build waits for them. A file that couldn't be read is said when he is back in Chat.
   A voice note not yet sent doesn't stay. The log says the type, the device and why, never a title, a name or an id.
 - Code: `server/lib/refs-routes.mjs`; `web/src/orbit/AskAbout.jsx`, `chatDraft.js`, `refLooks.js`, and the rules in `web/src/lib/orbit/ask-about.js`, `chat-draft.js`,

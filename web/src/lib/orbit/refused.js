@@ -72,6 +72,16 @@ function said(r, now) {
   if (r.tapped === 'deny') return `A card refused itself at ${t}, before your Deny reached it. Nothing in it ran${sure}.`;
   return `A card refused itself at ${t}${r.away ? NOBODY : ''}. Nothing in it ran${sure}.`;
 }
+// How a request's own row in the thread ended, from the server's `refused` ({ at, as }), or null: for a row
+// without it (an answered one, one that still waits, one from before the server kept this), for one whose
+// call still looked open well after (`open`), and for a word this page doesn't know.
+export function rowRefused(m) {
+  const r = m?.refused;
+  if (!finite(r?.at) || !finite(m.at)) return null;
+  const t = at(r.at, m.at);
+  if (r.as === 'other') return `Refused by Jarvis's channel at ${t}, which didn't say why. Nothing in it ran${UNLESS}.`;
+  return r.as === 'sure' || r.as === 'unless' ? `Refused itself at ${t}. Nothing in it ran${r.as === 'sure' ? '' : UNLESS}.` : null;
+}
 // "Bash, for Quill. Asked at 1:58 AM, and nobody answered in 15 minutes."
 const about = (r, now) => `${[r.tool, r.run && `for ${r.run}`].filter(Boolean).join(', ') || 'An approval card'}. Asked at ${at(r.relayedAt, now)}${r.minutes !== null && r.as !== 'other' && r.tapped === null ? `, and nobody answered in ${r.minutes} minute${r.minutes === 1 ? '' : 's'}` : ''}.`;
 

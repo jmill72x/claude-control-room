@@ -86,7 +86,7 @@ reply was edited or replaced, the failure is over, or Go ahead was given for tha
 The late rule applies as to any message. The lead reads one line, all of it the server's:
 
 ```text
-[Go ahead, tapped on the failure card for event m_… (Nightly backup), on your reply m_…, finding print <64 characters>. Jeff tapped Go ahead. It covers only the proposal in that reply as the card showed it to him. That reply answered 3 failures at once. Read that reply again before you act; if you can't find it, ask him. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If the proposal needs any of those, ask him for that step separately.]
+[Go ahead, tapped on the failure card for event m_… (Nightly backup), on your reply m_…, finding print <64 characters>. Jeff tapped Go ahead. It covers only the proposal in that reply as the card showed it to him. That reply answered 3 failures at once. Read that reply again before you act; if you can't find it, ask him. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can't be undone. If the proposal needs any of those, ask him for that step separately.]
 ```
 
 The sentence with the number is there only when his reply answered more than one failure. A Go ahead
@@ -150,7 +150,7 @@ come with it and writes the whole line itself, with the failure it reads at that
 stored with the message (`meta.finding.again` and `.was`):
 
 ```text
-[Look again, tapped on the failure card for event m_… (Photo sync). Your reply m_… there is about an earlier run, so Jeff asks you to look at the newest failure and reply again. At his tap that was run 8 by launchd's count since the job was loaded, exit code 1, its log last written at 11:52 AM EST. Look without changing anything, then reply to this message, m_…, in three lines: what broke, what you checked, and what you would do, the last starting with "Would do:". The card ties that reply to the failure named here, and offers Go ahead on it only while no newer one is known. If it has failed again by the time you look, say so in the reply. This tap approves nothing, and is no go ahead on an earlier reply. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (…).]
+[Look again, tapped on the failure card for event m_… (Photo sync). Your reply m_… there is about an earlier run, so Jeff asks you to look at the newest failure and reply again. At his tap that was run 8 by launchd's count since the job was loaded, exit code 1, its log last written at 11:52 AM EST. Look without changing anything, then reply to this message, m_…, in three lines: what broke, what you checked, and what you would do, the last starting with "Would do:". The card ties that reply to the failure named here, and offers Go ahead on it only while no newer one is known. If it has failed again by the time you look, say so in the reply. This tap approves nothing, and is no go ahead on an earlier reply. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (…), or anything else that reaches someone outside or can't be undone.]
 ```
 
 - **His reply to that message is tied to that failure,** compared as an event's own is

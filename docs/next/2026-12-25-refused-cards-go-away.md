@@ -1,4 +1,4 @@
-# Closed cards go with their line (built 2026-12-25 on "Ask me again, in Chat" and two builds then in review, staged, not committed; needs a web build and no restart)
+# Closed cards go with their line (built 2026-12-25 on "Ask me again, in Chat" and two builds then in review; needs a web build and no restart)
 
 A card that refused itself stayed over Chat's message box for up to 50 minutes with its own Dismiss, also after Ask me again. Now it goes as the line about it is answered, on every device, and one tap clears several before that. How it works is in [the README's section](../readme/ask-me-again-in-chat.md).
 
