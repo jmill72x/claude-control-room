@@ -21,21 +21,14 @@
 //
 // Exit 0 built, 1 failed, 2 usage. It needs registry.npmjs.org. It restarts nothing.
 // Tests: server/test/build-page.test.mjs. Why and what else: docs/readme/a-page-build.md.
-import { promisify } from 'node:util';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFile } from '../server/lib/child-process.mjs';
+import { bareEnv, CLT, GIT_MS, gitWith, ID as COMMIT, inOwnFolder, mine, NPM, npmCi, run, STATE, statOf, steps, stop } from './closed-folder.mjs';
 
-const run = promisify(execFile);
-const CLT = '/Library/Developer/CommandLineTools/usr/bin';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const PLACE = join(homedir(), '.local', 'state', 'jarvis-os', 'page-builds');
-const COMMIT = /^[0-9a-f]{40}$/;
-const GIT_MS = 60e3, NPM_MS = 5 * 60e3, BUILD_MS = 3 * 60e3;
-export const LEFT_MS = 24 * 3600e3; // a folder a killed build left is taken away after this long
-const REGISTRY = 'https://registry.npmjs.org/';
+export const PLACE = join(STATE, 'page-builds');
+const BUILD_MS = 3 * 60e3;
 // RENAME_SWAP is 2 (sys/stdio.h). Node has no call for it.
 const SWAP = `import ctypes, os, sys
 libc = ctypes.CDLL(None, use_errno=True)
@@ -43,51 +36,23 @@ if libc.renamex_np(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), ctypes.c_
     sys.exit(os.strerror(ctypes.get_errno()))
 `;
 
-const stop = why => { throw Object.assign(new Error(why), { said: true }); };
-const statOf = async path => { try { return await lstat(path); } catch (err) { if (err.code === 'ENOENT') return null; throw err; } };
-const mine = s => s.isDirectory() && s.uid === process.getuid();
-
-// A folder of this user's that nobody else may read or write, by its real path.
-async function ownPlace(place) {
-  await mkdir(place, { recursive: true, mode: 0o700 });
-  const s = await lstat(place);
-  if (!mine(s) || (s.mode & 0o077) !== 0) stop(`${place} must be a folder of yours alone (mode 700)`);
-  return realpath(place);
-}
-
 // `npm` and `env` are for the tests: another npm, and variables its children need.
-export async function buildPage({ commit, repo = REPO, place = PLACE, npm = join(dirname(process.execPath), 'npm'), env = {}, now = Date.now, log = console.log, step = async () => {} }) {
+export async function buildPage({ commit, repo = REPO, place = PLACE, npm = NPM, env = {}, now = Date.now, log = console.log, step = async () => {} }) {
+  const say = l => log(`build-page: ${l}`);
   if (typeof commit !== 'string' || !COMMIT.test(commit)) stop('name the commit by all its 40 digits');
   const web = join(await realpath(repo), 'web'), dist = join(web, 'dist');
   if (await realpath(web) !== web) stop('web is not a folder of the checkout itself');
   const served = await statOf(dist);
   if (served !== null && !mine(served)) stop('web/dist is not a folder of yours');
 
-  const root = await ownPlace(place);
-  for (const name of await readdir(root)) {
-    const old = name.startsWith('build-') ? await statOf(join(root, name)) : null;
-    if (old !== null && now() - old.mtimeMs > LEFT_MS) await rm(join(root, name), { recursive: true, force: true });
-  }
-  const dir = await mkdtemp(join(root, 'build-'));
-  try {
+  return inOwnFolder({ place, kind: 'build', say, now }, async dir => {
     const src = join(dir, 'src'), out = join(dir, 'dist'), home = join(dir, 'home');
     await mkdir(home);
     // vite climbs from web/ to the first folder that says it is a workspace, and runs a PostCSS config it
     // finds on the way. The climb ends here, whatever stands above. npm's ends by `--prefix`.
     await writeFile(join(dir, 'lerna.json'), '{}');
-    // Nothing of this process's own environment: no variable of npm's, git's or node's chooses anything.
-    const bare = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, LANG: 'en_US.UTF-8', ...env };
-    const gitEnv = { ...bare, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
-    const git = async (at, ...args) => (await run(join(CLT, 'git'), ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0', '-C', at, ...args], { env: gitEnv, timeout: GIT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
+    const bare = { ...bareEnv(home, dir), ...env }, git = gitWith(bare), doing = steps(say);
     const onMain = async () => { if (await git(repo, 'rev-parse', '--verify', 'refs/heads/main') !== commit) stop('main is not at that commit'); };
-    const doing = async (what, fn) => {
-      log(`build-page: ${what}`);
-      try { return await fn(); } catch (err) {
-        if (err.said) throw err;
-        const tail = String(err.stderr || err.stdout || err.message).trim().split('\n').slice(-15).join('\n');
-        stop(`${what} failed${err.killed ? ' (it took too long)' : ''}:\n${tail}`);
-      }
-    };
 
     await onMain();
     await doing('a fresh export of the commit', async () => {
@@ -98,9 +63,7 @@ export async function buildPage({ commit, repo = REPO, place = PLACE, npm = join
       await git(src, 'checkout', '-q', '--detach', commit);
     });
     const at = join(src, 'web');
-    // The two settings files don't exist, and npm wants two different names.
-    await doing('npm ci', () => run(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', `--prefix=${at}`, `--registry=${REGISTRY}`, `--cache=${join(dir, 'npm')}`, `--userconfig=${join(home, 'user-npmrc')}`, `--globalconfig=${join(home, 'global-npmrc')}`],
-      { cwd: at, env: bare, timeout: NPM_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 }));
+    await doing('npm ci', () => npmCi(npm, at, { dir, home, env: bare }));
     await doing('the build', () => run(process.execPath, [join(at, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', out, '--emptyOutDir'],
       { cwd: at, env: bare, timeout: BUILD_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 }));
     const files = await doing('a look at what was built', () => checkBuilt(out, commit));
@@ -112,11 +75,9 @@ export async function buildPage({ commit, repo = REPO, place = PLACE, npm = join
       if (served === null) await rename(out, dist); // the first build there is
       else await run(join(CLT, 'python3'), ['-I', '-S', '-c', SWAP, out, dist], { env: bare, timeout: GIT_MS, killSignal: 'SIGKILL' });
     });
-    log(`build-page: the page is built from ${commit.slice(0, 7)} (${files} files)`);
+    say(`the page is built from ${commit.slice(0, 7)} (${files} files)`);
     return { commit, files };
-  } finally {
-    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(err => log(`build-page: ${dir} could not be taken away (${err.code})`));
-  }
+  });
 }
 
 // What is there to be served: plain files and folders alone, a page with every file it names, and the

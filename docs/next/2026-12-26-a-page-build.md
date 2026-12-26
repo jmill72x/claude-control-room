@@ -7,6 +7,7 @@ What is served should be what was reviewed, and the packages installed in a chec
 - **The folder** is `~/.local/state/jarvis-os/page-builds/`. The agents' sandbox denies it by name.
 - **A clone and not an export,** so that `build.json` can name the commit. It is made by a fetch: a local `git clone` would link the checkout's own object files, with whatever is in them.
 - **Only `main`'s tip.** An older page comes back by a revert on `main`.
+
 **Checked**
 
 - 8 tests with a stand-in npm and vite, but real git and a real swap. They cover a forged object, a commit that is not `main`'s tip, `main` moving during the build, a failed step at each point, links, and folders others can read.

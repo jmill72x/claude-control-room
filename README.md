@@ -583,13 +583,15 @@ check one real export reached the store (the panel leaves "No data yet").
 
 ```bash
 cd server && npm test      # 2788 tests (2026-12-16), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
-cd web && npm test         # 466 tests of the Orbit page's logic (node --test, nothing to install)
+cd web && npm test         # 466 tests of the Orbit page's logic (node --test; a few load React, so `npm ci` first)
+node bin/test-tree.mjs <tree>      # both suites on a fresh copy of one exact tree (all 40 digits), before it lands
 node bin/build-page.mjs <commit>   # web/dist, the page the server serves, from main's tip alone (all 40 digits)
 cd web && npm run build    # only in a worktree or a scratch clone, never in the checkout that is served
 ```
 
 The served page is built by `bin/build-page.mjs` alone. `npm run build` writes to the `web/dist` beside it, so in the served
 checkout it would replace the live page: [A page build from a landed commit alone](docs/readme/a-page-build.md).
+Before a landing both suites run on the reviewed tree itself: [Tests of an exact tree](docs/readme/tests-of-an-exact-tree.md).
 
 **Each build reloads open pages, once (2026-11-11).** The build gets an id, compiled into
 the page as `__BUILD_ID__` and written as `web/dist/build.json` (a plugin in

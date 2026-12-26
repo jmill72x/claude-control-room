@@ -26,4 +26,4 @@ on the way. The build's own folder says that it is one, so the climb ends there 
 
 **What it does not do.** The packages themselves are trusted as the lock file names them, and the build runs with the caller's rights, as before: a bad version that somebody lands in the lock file is built. That is for the review of a commit.
 
-Code: `bin/build-page.mjs`. Tests: `server/test/build-page.test.mjs`, on small checkouts of their own. Notes: [the build's](../next/2026-12-26-a-page-build.md).
+Code: `bin/build-page.mjs`, and `bin/closed-folder.mjs`, which it shares with [the tests of an exact tree](tests-of-an-exact-tree.md). Tests: `server/test/build-page.test.mjs`, on small checkouts of their own. Notes: [the build's](../next/2026-12-26-a-page-build.md).

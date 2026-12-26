@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { execFile } from '../lib/child-process.mjs';
-import { buildPage, LEFT_MS, PLACE } from '../../bin/build-page.mjs';
+import { buildPage, PLACE } from '../../bin/build-page.mjs';
+import { LEFT_MS } from '../../bin/closed-folder.mjs';
 
 const run = promisify(execFile);
 const GIT = '/Library/Developer/CommandLineTools/usr/bin/git';

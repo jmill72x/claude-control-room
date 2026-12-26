@@ -1049,6 +1049,38 @@ test('the push that an update has waited is the card\'s own only when it names t
   }
 });
 
+test('a push by day that reached nobody is tried again the next day, once a day until one is sent', async t => {
+  for (const [hold, push] of [['card-open', heldPush], ['no-channel', deafPush]]) {
+    const w = await world(t);
+    const { p } = await w.ready();
+    const since = w.clock.t, said = when => push(since, WHY_WORDS[hold], when);
+    w.hold = hold;
+    w.pushed = async () => ({ sent: false });
+    await p.looks(61);
+    assert.deepEqual(w.pushes.map(([m]) => m), [said(since)], hold);
+    const until = async when => { w.clock.t = when - MIN; await p.looks(1); };
+    await p.looks(180);
+    await until(at(23, 22, 59));
+    await p.looks(3);
+    assert.equal(w.pushes.length, 1, `${hold}: not that day`);
+    await until(at(24, 6, 59));
+    assert.equal(w.pushes.length, 1, `${hold}: nothing before 7 AM`);
+    await p.looks(1); // 6:59
+    await p.looks(1); // 7:00
+    assert.deepEqual(w.pushes.slice(1).map(([m]) => m), [said(at(24, 7, 0))], `${hold}: at the first look of the next day`);
+    await p.looks(180);
+    assert.equal(w.pushes.length, 2, `${hold}: and once that day`);
+    w.pushed = null;
+    await until(at(25, 7, 0));
+    await p.looks(1);
+    assert.deepEqual(w.pushes.slice(2).map(([m]) => m), [said(at(25, 7, 0))], `${hold}: this one is sent`);
+    await p.looks(60);
+    await until(at(26, 7, 0));
+    await p.looks(60);
+    assert.deepEqual([w.pushes.length, w.runs], [3, []], `${hold}: so no more`);
+  }
+});
+
 test('an update that waits is said: on the day\'s line since when and for what, to the lead once after 15 minutes, to him once after an hour', async t => {
   assert.deepEqual([HELD_LEAD_MS, HELD_OWNER_MS], [15 * MIN, HOUR]);
   const w = await world(t);

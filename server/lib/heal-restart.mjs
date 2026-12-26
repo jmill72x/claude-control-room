@@ -332,7 +332,7 @@ export function createRestartLoop({
   let lastOff = null;       // the last restart by a yes that was called off: { head, why }
   let deaf = null;          // the same, while the lead can't be told: { since, why, head, said }
   let waitSaid = null;      // the last push that named the card's button for one of those: { head, at }
-  let held = null;          // an update that is due while a yes counts and is not in: { since, why, head, lead, owner }
+  let held = null;          // an update that is due while a yes counts and is not in: { since, why, head, lead, owner, missed: when the owner's push reached nobody }
   const offSaid = new Set(); // the call-offs the lead has, by yes, cause and commit
   const stopSaid = new Set(); // the day's yeses whose end the owner was pushed
   let news = null;          // what the night's updates say they are: { key, updates, merges }
@@ -462,7 +462,7 @@ export function createRestartLoop({
       if (!stands()) held = null;
       return;
     }
-    held ??= { ref: randomBytes(8).toString('hex'), since: null, why: null, off: false, head, lead: false, owner: false };
+    held ??= { ref: randomBytes(8).toString('hex'), since: null, why: null, off: false, head, lead: false, owner: false, missed: null };
     held.since ??= at;
     Object.assign(held, { why, off, head });
     // The part of the wait in which the lead can't be told, which may outlast the night's yes. A
@@ -506,11 +506,13 @@ export function createRestartLoop({
     }
     const cant = LEAD_DEAF.includes(h.why);
     const from = a.byDay ? h.since : cant ? deaf?.since ?? at : null;
+    if (h.missed !== null && h.missed < dayTurn(at).from) Object.assign(h, { owner: false, missed: null });
     if (from !== null && !h.owner && at - from >= HELD_OWNER_MS && !inQuietHours(at)) {
-      // Tried once. One that reached nobody leaves the morning's push, or the card's own, to go. No
-      // look runs beside this one (`checking`), so none of those can go while this one is under way.
+      // Tried once a day. One that reached nobody leaves the morning's push, or the card's own, to go;
+      // while the day's yes counts neither does, so this one is tried again the next day. No look
+      // runs beside this one (`checking`), so none of those can go while this one is under way.
       h.owner = true;
-      if (!(await pushHeld((cant ? deafPush : heldPush)(from, words, at)))) return;
+      if (!(await pushHeld((cant ? deafPush : heldPush)(from, words, at)))) { h.missed = at; return; }
       if (deaf !== null) deaf.said = true;
       if (cant) waitSaid = { head: h.head, at };
     }
