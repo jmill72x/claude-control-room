@@ -32,7 +32,7 @@ function rig() {
     media: () => ({ getUserMedia: async () => ({ getTracks: () => [] }) }), Recorder: () => Recorder, hidden: () => false,
     upload: async () => { t.uploads += 1; if (t.fails) throw new Error('offline'); return { id: `note-${t.uploads}`, bytes: 30 }; },
     status: async () => t.heard, over: draft.get, used: () => draft.get().ref !== null || draft.get().text !== '', bring: box.over,
-    keep(q, text, was) { draft.setText(have => mergeTranscript(have, text)); if (was) draft.set({ was }); return true; },
+    keep(q, text, was, written) { draft.setText(have => mergeTranscript(have, text)); draft.set({ ...(was ? { was } : {}), written }); return true; }, // as keepNote (storyBox.js; orbit-story-row.test.js)
     now: () => t.now, sleep: () => new Promise(ok => t.naps.push(ok)), every: () => 1, stopEvery: () => {}
   });
   draft.subscribe(() => { desk.settle(); box.noting(desk.noting()); });
@@ -64,6 +64,26 @@ test('a note about an item, past another message: Try again puts the item back, 
   assert.equal(voice.written, 1e12);
   const body = sendBody({ clientId: 'p_1_abcdef', text: 'Yes, do that.', at: t.now, ref: draft.get().ref, written: voice.written }, { confirmed: true });
   assert.deepEqual([body.composedAt, body.ref], [1e12, { type: 'item', id: 'shed', shown: 'a' }]);
+  // The note taken off, its words left: they are no newer for it.
+  desk.cancel();
+  assert.deepEqual([note().phase, draft.get().text, draft.get().written], ['idle', 'Yes, do that.', 1e12]);
+  sendTyped('Water the ferns.'); assert.equal(draft.get().written, null);
+});
+
+test('the same item in other words is another: the note waits, says so, and brings back the one it was about', async () => {
+  const { t, draft, desk, second, view, fail, sendTyped } = rig();
+  const NEW = { ...SHED, shown: 'c' };
+  draft.setRef(SHED); await fail(); sendTyped('Water the ferns.'); draft.setRef(NEW); t.fails = false;
+  assert.deepEqual([plain(view().line), view().waits], ['Recorded about: The shed door. What it was about has changed since. To try again, send or clear what is in the box first.', true]);
+  desk.again(); await settled(); assert.deepEqual([t.uploads, draft.get().ref], [1, NEW]);
+  draft.setRef(null); desk.again(); await settled(); draft.setRef(null); draft.setRef(NEW); await second();
+  assert.deepEqual(over(draft.get()), ['', 'shed', null]); assert.equal(draft.get().ref, NEW, 'nothing under the new words');
+  assert.equal(plain(view().line), 'Recorded about: The shed door. What it was about has changed since. Its words go in the box with that once nothing else is there.');
+  // Its own copy, with the old print: the server sees by it that the item changed, and Jarvis is told.
+  draft.setRef(null); assert.deepEqual([over(draft.get()), draft.get().ref], [['Yes, do that.', 'shed', null], SHED]);
+  // A post has no print; the same post is the same.
+  const post = { type: 'post', id: 'p1', title: 'Frost' }, note = { phase: 'failed', blob: {}, about: { ref: post, replyTo: null } };
+  assert.equal(noteApart(note, { ref: { ...post, shown: null }, replyTo: null }), false);
 });
 
 test('a note that replies to a message keeps the reply the same way', async () => {
@@ -137,7 +157,7 @@ test('a note that never failed is his as before: what he puts over the box goes 
   const { t, draft, desk, second, view, note } = rig(); t.fails = false;
   await desk.start(null); t.rec.ondataavailable({ data: new Blob(['oak']) }); desk.stop(); await settled();
   draft.setRef(POND); await second();
-  assert.deepEqual([over(draft.get()), view(), noteForSend(note(), 'x').written], [['Yes, do that.', 'pond', null], null, undefined]);
+  assert.deepEqual([over(draft.get()), view(), noteForSend(note(), 'x').written, draft.get().written], [['Yes, do that.', 'pond', null], null, undefined, null]);
 });
 
 test('a note that is on no Mac takes no file\'s place, and waits for one', () => {
@@ -147,7 +167,9 @@ test('a note that is on no Mac takes no file\'s place, and waits for one', () =>
   assert.deepEqual(noteAbout(note, bare, { files: 4, messages: [] }), { waits: true, line: 'A message takes 4 files. Take one off to try again.' });
   assert.equal(noteAbout({ ...note, id: 'x' }, bare, { files: 3, messages: [] }), null);
   const chat = readFileSync(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
-  assert.match(chat, /const held = files\.length \+ preparing \+ \(noteHeld && note\.id \? 1 : 0\);/);
+  // One that is made or on its way takes one, or the fourth file added meanwhile would make a fifth.
+  assert.match(chat, /const held = files\.length \+ preparing \+ \(!strayed && \(notePending\(note\) \|\| \(noteHeld && note\.id\)\) \? 1 : 0\);/);
+  assert.match(chat, /heldRef\.current = held;/); assert.match(chat, /intake\(list, heldRef\.current\)/);
   assert.match(chat, /disabled=\{begunWith\?\.waits === true\} onClick=\{\(\) => desk\.again\(begunWith\?\.lost === true\)\}>\{AGAIN\}/);
   assert.match(chat, /\{begunWith && <p className="o-chat-sub">\{begunWith\.line\}<\/p>\}/);
   assert.match(chat, /const box = \{ text: plain, files, ref, replyTo: replyTo\?\.id \?\? null \};/);

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { AWAY, BACK_COMMAND, BACK_DONE, BACK_ON, BACK_WAITS, FAILED, FAILED_KEEP, FAILED_OFF, knowingOf, ODD_START, STANDS, START_ABOUT, startAsk, startLines, STOPS } from '../src/lib/orbit/start-switch.js';
+import { AWAY, BACK_COMMAND, BACK_DONE, BACK_ON, BACK_WAITS, FAILED, FAILED_KEEP, FAILED_OFF, knowingOf, NO_ALLOW, ODD_START, STANDS, START_ABOUT, startAsk, startLines, STOPS } from '../src/lib/orbit/start-switch.js';
 import { choiceLabel, doneNote, INTRO, INTRO_START, START_VIEW, switchesView } from '../src/lib/orbit/switches.js';
 import { cardRow } from '../src/lib/orbit/retire.js';
 import { RECOVER_COMMAND, RESULT_SHOW_MS } from '../src/lib/orbit/recover.js';
@@ -63,7 +63,7 @@ test('something odd in its place has its own words and no button', () => {
   assert.match(START_WORDS.odd, /starts with Discord/);
 });
 
-test('a restart that did not go through says what that leaves, each way, for as long as its result shows', () => {
+test('a restart that did not end OK says what that leaves, each way, for as long as its result shows', () => {
   const last = { id: 'r1', verdict: 'not-ok', startedAt: NOW - 3 * MIN, finishedAt: NOW - MIN };
   const on = { value: 'on', at: NOW - 5 * MIN }, waits = start({ stand: 'waits-on' }), back = start({ stand: 'waits-off' });
   assert.equal(one(on, waits, {}, { last }).lines.at(-1), `${FAILED} ${BACK_WAITS}`);
@@ -74,7 +74,15 @@ test('a restart that did not go through says what that leaves, each way, for as 
   for (const no of [null, { ...last, verdict: 'ok' }, { ...last, finishedAt: NOW - RESULT_SHOW_MS }, { ...last, startedAt: NOW - 9 * MIN }]) assert.equal(one(on, waits, {}, { last: no }).lines.length, 1, JSON.stringify(no));
   // He was started without Discord and that restart ended NOT OK: said, with the way back.
   assert.equal(one(on, start({ stand: 'without' }), {}, { last }).lines.at(-1), `${FAILED} ${BACK_DONE}`);
-  for (const w of [FAILED, FAILED_OFF]) assert.match(w, /^The last restart/, 'it may be an earlier one');
+  for (const w of [FAILED, FAILED_OFF]) assert.match(w, /^The last restart did not end OK/, 'it may be an earlier one, and with no verdict it may have worked');
+});
+
+test('on, and no Allow can be given: said with the way back, for launch.json says nothing of it', () => {
+  const on = { value: 'on', at: NOW - 60 * MIN };
+  assert.equal(one(on, start({ stand: 'without', stops: ['allow'] })).lines.at(-1), `${NO_ALLOW} ${BACK_DONE}`);
+  assert.equal(one(on, start({ stand: 'waits-on', stops: ['allow'] })).lines.at(-1), `${NO_ALLOW} ${BACK_WAITS}`);
+  assert.equal(one(on, start({ stand: 'without', stops: ['away', 'allow'] })).lines.at(-1), `${AWAY} ${NO_ALLOW} ${BACK_DONE}`);
+  assert.equal(NO_ALLOW, 'JarvisOS can\'t take your Allow on a card now.');
 });
 
 test('on, and he is not connected: said for as long as it is so, in every state, with the way back', () => {
@@ -87,7 +95,7 @@ test('on, and he is not connected: said for as long as it is so, in every state,
   for (const stand of ['kept', 'unknown']) assert.equal(one(on, start({ stand, ...gone })).lines.at(-1), `${AWAY} ${BACK_DONE}`);
   // No word of the page's own about what it was not told.
   assert.equal(one(on, undefined).lines.length, 1);
-  for (const w of Object.values(STANDS)) assert.doesNotMatch(w, /\b(?:runs|connected)\b/, w);
+  for (const w of Object.values(STANDS)) assert.doesNotMatch(w, /\b(?:runs|connected|has started)\b/, w);
 });
 
 test('while it is on, the line that goes back without this page stands under it, for every device', () => {
@@ -138,6 +146,9 @@ test('Switches.jsx and StartAsk.jsx: one more tap before Face ID, and a restart 
   assert.match(ask, /onClick=\{\(\) => onGo\(ask\.knowing\)\}/);
   for (const part of ['ask.changes', 'ask.lose', 'ask.ready', 'ask.back']) assert.ok(ask.includes(`{${part}}`), part);
   assert.ok(!/fetch\(|recoverStart|startRecover|setSwitch|credentials/.test(ask));
+  // While it is on it is read again by the clock: in sight only, and never over a change or an ask.
+  assert.match(code, /const startOn = status\?\.rows\?\.find\(r => r\.id === START_ROW\)\?\.value === 'on', still = busy === null && asking === null;/);
+  assert.match(code, /if \(!startOn \|\| !still\) return undefined;\n\s*let over = false;\n\s*const look = \(\) => \{ if \(document\.visibilityState === 'visible'\) switchesStatus\(\)\.then\(s => \{ if \(!over\) setStatus\(s\); \}, \(\) => \{\}\); \};\n\s*const timer = setInterval\(look, START_LOOK_MS\);\n\s*return \(\) => \{ over = true; clearInterval\(timer\); \};\n\s*\}, \[startOn, still\]\);/);
   assert.ok(!/recoverApi|startRecover/.test(code));
   assert.equal(typeof startLines, 'function');
 });

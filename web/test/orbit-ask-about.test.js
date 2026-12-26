@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { askItem, askPost, askFile, canRef, canDropRef, cleanLook, itemText, oneTitle, postTitle, refBody, refHash, refLine, refNote, refOn, refTaken, POST_GONE } from '../src/lib/orbit/ask-about.js';
-import { backInBox, boxFull, BOX_FULL, createDraft, hasDraft, forWord, BACK_LABEL, EMPTY_DRAFT } from '../src/lib/orbit/chat-draft.js';
+import { backInBox, boxFull, BOX_FULL, createDraft, hasDraft, forWord, BACK_LABEL, earlier, EMPTY_DRAFT } from '../src/lib/orbit/chat-draft.js';
 import { createLooks, LOOK_KEPT_MS } from '../src/lib/orbit/ref-looks.js';
 import { parseRoute } from '../src/lib/orbit/page.js';
 import { sendBody } from '../src/lib/orbit/chat.js';
@@ -63,7 +63,7 @@ test('the draft: kept as it is when a reference is set or replaced; a card that 
   d.setText('Half a thought'); d.setFiles(have => [...have, { name: 'a.jpg' }]); d.setReplyTo('m_abc123');
   d.setRef({ type: 'item', id: A });
   d.setRef({ type: 'post', id: POST });
-  assert.deepEqual(d.get(), { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST }, was: null });
+  assert.deepEqual(d.get(), { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST }, was: null, written: null });
   assert.equal(told, 5);
   d.setText('Half a thought');
   assert.equal(told, 5, 'nothing changed, nobody told');
@@ -106,7 +106,7 @@ test('one whose thing is gone goes back in the box without it, and only his own 
   const m = { text: 'Yes, go ahead', at: 5000, files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST, title: 'The bins' }, failed: true, refGone: true };
   const d = createDraft();
   d.set(backInBox(d.get(), m));
-  assert.deepEqual(d.get(), { text: 'Yes, go ahead', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: null, was: { title: 'The bins', at: 5000 } });
+  assert.deepEqual(d.get(), { text: 'Yes, go ahead', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: null, was: { title: 'The bins', at: 5000 }, written: 5000 });
   // What it was about, and when he wrote it, stand over the box until it is sent or cleared, or is about something again.
   d.setText('Yes, go ahead then');
   assert.equal(d.get().was.title, 'The bins', 'a word more does not make it a new message');
@@ -131,6 +131,20 @@ test('one whose thing is gone goes back in the box without it, and only his own 
   assert.match(src('orbit/Chat.jsx'), /setNote\(chat\.withoutRef\(m\.clientId\)\)\}>\{BACK_LABEL\}/);
 });
 
+test('words back from a bubble keep the time they were his, until the box is empty', () => {
+  // Spoken an hour before the Send tap (a voice note that had failed): that is their time, in the strip too.
+  const m = { text: 'Yes, go ahead', at: 9000, written: 5000, files: [], ref: { type: 'item', id: A, title: 'The bins' } };
+  const d = createDraft(); d.set(backInBox(d.get(), m));
+  assert.deepEqual([d.get().was.at, d.get().written], [5000, 5000]);
+  d.setText('Yes, go ahead then'); d.setRef({ type: 'item', id: A });
+  assert.deepEqual([d.get().was, d.get().written], [null, 5000], 'about something again, and no newer for it');
+  d.setText(''); assert.equal(d.get().written, null);
+  d.setText('Now'); assert.equal(d.get().written, null, 'what he writes in an empty box is new');
+  d.set({ written: 7 }); d.setText(''); d.setFiles([{}]); assert.equal(d.get().written, null);
+  assert.equal(backInBox(EMPTY_DRAFT, { text: 'x', at: 9000 }).written, 9000);
+  assert.deepEqual([earlier(3, 5), earlier(5, 3), earlier(null, 5), earlier(5, undefined), earlier(null, NaN)], [3, 3, 5, 5, null]);
+});
+
 // Ultron's M2: an OK typed after Open Chat was tied to the message he had begun to reply to.
 test('Open Chat with nothing written lets go of the reply too; with something written both stay in sight', () => {
   const d = createDraft();
@@ -139,7 +153,7 @@ test('Open Chat with nothing written lets go of the reply too; with something wr
   d.setRef({ type: 'item', id: A });
   assert.deepEqual(forWord(d.get()), EMPTY_DRAFT);
   d.setText('Which one');
-  assert.deepEqual(forWord(d.get()), { text: 'Which one', files: [], replyTo: 'm_abc123', ref: { type: 'item', id: A }, was: null });
+  assert.deepEqual(forWord(d.get()), { text: 'Which one', files: [], replyTo: 'm_abc123', ref: { type: 'item', id: A }, was: null, written: null });
   // A photo still being made ready is a message begun, so what it is about stays in sight too.
   d.setText('');
   assert.equal(forWord(d.get(), true), d.get());

@@ -1,6 +1,6 @@
 // "Start Jarvis without Discord", the last row of Switches (server/lib/start-switch.mjs has the rules;
 // docs/readme/start-without-discord.md). Its words: how it stands, why it can't be turned on, what he is
-// told before Face ID, and what a restart that did not go through leaves to do. Plain functions, checked
+// told before Face ID, and what a restart that did not end OK leaves to do. Plain functions, checked
 // by web/test/orbit-start-switch.test.js; drawn by Switches.jsx and StartAsk.jsx.
 import { dayTime } from './day-times.js';
 import { cardRow } from './retire.js';
@@ -24,15 +24,18 @@ export const STANDS = Object.freeze({
   without: 'His last start left Discord out.',
   'waits-on': 'Not in effect until he restarts. Any restart takes it, the weekly one too.',
   'waits-off': 'His last start left Discord out. His next one brings it back.',
-  kept: 'He has started since, and kept Discord on all the same.',
+  kept: 'His last start kept Discord on all the same.',
   unknown: 'Whether his last start left Discord out can\'t be read right now.'
 });
-// While it is on and something is wrong: what, and then the way back.
-export const FAILED = 'The last restart did not go through.';
+// While it is on and something is wrong: what, and then the way back. A restart with no verdict may have
+// worked, so it is only said not to have ended OK.
+export const FAILED = 'The last restart did not end OK.';
 export const AWAY = 'Jarvis is not connected to JarvisOS now.';
+export const NO_ALLOW = 'JarvisOS can\'t take your Allow on a card now.';
+export const START_LOOK_MS = 30e3; // and while it is on the row is read again this often
 export const BACK_WAITS = 'Turn this off again, or his next start takes it.';
 export const BACK_DONE = 'To go back, turn this off and restart him.';
-export const FAILED_OFF = 'The last restart did not go through, so he may still run without Discord. Restart him once more.';
+export const FAILED_OFF = 'The last restart did not end OK, so he may still run without Discord. Restart him once more.';
 export const FAILED_KEEP = 'Or turn this on again to keep it so.'; // while it can be
 
 const WAITS = ['waits-on', 'waits-off', 'kept'];
@@ -50,7 +53,7 @@ export function startLines(s, start, { last = null, now = Date.now() } = {}) {
   if (s.value === 'on') {
     const lines = [`${Number.isFinite(s.at) ? `Turned on ${dayTime(s.at)}. ` : ''}${STANDS[stand] ?? STANDS.unknown}`];
     // A restart from before it was turned on says nothing about it.
-    const wrong = [...(failed && !(last.startedAt < s.at) ? [FAILED] : []), ...(stops.includes('away') ? [AWAY] : [])];
+    const wrong = [...(failed && !(last.startedAt < s.at) ? [FAILED] : []), ...(stops.includes('away') ? [AWAY] : []), ...(stops.includes('allow') ? [NO_ALLOW] : [])];
     if (wrong.length > 0) lines.push([...wrong, stand === 'waits-on' ? BACK_WAITS : BACK_DONE].join(' '));
     return { lines, on: false, restart: WAITS.includes(stand), back: true };
   }

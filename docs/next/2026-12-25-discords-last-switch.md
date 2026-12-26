@@ -1,4 +1,4 @@
-# Discord's last switch (built 2026-12-25; on main as 6046cf6, its review round staged on that; needs a restart and a web build, in either order)
+# Discord's last switch (built 2026-12-25; on main as 6046cf6 and, its review round, eeeb7ed, which need a restart and a web build, in either order; three small points on that are staged, page only)
 
 A row in Switches, "Start Jarvis without Discord", off: a tap and Face ID make or take away the file that Jarvis's start reads. How it works is in [the README's section](../readme/start-without-discord.md).
 
@@ -9,18 +9,19 @@ A row in Switches, "Start Jarvis without Discord", off: a tap and Face ID make o
 - **On has gates, off has none.** Backup alerts, the iPhone, the feeds and the drill are shown and are his call, as on the row that moves the feeds. What would leave him with no way to Jarvis at all refuses.
 - **The row restarts nothing,** and leads to the sheet that does. Two Face IDs for two things.
 - **The state is worked out by the row itself,** not by the Discord card's `switchOf`: that says "none" as soon as the file is gone, also while he still runs without Discord.
-- **No reload by the clock:** the row is read when Chat's settings open, after a change and when a restart from the page ends.
+- **It is read again by the clock only while it is on:** every 30 seconds with the settings open and in sight, or "not connected now" would stand there after he is back. Not during a change or an ask. A read that fails says nothing. Off, it is read when the settings open, after a change and when a restart from the page ends.
 
 **The review's round** (Ultron: GO, 2 medium and 4 low; the mediums before the row is first turned on)
 
-- The row says what his last start did, not that he runs, and speaks up while he is not connected or after a restart that did not go through, with the way back.
+- The row says what his last start did, not that he runs, and speaks up while he is not connected or after a restart that did not end OK, with the way back. Since the next round also while no Allow can be given.
+- "Did not end OK", not "did not go through": a restart with no verdict may have worked. And "his last start kept Discord on", not "he has started since": what he wrote is written before he is up.
 - On is refused while the server would not take an Allow. That is the server's own answer (`approvals.status().mode`), not another reading of flags. The two flag files are still looked at, since his next start reads them.
 - The terminal line has `rm -f` and stands under the row while it is on. A failure reads "the last restart". The Discord card says "made again" when the switch went off and on over a start that had left Discord out. The two readings behind `GET /api/switches` run side by side.
 - Its word in "Take me there" is in: `open:start`.
 
 **Left**
 
-- `approvals-allow` taken away since his last start is not seen: the server goes by what his channel said when it connected.
+- `approvals-allow` taken away since his last start: the server goes by what his channel says in its hello and, by its source, with each heartbeat, so the row should say it within a minute or so. That was read in the code, not tried.
 - After a rollback to an older release `launch.json` can still say what the newer one wrote. On is then offered, and the older start does not read the file: Discord stays on, and the Discord card says so after that start.
 - Escape on a Mac's keyboard closes the restart's sheet and the settings under it together.
 

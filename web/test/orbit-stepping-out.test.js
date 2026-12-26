@@ -149,7 +149,7 @@ test('another time takes the place of a draft he has not touched', () => {
 
 test('set aside whole, and back only by his tap: into an empty box or over the untouched draft', () => {
   const { draft, box } = rig();
-  const mine = { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'item', id: ID(1), title: 'Ferns' }, was: null };
+  const mine = { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'item', id: ID(1), title: 'Ferns' }, was: null, written: NOW - HOUR };
   assert.equal(box.putBack(), false, 'nothing is set aside');
   assert.deepEqual(draft.get(), EMPTY_DRAFT);
   draft.set(mine);
@@ -191,7 +191,7 @@ test('a message back from its bubble comes in under the same hold, and into an e
   const off = draft.subscribe(() => { atChange ??= box.get().held; });
   assert.equal(box.takeBack(m), true); off();
   assert.deepEqual([atChange, box.get().held, timers.size], [true, true, 0], 'Send, Enter and the cards wait for the box to be drawn');
-  assert.deepEqual(draft.get(), { ...EMPTY_DRAFT, text: 'Yes, go ahead', was: { title: 'The bins', at: NOW - HOUR } });
+  assert.deepEqual(draft.get(), { ...EMPTY_DRAFT, text: 'Yes, go ahead', was: { title: 'The bins', at: NOW - HOUR }, written: NOW - HOUR });
   assert.equal(box.put(DRAFT), false, 'and it is his message then');
   for (const busy of [b => b.adding(1), b => b.noting(true)]) {
     const r = rig(); busy(r.box);

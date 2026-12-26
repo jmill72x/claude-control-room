@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setSwitch, switchesStatus } from './switchesApi.js';
 import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, INTRO, INTRO_START, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
-import { START_ROW } from '../lib/orbit/start-switch.js';
+import { START_LOOK_MS, START_ROW } from '../lib/orbit/start-switch.js';
 import { FRONT_ABOUT, handLine } from '../lib/orbit/front.js';
 import { rowDomId } from '../lib/orbit/go-there.js';
 import { faceIdError } from '../lib/orbit/stop.js';
@@ -34,6 +34,16 @@ export function Switches() {
   // A restart that ended while this is open: the start row says how he runs now.
   const last = useLastRestart(), ended = last?.id ?? null;
   useEffect(() => { if (ended !== null) load(); }, [ended, load]);
+  // While he may run without Discord, whether he is connected is looked at again and again. Not during a
+  // change or an ask, and an answer that comes after one began is dropped. One that fails says nothing.
+  const startOn = status?.rows?.find(r => r.id === START_ROW)?.value === 'on', still = busy === null && asking === null;
+  useEffect(() => {
+    if (!startOn || !still) return undefined;
+    let over = false;
+    const look = () => { if (document.visibilityState === 'visible') switchesStatus().then(s => { if (!over) setStatus(s); }, () => {}); };
+    const timer = setInterval(look, START_LOOK_MS);
+    return () => { over = true; clearInterval(timer); };
+  }, [startOn, still]);
 
   const change = async (row, value, knowing = null) => {
     if (busy !== null) return;

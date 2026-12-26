@@ -170,7 +170,7 @@ test('the question of the day and the line about a new thing: one that fails lea
   assert.match(row, /const look = \(\) => tried\('story', /);
   assert.match(chat, /tried\('story', \(\) => whoseTurn\([^\n]*\), 'reading'\);/);
   assert.match(box, /\.\.\.tried\('storybox', \(\) => answerBox\(state, ref\), null\) \?\? answerLost\(state, ref\),/);
-  assert.match(box, /keepNote = \(q, text, was = null\) => tried\('storybox', \(\) => noteTo\(q, text, was\), false\);/);
+  assert.match(box, /keepNote = \(q, text, was = null, written = null\) => tried\('storybox', \(\) => noteTo\(q, text, was, written\), false\);/);
   assert.match(box, /putBackUnbegun = \(\) => tried\('storybox', unbegunBack, undefined\);/);
   assert.equal(LOST_ROW.kind, 'line');
   assert.equal(LOST_ROW.act, null);

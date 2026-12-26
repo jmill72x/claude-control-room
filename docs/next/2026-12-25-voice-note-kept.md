@@ -1,4 +1,4 @@
-# A voice note survives leaving Chat (built 2026-12-25 on the tree with updates by day, the last small round of the question in Chat and the safety net; on main since that day; so is Try again on a note that failed; that such a note keeps what it was about is staged, not committed, and needs a web build, no restart)
+# A voice note survives leaving Chat (built 2026-12-25 on the tree with updates by day, the last small round of the question in Chat and the safety net; on main since that day; so are Try again on a note that failed and that such a note keeps what it was about; the review's five small points on that are staged, not committed, and need a web build, no restart)
 
 Leaving the Chat tab lost a voice note without a word: while it was recorded, uploaded or written out. Now its words are in the right box when he comes back. How it works is in [the README's section](../readme/voice-note-kept.md).
 
@@ -17,10 +17,13 @@ Leaving the Chat tab lost a voice note without a word: while it was recorded, up
 - **The Mac's copy is asked for first.** A note that took too long may be written out by then, and a second copy would only wait behind the first.
 - **A typed message does not take a failed note away, and an answer waits for it.** Before, a send dropped it without a word.
 - **A failed note keeps the item and the reply it was begun with, and waits rather than mix.** "Yes, do that" in a bare box would answer whatever Jarvis asked last. Try again puts them back first, at his tap; with something else in the box it does nothing and says why. It is what stood there at the microphone's tap that counts, not what he put there after: a note that never failed still goes with what he puts over it, as above.
-- **The time it was begun goes with a note that failed,** also when he typed more to it: late words marked as new are worse than new ones marked late.
+- **The time it was begun goes with a note that failed,** also when he typed more to it: late words marked as new are worse than new ones marked late. The box keeps that time itself until it is empty, so it holds without the note (removed with ×) and for a message back from its bubble.
+- **The same item in other words is another item.** Its print is compared too: a "yes" to the old words must not come under the new ones, where the server would call it unchanged. The note says "What it was about has changed since."
+- **A note under way counts as one of the four files,** or a fourth file added meanwhile made a message the server refuses for good.
 
 **Left**
 
+- An answer to the question of the day has only one time, when its words last changed. Sent to Jarvis instead, one spoken in a note that had failed goes with the time it was spoken only while that note still stands by the box; after its × it goes with the time its words came. The answer's draft would need a second time in the device's storage.
 - "Open Chat" on a card that waits for his own word still leaves an old item over the box while a failed note about it stands there. The strip shows it, and its × takes it off.
 - A reload, or iOS putting the page out of memory, still loses a note that is not written out, and a recording that was not sent.
 - Trying again a note that the Mac could not write out uses one more of the eight uploads that can wait at a time.
@@ -28,7 +31,7 @@ Leaving the Chat tab lost a voice note without a word: while it was recorded, up
 
 **Checked:** the web suite in New York and Tokyo time; the server suite against the base by the names that fail in the sandbox; the page build; 40 deliberate breakages, all caught; and a headless Chrome at 390 px and iPad width, light and dark, with an invented recorder and an approval card up: left while it is written out and while it records, for the message and for the question, back meanwhile and after, Ask Jarvis from the Board on the way, every button on the Board in the same place with the sign and without, the card's buttons in the same place when the words come, and words that can't be put in the box (a page made to fail there).
 
-**Try again, checked:** the same suites and build, deliberate breakages, and the same sizes in headless Chrome with an invented recorder and a card up: an upload that fails, a double tap, leaving Chat, hiding the page and coming online again (nothing goes by itself), a note the Mac could not write out, one removed while it goes, one for the question with another message in the box, and a reload. What it was begun for: a note about an item and one as a reply, each kept past a typed message, tried again and sent, and one whose item had left the board.
+**Try again, checked:** the same suites and build, deliberate breakages, and the same sizes in headless Chrome with an invented recorder and a card up: an upload that fails, a double tap, leaving Chat, hiding the page and coming online again (nothing goes by itself), a note the Mac could not write out, one removed while it goes, one for the question with another message in the box, and a reload. What it was begun for: a note about an item and one as a reply, each kept past a typed message, tried again and sent, and one whose item had left the board. The five small points: that one sent again from the box with its first time, the item in other words, the note removed after its words came, and three files with a note on its way.
 
 **Not checked:** iOS stopping an upload as another app is opened, a real iPhone or iPad with a real microphone, the real Mac's words, VoiceOver, and the real `server.mjs` (nothing in it changed).
 

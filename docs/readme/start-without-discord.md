@@ -13,12 +13,12 @@ The last row of Switches, for the day the owner leaves Discord: a tap and Face I
   |---|---|---|
   | there | without Discord | His last start left Discord out. |
   | there | with it, before the file was made | Not in effect until he restarts. |
-  | there | with it, after | He has started since, and kept Discord on all the same. |
+  | there | with it, after | His last start kept Discord on all the same. |
   | gone | without Discord | His last start left Discord out. His next one brings it back. |
   | gone | with it | what the switch does |
   | there | not known | can't be read right now |
 
-  It says what his last start did, never that he runs: `launch.json` is written before he is up. While it is on and he is not connected, or a restart from the page since then ended NOT OK (for half an hour), the row says that and the way back: "Jarvis is not connected to JarvisOS now. To go back, turn this off and restart him." After a NOT OK the other way it says to restart him once more. The line for a terminal stands under the row all the time it is on.
+  It says what his last start did, never that he runs: `launch.json` is written before he is up. While it is on and he is not connected, or no card in JarvisOS can take an Allow, or a restart from the page since then ended without an OK (for half an hour), the row says that and the way back: "Jarvis is not connected to JarvisOS now. To go back, turn this off and restart him." It looks again every 30 seconds while the settings are open. After a restart without an OK the other way it says to restart him once more. The line for a terminal stands under the row all the time it is on.
 - **A file that is there is never written again.** Its time is what "has he started since" is told by.
 - **To hide it:** `START_ROW_ON = false` in `server/lib/switches.mjs` and a restart. No page draws it then and no request can name it. A file that was made stays, and counts.
 - Its word in [Take me there](take-me-there.md) is `open:start`.

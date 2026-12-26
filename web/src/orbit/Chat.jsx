@@ -30,13 +30,13 @@ import { NewHere, NewHereRow } from './NewHere.jsx';
 import { AnswerStrip, OkAsk, StoryRow, StorySetting, useRowUp, useStoryRow } from './StoryRow.jsx';
 import { boxNow, dropAnswer, putBackUnbegun, sendBox, useAnswer, useStory, writeBox } from './storyBox.js';
 import { PART_MAX, PARTS_MAX } from '../lib/orbit/story-question.js';
-import { NOTE_GOES, NOTE_HERE, NOTE_KEPT, NOTE_STAYS, PASTE_ELSEWHERE, answerBlock, sameBox } from '../lib/orbit/story-row.js';
+import { NOTE_GOES, NOTE_STAYS, PASTE_ELSEWHERE, answerBlock, noteKeptLine, sameBox } from '../lib/orbit/story-row.js';
 import { isGoAhead } from '../lib/orbit/choice-rule.js';
 import { whoseTurn } from '../lib/orbit/chat-turn.js';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
-import { BACK_LABEL } from '../lib/orbit/chat-draft.js';
+import { BACK_LABEL, earlier } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway, useVoices } from './useSpeaker.js';
 import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
@@ -836,7 +836,7 @@ const setText = writeBox; // the draft's words, or his answer's while a question
 // to, a paste, the room left) then goes into `above`, over the cards, and a pasted result
 // leaves the box as tall as it was: a tap in the thread must not move an Allow or a Deny.
 function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteRef, cardsUp, above }) {
-  const { text: plain, files, ref, was } = useDraft();
+  const { text: plain, files, ref, was, written } = useDraft();
   const answer = useAnswer(ref); // while he answers the question of the day: its words, and how it stands
   const text = answer ? answer.text : plain;
   const { adding: preparing, unread: fileNote } = useOutBox(); // the page's, so they are counted on after he left this tab
@@ -848,7 +848,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // transcribe (the status's `voice`) and this browser can record MP4 audio.
   const [recordable] = useState(() => canRecord(typeof window === 'undefined' ? null : window));
   const { note, kept: noteKept } = useVoiceNote(); // the page's (lib/orbit/voice-desk.js), as the draft is
-  const { saved: storySaved } = useStory();
+  const storyNow = useStory();
   const { stop: stopNote, cancel: clearNote } = desk;
   const voiceOn = chat.status?.voice === true && recordable;
   // What the note was begun for: the question of the day then over the box, or null for the message.
@@ -945,6 +945,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   }, [unsent]);
 
   const noteSend = strayed ? null : noteForSend(note, text);
+  const saidAt = noteSend?.written ?? answer?.edited; // an answer's words: when he spoke them, if its note had failed
   const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
   const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, failed: failedNote, audio: !strayed && noteWordless(note) && text.trim() === '' }) : null;
   const canSend = answer
@@ -958,7 +959,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     if (cardsRef.current) { still.current = true; setFolded(true); }
     if (asStory) sendBox();
     // To Jarvis with the time they were written: an OK from last night must not reach him as a new one.
-    else { chat.send({ text: text.trim(), voice: noteSend, written: answer.edited }); dropAnswer(); }
+    else { chat.send({ text: text.trim(), voice: noteSend, written: saidAt }); dropAnswer(); }
     setOkFor(null);
     setPasted(null);
     desk.told();
@@ -970,7 +971,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     // An answer goes as the card's did (story-question.js): the words alone, and they leave the box
     // once the server has them. A voice note's words are in the box; its recording does not go.
     if (answer) { if (answer.tried || !isGoAhead(text)) sendAnswer(true); else setOkFor({ id: ref.id, text }); return; }
-    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref, written: noteSend?.written ?? null });
+    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref, written: earlier(written, noteSend?.written) });
     still.current = false;
     setFolded(false);
     setText('');
@@ -984,7 +985,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setRef(null);
     areaRef.current?.focus();
   };
-  const held = files.length + preparing + (noteHeld && note.id ? 1 : 0);
+  // A note's recording takes one of the four, also while it is made or on its way.
+  const held = files.length + preparing + (!strayed && (notePending(note) || (noteHeld && note.id)) ? 1 : 0);
   const onKey = e => {
     // The second Enter of a quick pair on the button that filled the box: no Send, and no new line either.
     if (e.key === 'Enter' && outBox.get().held) { e.preventDefault(); return; }
@@ -1049,10 +1051,10 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     <>
       <SetAside busy={preparing > 0 || note.phase !== 'idle'} messages={chat.messages} onBack={() => { still.current = cardsRef.current; setFolded(still.current); }} />
       {answer && <AnswerStrip about={ref} box={answer} blocked={blocked} voice={noteHeld} mic={voiceOn} tight={cardsUp} busy={notePending(note)} onBack={() => { setPasted(null); areaRef.current?.focus({ preventScroll: true }); }} />}
-      {okAsked && <OkAsk edited={answer.edited} voice={noteSend} onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
+      {okAsked && <OkAsk edited={saidAt} voice={noteSend} onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
       {ref && !answer && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
       {strayed && noteFor !== null && (notePending(note) || note.id || noteAgain(note)) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
-      {noteKept && !answer && <p className="o-chat-sub" role="status">{storySaved ? NOTE_KEPT : NOTE_HERE}</p>}
+      {noteKept && !answer && <p className="o-chat-sub" role="status">{noteKeptLine(storyNow)}</p>}
       {was && <WasStrip was={was} now={Date.now()} />}
       {replyTo && (
         <div className="o-chat-replying">

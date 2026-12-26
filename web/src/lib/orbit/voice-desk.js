@@ -28,7 +28,8 @@ const IDLE = Object.freeze({ phase: 'idle', for: null });
 // The browser: `media()` navigator.mediaDevices, `Recorder()` MediaRecorder, `upload(blob, name, signal)`,
 // `status(id)`, `hidden()` whether the page is out of sight, and the clock. The box: `over()` what stands
 // over it, { ref, replyTo }, `used()` whether anything is in it, `bring(about)` that over an empty one, and
-// `keep(q, text, was)` the words into the answer to `q`, or into the message for null; false when not taken.
+// `keep(q, text, was, written)` the words into the answer to `q`, or into the message for null; false when
+// not taken. `written`: when they were spoken, for a note that had failed.
 export function createVoiceDesk({ media, Recorder, upload, status, hidden, over, used, bring, keep, now = () => Date.now(), sleep = ms => new Promise(ok => setTimeout(ok, ms)), every = (fn, ms) => setInterval(fn, ms), stopEvery = t => clearInterval(t) }) {
   // kept: a note's words went to the question, out of his sight.
   let state = { note: IDLE, kept: false };
@@ -51,7 +52,7 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, over,
       const { note } = state;
       if (noteApart(note, over()) && !bring(note.about)) return;
       if (note.merged === false) {
-        if (!keep(note.for, note.text, note.about?.was ?? null)) return;
+        if (!keep(note.for, note.text, note.about?.was ?? null, note.again ? note.begun : null)) return;
         set({ note: { ...note, merged: true } });
       }
       if (!note.text || !strayed()) return;

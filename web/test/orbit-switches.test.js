@@ -105,7 +105,7 @@ test('Switches.jsx: every change goes through Face ID for that one change, and m
   const code = await src('orbit/Switches.jsx');
   const api = await src('orbit/switchesApi.js');
   // One way to change anything: the challenge for this change, Face ID, then the set with it.
-  assert.deepEqual(code.match(/\b(?:setSwitch|switchesStatus|fetch)\(/g), ['switchesStatus(', 'setSwitch(']);
+  assert.deepEqual(code.match(/\b(?:setSwitch|switchesStatus|fetch)\(/g), ['switchesStatus(', 'switchesStatus(', 'setSwitch(']);
   assert.match(api, /const change = \{ row, value, from, \.\.\.\(knowing \? \{ knowing \} : \{\}\) \};\n\s*const \{ publicKey \} = await post\('challenge', change\);\n\s*const cred = await navigator\.credentials\.get\(\{ publicKey: requestOptions\(publicKey\) \}\);\n\s*return post\('set', \{ \.\.\.change, touch: window\.navigator\.maxTouchPoints > 1, \.\.\.assertion\(cred\) \}\);/);
   assert.deepEqual(api.match(/post\('[a-z]+'/g), ["post('challenge'", "post('set'"]);
   assert.match(code, /setSwitch\(\{ row: row\.id, value, from: row\.value, knowing \}\)/, 'the value the page showed goes with it');

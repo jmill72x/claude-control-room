@@ -6,7 +6,14 @@
 // `was` is only for a message that came back from its bubble without its thing (backInBox): what
 // that was and when he wrote it, { title, at }, said over the box until it is sent or cleared, or
 // is about something again.
-export const EMPTY_DRAFT = Object.freeze({ text: '', files: Object.freeze([]), replyTo: null, ref: null, was: null });
+// `written`: when the oldest words in it were his, if that was before this box: those of a bubble that
+// came back, or of a voice note that failed. It goes with Send, so an old "yes" is not a new one, and
+// stays until the box is empty.
+import { writtenOf } from './chat.js';
+
+export const EMPTY_DRAFT = Object.freeze({ text: '', files: Object.freeze([]), replyTo: null, ref: null, was: null, written: null });
+// The earlier of two such times; null when neither is one.
+export const earlier = (a, b) => [a, b].filter(Number.isSafeInteger).sort((x, y) => x - y)[0] ?? null;
 
 export function createDraft() {
   let state = EMPTY_DRAFT;
@@ -14,6 +21,7 @@ export function createDraft() {
   const put = patch => {
     const next = { ...state, ...patch };
     if (next.was && (next.ref !== null || !hasDraft(next))) next.was = null;
+    if (next.written !== null && !hasDraft(next)) next.written = null;
     if (Object.keys(next).every(k => Object.is(next[k], state[k]))) return;
     state = next;
     for (const fn of [...listeners]) fn();
@@ -39,7 +47,7 @@ export const forWord = (d, adding = false) => (hasDraft(d) || adding ? d : { ...
 // Send: never sent bare from the bubble, where "yes, go ahead" would answer whatever the lead
 // asked last. Its words, its files (a voice note's recording is one of them) and its reply. Null
 // when the box holds anything already: nothing of either is lost or mixed.
-export const backInBox = (d, m) => (hasDraft(d) || d.ref !== null || d.replyTo !== null ? null : { text: m.text ?? '', files: m.files ?? [], replyTo: m.replyTo ?? null, ref: null, was: m.ref ? { title: m.ref.title ?? null, at: m.at ?? null } : null });
+export const backInBox = (d, m) => (hasDraft(d) || d.ref !== null || d.replyTo !== null ? null : { text: m.text ?? '', files: m.files ?? [], replyTo: m.replyTo ?? null, ref: null, was: m.ref ? { title: m.ref.title ?? null, at: writtenOf(m) ?? null } : null, written: earlier(writtenOf(m), null) });
 export const BACK_LABEL = 'Back to the box without it';
 export const BOX_FULL = 'The message box is not empty. Send or clear what is there first, then this one can go back to it.';
 // The same with an empty box and a voice note by it (`noting`, out-box.js).

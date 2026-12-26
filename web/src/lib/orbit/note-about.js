@@ -9,7 +9,10 @@ import { MAX_FILES } from './chat.js';
 import { hasDraft } from './chat-draft.js';
 import { noteAgain } from './voice.js';
 
-const keyOf = ref => (ref ? refKey(ref) : null);
+// The thing as he saw it: with other words by now (`shown`) it is another, or an old "yes" would answer
+// the new ones, and Jarvis would not be told that it changed.
+const keyOf = ref => (ref ? JSON.stringify([refKey(ref), ref.shown ?? null]) : null);
+const reworded = ({ ref }, box) => Boolean(ref && box.ref) && refKey(ref) === refKey(box.ref) && keyOf(ref) !== keyOf(box.ref);
 // Whether the same stands over the box. The question of the day is another box, so a message's bare note
 // is not in its way (sameBox, story-row.js, tells those two apart).
 export const overSame = (about, box) => (about.replyTo ?? null) === (box.replyTo ?? null)
@@ -37,9 +40,9 @@ export function noteAbout(note, box, { files, messages }) {
   if (!note?.about || !(noteAgain(note) || note.again === true)) return null;
   const { about } = note;
   const lost = Boolean(about.replyTo) && !messages.some(m => m.id === about.replyTo);
-  const apart = noteApart(note, box);
-  if (!noteAgain(note)) return apart ? { waits: false, line: `${whatFor(about)} Its words go in the box with that once nothing else is there.` } : null;
+  const apart = noteApart(note, box), changed = reworded(about, box) ? ' What it was about has changed since.' : '';
+  if (!noteAgain(note)) return apart ? { waits: false, line: `${whatFor(about)}${changed} Its words go in the box with that once nothing else is there.` } : null;
   if (!apart && !lost) return !note.id && files >= MAX_FILES ? { waits: true, line: `A message takes ${MAX_FILES} files. Take one off to try again.` } : null;
   const waits = files > 0 || hasDraft(box) || box.ref !== null || box.replyTo !== null;
-  return { waits, lost, line: `${whatFor(lost ? withoutReply(about) : about)} ${waits ? 'To try again, send or clear what is in the box first.' : about.ref || (about.replyTo && !lost) ? 'Try again puts that back over the box.' : 'Try again brings the words back.'}` };
+  return { waits, lost, line: `${whatFor(lost ? withoutReply(about) : about)}${changed} ${waits ? 'To try again, send or clear what is in the box first.' : about.ref || (about.replyTo && !lost) ? 'Try again puts that back over the box.' : 'Try again brings the words back.'}` };
 }

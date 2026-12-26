@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { asksHim, whoseTurn } from '../src/lib/orbit/chat-turn.js';
-import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_HERE, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, editedAt, isAnswer, isBegun, okVoice, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
+import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_HERE, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, editedAt, isAnswer, isBegun, noteKeptLine, okVoice, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
 import { isGoAhead } from '../src/lib/orbit/choice-rule.js';
 import { isOldSend, sendBody, unsentWords } from '../src/lib/orbit/chat.js';
 import { unsentLine } from '../src/lib/orbit/send-files.js';
@@ -363,6 +363,16 @@ test('a voice note\'s words go to what it was begun for, whatever stands over th
   assert.deepEqual([p.draft.get().text, p.words(CANOE)], ['What is left here? Please.', '']);
 });
 
+test('a failed note\'s words keep the time they were spoken in the message, the oldest of two', async () => {
+  const p = await page(), at = () => p.draft.get().written;
+  p.keepNote(null, 'Yes.', null, 5000); assert.deepEqual([p.draft.get().text, at()], ['Yes.', 5000]);
+  p.keepNote(null, 'And no.', null, 7000); assert.equal(at(), 5000);
+  p.keepNote(null, 'Now.'); assert.equal(at(), 5000);
+  p.keepNote(null, 'Then.', { title: 'The bins', at: 1 }, 4000); assert.deepEqual([at(), p.draft.get().was.title], [4000, 'The bins']);
+  p.draft.clear(); p.on(KITE); p.keepNote(p.boxNow(), 'It flew.', null, 5000);
+  assert.deepEqual([p.words(KITE), at()], ['It flew.', null], 'an answer\'s are the question\'s own');
+});
+
 test('a note that comes while that answer is being sent is not taken then, and is once it went', async () => {
   const p = await page();
   p.on(KITE); p.writeBox('It was windy.');
@@ -401,12 +411,14 @@ test('the page keeps a note to its own: the recording goes with nothing else, an
   assert.match(chat, /const noteSend = strayed \? null : noteForSend\(note, text\);/);
   assert.equal(chat.match(/if \(!strayed\) clearNote\(\);/g).length, 1, 'a send of an answer leaves it');
   // A message leaves also the one of its own that it could not take along; an answer waits for that one.
-  assert.match(chat, /written \?\? null \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
+  assert.match(chat, /ref, written: earlier\([^\n]*\) \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
   assert.match(chat, /const failedNote = !strayed && noteAgain\(note\);/);
   assert.match(chat, /failed: failedNote, audio:/);
   assert.match(answerBlock({ files: 0, preparing: 0, replyTo: false, failed: true, audio: true }), /^Your recording is not in this answer\. Try it again or remove it/);
   // Never called kept where the device has not stored it.
-  assert.match(chat, /\{storySaved \? NOTE_KEPT : NOTE_HERE\}/);
+  assert.match(chat, /\{noteKept && !answer && <p className="o-chat-sub" role="status">\{noteKeptLine\(storyNow\)\}<\/p>\}/);
+  assert.deepEqual([noteKeptLine({ saved: true, off: true }), noteKeptLine({ saved: false })], [NOTE_KEPT, NOTE_HERE]);
+  assert.match(noteKeptLine({ saved: false, off: true }), /which is on this page only: copy it before you close or reload the page\.$/, 'nor asked to be sent where it can\'t be');
   assert.doesNotMatch(NOTE_HERE, /kept/); assert.match(NOTE_HERE, /on this page only: send it before you close or reload the page\.$/);
   for (const w of [NOTE_GOES, NOTE_STAYS, NOTE_KEPT]) assert.match(w, /your answer to the question of the day/);
 });
@@ -450,7 +462,7 @@ test('a whole answer that is an OK for Jarvis is asked about first, and nothing 
   const chat = src('orbit/Chat.jsx');
   assert.match(chat, /const okAsked = answer !== null && okFor !== null && okFor\.id === ref\.id && okFor\.text === text && canSend;/, 'gone with the next letter');
   assert.match(chat, /returned\.current = \(\) => \{ setOkFor\(null\); /, 'and when he comes back to the page');
-  assert.match(chat, /\{okAsked && <OkAsk edited=\{answer\.edited\} voice=\{noteSend\} onStory=\{\(\) => sendAnswer\(true\)\} onJarvis=\{\(\) => sendAnswer\(false\)\} \/>\}/);
+  assert.match(chat, /\{okAsked && <OkAsk edited=\{saidAt\} voice=\{noteSend\} onStory=\{\(\) => sendAnswer\(true\)\} onJarvis=\{\(\) => sendAnswer\(false\)\} \/>\}/);
   assert.match(src('orbit/StoryRow.jsx'), /onClick=\{\(\) => \{ if \(!off && place\.free\(\)\) act\(\); \}\}>\{label\}/, 'and no second tap of a pair answers it');
   assert.equal(OK_JARVIS, 'Send to Jarvis instead');
 });
@@ -469,7 +481,8 @@ test('an OK written long before it is sent to Jarvis says when, there and to him
   const body = sendBody(old, { confirmed: isOldSend(old, NOW) }), written = composedAtOf(body, NOW);
   assert.equal(staleSend({ composedAt: written, confirmed: body.confirmed }, NOW), false);
   assert.match(leadText({ from: 'jeff', kind: 'chat', text: 'C&P', at: NOW, meta: sendMeta(written, NOW) }), /^\[Written [^\]]* 6 min late\. Read it as of when it was written\.\]\n\nC&P$/);
-  assert.match(src('orbit/Chat.jsx'), /chat\.send\(\{ text: text\.trim\(\), voice: noteSend, written: answer\.edited \}\); dropAnswer\(\);/, 'a spoken one stays a voice note');
+  assert.match(src('orbit/Chat.jsx'), /chat\.send\(\{ text: text\.trim\(\), voice: noteSend, written: saidAt \}\); dropAnswer\(\);/, 'a spoken one stays a voice note');
+  assert.match(src('orbit/Chat.jsx'), /const saidAt = noteSend\?\.written \?\? answer\?\.edited;/, 'and one whose note had failed is as old as his voice');
   const use = src('orbit/useChat.js');
   assert.match(use, /voice\?\.transcribed \? \{ id: voice\.id \} : null, ref, written\n/);
   assert.match(use, /deliver\(pending, \{ confirmed: isOldSend\(pending\) \}\);/);

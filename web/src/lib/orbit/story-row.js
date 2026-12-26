@@ -132,6 +132,8 @@ export const NOTE_GOES = 'This is for your answer to the question of the day. It
 export const NOTE_STAYS = 'This is for your answer to the question of the day, and does not go with a message.';
 export const NOTE_KEPT = 'What you recorded is kept with your answer to the question of the day.';
 export const NOTE_HERE = `What you recorded is in your answer to the question of the day, which ${HERE_ONLY}`;
+// By the story desk's state. Off on the server it can't be sent, so it is to be copied.
+export const noteKeptLine = ({ saved, off }) => (saved ? NOTE_KEPT : off === true ? NOTE_HERE.replace('send', 'copy') : NOTE_HERE);
 
 // ---- an OK typed where a story goes ----
 

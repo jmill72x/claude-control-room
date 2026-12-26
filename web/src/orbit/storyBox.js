@@ -4,6 +4,7 @@ import { outBox } from './outBox.js';
 import { wantBox } from './chatBox.js';
 import { tried } from './faults.js';
 import { story } from './storyDesk.js';
+import { earlier } from '../lib/orbit/chat-draft.js';
 import { answerLost } from '../lib/orbit/net.js';
 import { answerBox } from '../lib/orbit/story-question.js';
 import { editedAt, isAnswer, isBegun } from '../lib/orbit/story-row.js';
@@ -49,11 +50,12 @@ function writeTo(q, v) {
 export const writeBox = v => writeTo(boxNow(), v);
 // A voice note's words, to `q`, which it was begun for. One that fails was not taken.
 // `was`: the message they replied to, which is gone (chat-draft.js), said over the box with them.
-export const keepNote = (q, text, was = null) => tried('storybox', () => noteTo(q, text, was), false);
-function noteTo(q, text, was) {
+// `written`: when he spoke them, for a note that failed; the message keeps it, also without the note.
+export const keepNote = (q, text, was = null, written = null) => tried('storybox', () => noteTo(q, text, was, written), false);
+function noteTo(q, text, was, written) {
   if (q !== null) story.sync();
   if (!writeTo(q, have => mergeTranscript(have, text))) return false;
-  if (was !== null && q === null) draft.set({ was });
+  if (q === null) draft.set({ ...(was !== null ? { was } : {}), written: earlier(draft.get().written, written) });
   return true;
 }
 

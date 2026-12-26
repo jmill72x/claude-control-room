@@ -101,7 +101,7 @@ test('the composer shows the microphone only where the server and the browser ca
   const src = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.match(src, /const voiceOn = chat\.status\?\.voice === true && recordable;/);
   assert.match(src, /\{voiceOn && \(note\.phase === 'idle' \|\| noteEmpty\(note\)\) && \(\s*<button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note"/);
-  assert.match(src, /chat\.send\(\{ text: text\.trim\(\), replyTo: replyTo\?\.id \?\? null, files, voice: noteSend, ref, written: noteSend\?\.written \?\? null \}\);/);
+  assert.match(src, /chat\.send\(\{ text: text\.trim\(\), replyTo: replyTo\?\.id \?\? null, files, voice: noteSend, ref, written: earlier\(written, noteSend\?\.written\) \}\);/);
   assert.match(src, /!notePending\(note\)/, 'no send while it records or transcribes');
   assert.match(src, /preparing === 0 && !noteWaits\(note\) && text\.length <= room;/, 'nor while its words are in no box');
   assert.match(src, /\{noteStuck\(note\) && <p className="o-chat-sub">\{NOTE_STUCK\} <bdi className="o-chat-voice-words">\{note\.text\}<\/bdi><\/p>\}/, 'and it says why, with the words, beside the button that removes it');
