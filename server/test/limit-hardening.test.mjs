@@ -10,6 +10,9 @@ import { prune } from '../lib/push-alerts.mjs';
 import { realPanel } from './helpers/real-panel.mjs';
 import { resetLabels, RESET_BELOW_PCT, NO_RESET_KEEP_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, REPEAT_MS, SESSION_STEPS, WEEKLY_STEPS } from '../lib/limit-warnings.mjs';
 
+// Every session step rings here (the default is limit-session-push.test.mjs's).
+const ALL = { limitWarnings: { sessionPush: 'all' } };
+
 const at = (...parts) => new Date(...parts).getTime();
 const iso = t => new Date(t).toISOString();
 const T0 = at(2026, 10, 17, 9, 0);
@@ -86,7 +89,7 @@ test('prune: a key that names its window is kept until that reset through any re
 test('with no reset time, the next window still warns: a low reading between the two forgets the key, and what it owed', async () => {
   const h = harness();
   const { calls, send } = legs([miss('aa'), lands]);
-  const run = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: null }]), config: {}, now, ...h, send });
+  const run = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: null }]), config: ALL, now, ...h, send });
   assert.equal((await run(82, T0)).sent, 1);
   assert.deepEqual(Object.keys(h.store[LIMIT_STATE].owed), [NO_RESET_80]);
   // An hour on the window has reset; two hours on the new one is high. Both inside
@@ -102,7 +105,7 @@ test('with no reset time, the next window still warns: a low reading between the
 
 test('a low reading from a panel that is not current forgets nothing', async () => {
   const h = harness({ [NO_RESET_80]: T0 });
-  await runNotifier({ snapshot: snapshot([{ label: SESSION, pct: 3, resetsAt: null }], 'stale'), config: {}, now: T0 + 60e3, ...h, send: async () => ({ sent: true }) });
+  await runNotifier({ snapshot: snapshot([{ label: SESSION, pct: 3, resetsAt: null }], 'stale'), config: ALL, now: T0 + 60e3, ...h, send: async () => ({ sent: true }) });
   assert.deepEqual(toldKeys(h.store), [NO_RESET_80]);
 });
 
@@ -116,7 +119,7 @@ test('a missed device is tried again no sooner than four minutes after the try b
   assert.ok(DEVICE_RETRY_GAP_MS < 5 * 60e3, 'under the notifier\'s own five minutes, so each of its ticks may try');
   const h = harness();
   const { calls, send } = legs([miss('aa'), miss('aa'), lands]);
-  const run = now => runNotifier({ snapshot: sessionAt(81), config: {}, now, ...h, send });
+  const run = now => runNotifier({ snapshot: sessionAt(81), config: ALL, now, ...h, send });
   await run(T);
   assert.deepEqual(h.store[LIMIT_STATE].owed, { [KEY80]: { passes: 0, missed: ['aa'], at: T } });
   // A pass ten seconds later (one follows each usage poll), and one a millisecond short.
@@ -143,7 +146,7 @@ test('passes seconds apart never use up the three tries: they span at least twel
   const tries = [];
   for (let now = T; now <= T + 20 * 60e3; now += 15e3) {
     const before = calls.length;
-    await runNotifier({ snapshot: sessionAt(81), config: {}, now, ...h, send, log: () => {} });
+    await runNotifier({ snapshot: sessionAt(81), config: ALL, now, ...h, send, log: () => {} });
     if (calls.length > before) tries.push(now - T);
   }
   assert.deepEqual(tries, [0, 1, 2, 3].map(n => n * DEVICE_RETRY_GAP_MS), 'the telling, then three tries four minutes apart');
@@ -159,7 +162,7 @@ test('a debt\'s time is read strictly: a number not ahead of now, else 0, long a
   for (const stored of [undefined, T + 3600e3]) {
     const h = harness({ [KEY80]: T - 60e3, ...debt(stored) });
     const { calls, send } = legs([miss('aa')]);
-    const out = await runNotifier({ snapshot: sessionAt(81), config: {}, now: T, ...h, send });
+    const out = await runNotifier({ snapshot: sessionAt(81), config: ALL, now: T, ...h, send });
     assert.equal(out.retried, 1, String(stored));
     assert.deepEqual(calls.map(c => [c.devicesOnly, c.only]), [[true, ['aa']]]);
     assert.deepEqual(h.store[LIMIT_STATE].owed, { [KEY80]: { passes: 1, missed: ['aa'], at: T } });
@@ -171,7 +174,7 @@ test('a debt\'s time is read strictly: a number not ahead of now, else 0, long a
 test('when the higher step is told, what the lower step still owed is dropped: no later try says less than was already said', async () => {
   const h = harness();
   const { calls, send } = legs([miss('aa'), lands]);
-  const run = (pct, now) => runNotifier({ snapshot: sessionAt(pct), config: {}, now, ...h, send });
+  const run = (pct, now) => runNotifier({ snapshot: sessionAt(pct), config: ALL, now, ...h, send });
   await run(81, T);
   assert.deepEqual(Object.keys(h.store[LIMIT_STATE].owed), [KEY80]);
   // A minute later, inside the gap, the session passes 95%: told whole, to every device.
@@ -189,7 +192,7 @@ test('when the higher step is told, what the lower step still owed is dropped: n
 test('the higher step owes on its own when it misses a device too; one that was not told leaves the lower step\'s debt alone', async () => {
   const h = harness();
   const { calls, send } = legs([miss('aa'), { alertOk: false, ...miss('aa', 'bb') }, miss('bb')]);
-  const run = (pct, now) => runNotifier({ snapshot: sessionAt(pct), config: {}, now, ...h, send });
+  const run = (pct, now) => runNotifier({ snapshot: sessionAt(pct), config: ALL, now, ...h, send });
   await run(81, T);
   // The 95% telling lands nowhere: it is not told, and stays to be told whole.
   assert.equal((await run(96, T + 60e3)).sent, 0);

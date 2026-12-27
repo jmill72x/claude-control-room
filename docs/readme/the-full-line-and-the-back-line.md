@@ -18,6 +18,8 @@ heard. Two more lines close that gap (board 1e2d7926, Ultron's 11-19 M5; the cod
   `#pepper`: the poster (`discord-post --agent jarvis`) posts to the feed the lead's own
   routines post to, through that feed's webhook in the Keychain (`FEEDS` in
   `server/notify.mjs` allows `pepper` and `jarvis`; any other name posts to `#pepper`).
+  With `limitWarnings.sessionPush` set to `none` the session's goes to `#jarvis` alone, and the
+  back line below rings nobody for it (the section above; the lead's event still goes).
   **No event to the lead:** he is the one at the limit, and the line is not in a step
   line's shape, which is what the event check takes.
 - **Once per window, like a step.** It is the 100 step of the warning keys

@@ -398,6 +398,9 @@ export async function sendFeedAlertOnce(opts) {
 // Its device copy is left out (sendAlert's `covered`) when the entry says its own push
 // reached the devices (`entry.covered`, collectors/notifier.mjs: a limit warning), or when
 // `covered(entry)` does (lib/alert-covered.mjs: sessions waiting on cards already pushed).
+//
+// An entry that is to ring nobody (`quiet`, lib/push-alerts.mjs: a session's line) goes to its
+// feed alone: no ntfy, which rings a phone too, and no device copy (entrySender covers it).
 export const NOTIFIER_FORGET_MS = 60 * 60 * 1000;
 const NOTIFIER_NOT_SENT = new Set();
 const NOTIFIER_TRIED = new Map();
@@ -408,7 +411,7 @@ export const entryAlert = ({ topic, send = sendAlert, logError = console.error, 
   for (const [key, at] of tried) if (!(now - at < NOTIFIER_FORGET_MS)) { tried.delete(key); notSent.delete(key); }
   const logKey = entryLogKey(entry?.keys);
   if (logKey !== null) tried.set(logKey, now);
-  const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true, ...(entry.devices ? { counter: null } : {}) }); // (a limit line is counted by its sender)
+  const result = await send({ topic: entry.quiet === true ? null : topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true, ...(entry.devices ? { counter: null } : {}) }); // (a limit line is counted by its sender)
   if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError, logKey, notSent })) return { ...result, sent: true, maybe: true };
   return result;
 };

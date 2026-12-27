@@ -1,5 +1,5 @@
 import { RECOVER_LINE } from './recover-command.mjs';
-import { KIND as LIMIT_STEP, ruleFor, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
+import { KIND as LIMIT_STEP, ruleFor, rings, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { NTFY } from './ntfy-note.mjs';
 import { SERVICE_DOWN_ALERT_MS } from './alerts.mjs';
 import { GATE_KIND, GATE_WORDS, NOT_READ_KEY } from './usage-gate.mjs';
@@ -44,7 +44,9 @@ export const LEAD_DOWN_WORDS = 'Jarvis is not running (down for 5 minutes).';
 const isLeadDown = a => a.kind === 'service' && a.key.startsWith('service:session:');
 const anyOther = n => `${n} item${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} attention`;
 
-export function pushableFrom(alerts) {
+// `sessionPush` says which of the session's lines ring a device (lib/limit-warnings.mjs,
+// sessionPushOf); not given, all of them.
+export function pushableFrom(alerts, { sessionPush = 'all' } = {}) {
   const keyed = (alerts ?? []).filter(a => typeof a?.key === 'string' && a.key);
   const out = [];
 
@@ -55,7 +57,9 @@ export function pushableFrom(alerts) {
     // The board's size step carries the lower steps it passed that day (lib/alerts.mjs),
     // so they are recorded as told with it and a fall back to one isn't told again.
     const covers = a.kind === 'board' ? coversOf(a) : [];
-    out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
+    // The session heading past its limit says less than being at it, so it rings only with `all`.
+    const quiet = a.kind === 'projection' && !rings(a.key.slice('projection:'.length), null, sessionPush);
+    out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind], ...(quiet ? { quiet: true } : {}) });
   }
 
   // That the readings have stopped goes to the paired devices too (board 4a8037e0): the
@@ -67,10 +71,13 @@ export function pushableFrom(alerts) {
   // A limit warning: its words are the usage panel's own numbers, so they go out as
   // written, and to the paired devices too (`devices`; collectors/notifier.mjs). It
   // carries the keys of the steps it has passed, so each is told once. The full line
-  // (`feed: 'jarvis'`) is posted to #jarvis in place of #pepper (notify.mjs).
+  // (`feed: 'jarvis'`) is posted to #jarvis in place of #pepper (notify.mjs). One that is
+  // to ring nobody is `quiet` in place of `devices`: it is posted to its feed and no more.
   for (const a of keyed.filter(a => a.kind === LIMIT_STEP)) {
     const covers = (Array.isArray(a.covers) ? a.covers : []).filter(k => typeof k === 'string' && k);
-    out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: a.feed === 'jarvis' ? NTFY.limitFull : NTFY.limit, devices: true, ...(a.feed === 'jarvis' ? { feed: 'jarvis' } : {}) });
+    const step = keyParts(a.key);
+    const heard = rings(step?.label, step?.step, sessionPush) ? { devices: true } : { quiet: true };
+    out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: a.feed === 'jarvis' ? NTFY.limitFull : NTFY.limit, ...heard, ...(a.feed === 'jarvis' ? { feed: 'jarvis' } : {}) });
   }
 
   // The lead's session down for five minutes (lib/alerts.mjs: kind `service`, key

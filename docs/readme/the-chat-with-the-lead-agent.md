@@ -649,7 +649,8 @@ drops a verdict for a request that is no longer open.
   minutes without the channel's heartbeat (counted from the server's start when there was
   none), and again only after it has come back. **One push carries numbers: a limit
   warning** (2026-11-17, see "Limit warnings" under "Push notifications"), such as "Claude
-  session at 80%, resets 5:30 pm", sent by the notifier to every device at once, urgent
+  week (all models) at 90%, resets Mon 7:00 pm" (the session's own, below its full line, only when
+  `limitWarnings.sessionPush` is `all`), sent by the notifier to every device at once, urgent
   (`Urgency: high`, `Topic: jos-at-limit`; it was `jos-limit` until 2026-12-15, and Apple
   refused every one with 400, see "Push Topics" under "Push notifications"), whether or
   not it is looking and at any hour; a

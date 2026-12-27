@@ -209,7 +209,7 @@ async function limitRuns({ off, own, leg = DELIVERED, passes = 2 }) {
     alert: entryAlert({ topic: null, logError: () => {}, send: a => sendAlert({ ...a, log: () => {}, ntfy: async () => ({ sent: false, reason: 'no topic configured' }), discord: async () => { posts.push(a.message); return off ? KEPT : POSTED; }, switchedOff: () => off, devices: async x => { copies.push(x); return leg; } }) })
   });
   for (let i = 0; i < passes; i++) {
-    await runNotifier({ snapshot: usage(80), config: { warnThreshold: 85 }, now: at(2026, 10, 17, 14, 5 * i), send, log: () => {}, readSent: async () => ({ ...store }), writeSent: async next => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, next); } });
+    await runNotifier({ snapshot: usage(80), config: { warnThreshold: 85, limitWarnings: { sessionPush: 'all' } }, now: at(2026, 10, 17, 14, 5 * i), send, log: () => {}, readSent: async () => ({ ...store }), writeSent: async next => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, next); } });
   }
   return { pushes: pushes.length, copies: copies.length, posts: posts.length };
 }

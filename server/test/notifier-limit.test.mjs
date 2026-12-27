@@ -39,7 +39,8 @@ const at = (...parts) => new Date(...parts).getTime();
 const W1 = at(2026, 10, 17, 17, 30), W2 = at(2026, 10, 17, 22, 30);
 const iso = t => new Date(t).toISOString();
 const sessionAt = (pct, reset = W1) => base([{ label: 'Current session', pct, resetsAt: iso(reset) }]);
-const cfg85 = { warnThreshold: 85 };
+// Every step rings here; which of the session's do by default is limit-session-push.test.mjs's.
+const cfg85 = { warnThreshold: 85, limitWarnings: { sessionPush: 'all' } };
 
 test('the session limit warns at 80% and again at 95%, once each per window; the next window warns anew', async () => {
   const h = harness();

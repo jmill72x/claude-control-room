@@ -1,7 +1,7 @@
 import { buildAlerts } from '../lib/alerts.mjs';
 import { pushableFrom, newKeys, prune, observableSources } from '../lib/push-alerts.mjs';
 import { applyAcks } from '../lib/acks.mjs';
-import { limitWarnings, keyParts, mayTell, ruleFor, backFrom, fullNow, DAY_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, RESET_BELOW_PCT, FULL_STEP, BACK_TEXT, mayTellNotRead } from '../lib/limit-warnings.mjs';
+import { limitWarnings, keyParts, mayTell, ruleFor, backFrom, fullNow, DAY_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, RESET_BELOW_PCT, FULL_STEP, BACK_TEXT, mayTellNotRead, sessionPushOf, rings } from '../lib/limit-warnings.mjs';
 import { NOT_READ_KEY } from '../lib/usage-gate.mjs';
 import { oneLine } from '../lib/chat-events.mjs';
 
@@ -52,6 +52,9 @@ const deviceLeg = r => ({
 // with Discord switched off sendAlert does not ping them a second time about it. Only when it
 // reached one and missed none (a push that threw reached none): otherwise the alert's own
 // device copy goes too, and `copied` says that a device took that one.
+//
+// A session's line that is to ring nobody (`quiet`, lib/push-alerts.mjs) has no push of its
+// own, and its alert goes as covered too: else the device copy would ring for it after all.
 export const entrySender = ({ alert, devices = null, log = console.error }) => async entry => {
   let leg = deviceLeg(null);
   if (entry?.devices && devices) {
@@ -64,7 +67,7 @@ export const entrySender = ({ alert, devices = null, log = console.error }) => a
   }
   if (entry?.devicesOnly) return { sent: leg.reached > 0, devices: leg };
   let result;
-  const covered = leg.reached > 0 && leg.missed.length === 0;
+  const covered = entry?.quiet === true || (leg.reached > 0 && leg.missed.length === 0);
   try { result = await alert(covered ? { ...entry, covered: true } : entry); } catch (err) { result = { sent: false, reason: err?.message ?? String(err) }; }
   return entry?.devices ? { ...result, sent: Boolean(result?.sent || leg.reached > 0), devices: leg, ...(result?.devices?.delivered === true ? { copied: true } : {}) } : result;
 };
@@ -165,9 +168,14 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   const unsentKeys = new Set(newKeys(alerts, alreadySent));
 
   let sent = 0, skipped = 0, capped = 0, retried = 0;
-  for (const entry of pushableFrom(told)) {
-    // A limit warning (`entry.devices`): its key says which limit and step it is.
-    const warning = entry.devices ? keyParts(entry.keys[0]) : null;
+  const sessionPush = sessionPushOf(config);
+  for (const entry of pushableFrom(told, { sessionPush })) {
+    // A limit warning (`entry.devices`, or `entry.quiet` when it rings nobody): its key says
+    // which limit and step it is. (A projection can be quiet too; its key names no step.)
+    const warning = entry.devices || entry.quiet ? keyParts(entry.keys[0]) : null;
+    // What rings nobody is owed to nobody. A debt can be there from before a restart, when the
+    // setting said otherwise; a later try would ring for the step after all.
+    if (entry.quiet) for (const k of entry.keys) delete limitState.owed[k];
     // Or the line that the readings have stopped: its own cap, the same later tries.
     const notRead = entry.keys[0] === NOT_READ_KEY;
     // A grouped cron entry carries several keys; it is new if ANY of them is.
@@ -224,7 +232,8 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   // backFrom), read from this pass's current panel only, one fixed line to the devices
   // (no ntfy and no #pepper: the full line's #jarvis post is the record) and one event
   // to the lead. A panel that is not current has no readings here (okOnly), so it says
-  // nothing either way.
+  // nothing either way. When none of those limits' full lines was to ring a device, the back
+  // line doesn't either; the lead's event goes all the same.
   let back = 0;
   const backEntry = { keys: [], title: 'JarvisOS', message: BACK_TEXT, devices: true };
   if (limitState.back && now - limitState.back.at >= DEVICE_RETRY_GAP_MS) {
@@ -241,8 +250,9 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
     limitState.out = blocked ? Object.fromEntries(Object.entries(limitState.out).filter(([label]) => !dropped.includes(label))) : still;
     if (turned.length > 0 && Object.keys(still).length === 0 && !blocked) {
       back = 1;
-      let result;
-      try { result = await send({ ...backEntry, devicesOnly: true, only: null }); } catch { result = { devices: { failed: true } }; }
+      const heard = turned.some(label => rings(label, FULL_STEP, sessionPush));
+      let result = null;
+      if (heard) try { result = await send({ ...backEntry, devicesOnly: true, only: null }); } catch { result = { devices: { failed: true } }; }
       const owes = owedAfter(result);
       limitState.back = owes ? { passes: 0, missed: owes.missed, at: now } : null;
       let lead = 'none';
@@ -250,7 +260,8 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
         try { lead = (await limitReset())?.status ?? 'unknown'; } catch (err) { lead = 'failed'; log(`events: the limit-reset event failed (${err?.message ?? err})`); }
       }
       const d = result?.devices ?? {};
-      log(`push: back under the limit; the line went to ${Number.isInteger(d.reached) ? d.reached : 0} of ${Number.isInteger(d.tried) ? d.tried : 0} devices${d.failed ? ' (the push failed)' : ''}, the lead's event: ${lead}`);
+      const went = heard ? `the line went to ${Number.isInteger(d.reached) ? d.reached : 0} of ${Number.isInteger(d.tried) ? d.tried : 0} devices${d.failed ? ' (the push failed)' : ''}` : 'no push, by limitWarnings.sessionPush';
+      log(`push: back under the limit; ${went}, the lead's event: ${lead}`);
     }
   }
 

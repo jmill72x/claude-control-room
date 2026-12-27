@@ -4,7 +4,8 @@
 // is high and reached only ntfy and #pepper. These are the steps that reach the paired
 // devices too (lib/chat-push.mjs) and the lead (lib/events.mjs): the session limit at
 // 80% and at 95%, each weekly limit at 90%. One alert per limit, named by the highest
-// step it has reached, so a jump past two steps is one message.
+// step it has reached, so a jump past two steps is one message. (Which of the session's
+// lines ring a device is config's to say, by default only the full one: sessionPushOf.)
 //
 // Each step is told once per window. The key holds the window's reset time, and the
 // notifier keeps a told key until that time has passed (lib/push-alerts.mjs, prune),
@@ -91,6 +92,24 @@ export function keyParts(key) {
   return m ? { label: m[1], step: Number(m[2]), window: m[3] === '-' ? null : Number(m[3]) } : null;
 }
 export const keyWindow = key => keyParts(key)?.window ?? null;
+
+// ---- which of the session's lines ring a device (config's `limitWarnings.sessionPush`) ----
+//
+// A session runs out and comes back several times a day, so by default only its full line
+// rings (`full`). `all` rings at every step and for the line that the session is projected to
+// run out (lib/alerts.mjs), `none` for nothing of the session's. The value moves the push
+// alone: the lead's event, the feed, the alert bar and every other limit are as they were.
+// Something set that is none of the three is `all`: a slip must not silence anything.
+export const SESSION_PUSH = Object.freeze(['all', 'full', 'none']);
+export function sessionPushOf(config) {
+  const own = config?.limitWarnings === undefined ? {} : config.limitWarnings;
+  if (own === null || typeof own !== 'object' || Array.isArray(own)) return 'all';
+  if (own.sessionPush === undefined) return 'full';
+  return SESSION_PUSH.includes(own.sessionPush) ? own.sessionPush : 'all';
+}
+// Whether a limit's line at this step (null: its projection) goes to a device.
+export const rings = (label, step, sessionPush) =>
+  label !== SESSION_LABEL || (sessionPush !== 'none' && (sessionPush !== 'full' || step === FULL_STEP));
 
 // ---- the backstop (the notifier keeps the list; collectors/notifier.mjs) ----
 //

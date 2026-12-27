@@ -13,6 +13,9 @@ import { prune } from '../lib/push-alerts.mjs';
 import { realPanel } from './helpers/real-panel.mjs';
 import { RESET_BELOW_PCT, REPEAT_MS, limitWarnings } from '../lib/limit-warnings.mjs';
 
+// Every session step rings here (the default is limit-session-push.test.mjs's).
+const ALL = { limitWarnings: { sessionPush: 'all' } };
+
 const at = (...parts) => new Date(...parts).getTime();
 const iso = t => new Date(t).toISOString();
 const T0 = at(2026, 9, 19, 10, 30);              // the telling
@@ -123,7 +126,7 @@ test('a dip that stays over the mark is still one telling', async () => {
 test('a low reading from a panel that is not current forgets nothing, and neither does a failed one', async () => {
   for (const status of ['stale', 'unavailable']) {
     const h = harness({ [WEEK90]: T0, [KEY80]: T0 });
-    await runNotifier({ snapshot: snapshot([{ label: WEEK, pct: 0, resetsAt: iso(WEEK_END) }, { label: SESSION, pct: 0, resetsAt: null }], status), config: {}, now: T0 + 60e3, ...h, send: async () => ({ sent: true }) });
+    await runNotifier({ snapshot: snapshot([{ label: WEEK, pct: 0, resetsAt: iso(WEEK_END) }, { label: SESSION, pct: 0, resetsAt: null }], status), config: ALL, now: T0 + 60e3, ...h, send: async () => ({ sent: true }) });
     assert.deepEqual(toldKeys(h.store).sort(), [KEY80, WEEK90].sort(), status);
   }
 });
@@ -132,7 +135,7 @@ test('what a forgotten key still owed a device goes with it, and the new telling
   const h = harness();
   const script = [{ sent: true, devices: { tried: 1, reached: 0, missed: ['aa'] } }, { sent: true, devices: { tried: 1, reached: 1, missed: [] } }];
   const { calls, send } = sender(() => script.shift() ?? { sent: true, devices: { tried: 0, reached: 0, missed: [] } });
-  const run = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: iso(W1) }]), config: {}, now, ...h, send });
+  const run = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: iso(W1) }]), config: ALL, now, ...h, send });
   await run(82, T0);
   assert.deepEqual(Object.keys(h.store[LIMIT_STATE].owed), [KEY80]);
   await run(2, T0 + 60e3);
@@ -146,7 +149,7 @@ test('what a forgotten key still owed a device goes with it, and the new telling
 test('the backstop still holds after an early reset: a climb back inside 30 minutes waits for its room, and is told then', async () => {
   const h = harness();
   const { calls, send } = sender();
-  const run = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: iso(W1) }]), config: {}, now, ...h, send });
+  const run = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: iso(W1) }]), config: ALL, now, ...h, send });
   await run(81, T0);
   await run(1, T0 + 5 * 60e3);
   const soon = await run(84, T0 + REPEAT_MS - 1);
@@ -157,7 +160,7 @@ test('the backstop still holds after an early reset: a climb back inside 30 minu
   // A higher step is never held by that cap.
   const h2 = harness();
   const two = sender();
-  const run2 = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: iso(W1) }]), config: {}, now, ...h2, send: two.send });
+  const run2 = (pct, now) => runNotifier({ snapshot: snapshot([{ label: SESSION, pct, resetsAt: iso(W1) }]), config: ALL, now, ...h2, send: two.send });
   await run2(81, T0);
   await run2(1, T0 + 5 * 60e3);
   assert.equal((await run2(96, T0 + 10 * 60e3)).sent, 1);

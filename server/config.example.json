@@ -1,5 +1,6 @@
 {
   "warnThreshold": 85,
+  "limitWarnings": { "sessionPush": "full" },
   "showAlertBanner": true,
   "allowedHosts": ["example-host.example-tailnet.ts.net"],
   "hostCheck": "log",

@@ -12,6 +12,27 @@ minutes left. So the limits now have warning steps of their own, and these reach
   below). They are fixed in the code, apart from `warnThreshold`, which still colours the bars and
   writes the alert bar's line but no longer pushes for these limits (it would land between
   the steps and say the same thing).
+- **Which of the session's lines ring a device** (since 2026-12-26). `limitWarnings.sessionPush`
+  in `config.json`, read at start (`sessionPushOf` and `rings` in `server/lib/limit-warnings.mjs`,
+  tested in `server/test/limit-session-push.test.mjs`):
+
+  | Value | Each step under full, and its projection | Full | Back under the limit |
+  |---|---|---|---|
+  | `full`, and when nothing is set | no push | push | push |
+  | `all` | push | push | push |
+  | `none` | no push | no push | no push, unless the week was full too |
+
+  - **Anything set that is none of the three is `all`,** so a slip rings too often and never too little.
+  - **The push alone is left out.** The step still goes to its feed and makes the lead's event, and the alert
+    bar is as it was. ntfy is left out with it, since that rings a phone as well, and so is the device copy an alert gets while
+    Discord is off.
+  - **The projection** is the line `Current session projected to reach 140% by reset …`. It never had a push of its own
+    and makes no event, so what is left out is ntfy and the device copy.
+  - **It counts as told, and is owed to no device,** so no later try sends it. What was still owed for such a step
+    from before a restart is dropped.
+  - **The weekly limits and their projections are not touched,** nor is "the readings have stopped".
+
+  The rest of this section, and its examples of the session, say what holds for a line that does ring.
 - **Where a warning goes.** Three places: (1) a **Web Push to every paired device**
   (`limitWarning` in `server/lib/chat-push.mjs`; see "Web Push" under the chat), urgent,
   at any hour, which is the one that reaches the phone; (2) ntfy and `#pepper`, like any
