@@ -68,6 +68,9 @@ No usable answer sends nobody to the Mac at once: only after three looks, a minu
 release folder changed around them, whether they passed or not. Its record does not tell them apart (only the release tool's own log does), so the page and
 the lead's event name all four and never say that a test failed.
 
+One of the four has a code of its own, `tests-slow`: its tests were not done after 60 minutes, so it stopped by itself. The page and the event know it; a script
+that does not send it yet goes on saying `tests`. A code the page does not know shows no reason, only where it stopped and that nothing moved.
+
 **A command to look with.** Where the card says that it needs the owner at the mini, or that the test start failed, it has one command under the
 words, with [the chat's own Copy](copy-a-command-paste-its-result.md): `release-pin --status`. It changes nothing, and prints the repair line itself
 when one applies. There is no other command on the card; a way back is the lead's to send. When a release from before and the

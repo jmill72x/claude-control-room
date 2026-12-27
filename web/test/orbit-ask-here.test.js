@@ -246,7 +246,7 @@ test('the sheet says that an approval card waits behind it, and where it is', ()
   assert.deepEqual(cardsBehind({ waits: [w(true)], inChat: 0 }), none);
   assert.deepEqual(cardsBehind({ waits: [w(true, { answer: { state: 'sent' } })], inChat: null }), none, 'his answer is on its way');
   const sheet = src('orbit/IdName.jsx');
-  assert.match(sheet, /\{approvals !== null && <div className="o-idsheet-ok"><ApprovalLine text=\{approvals\} onShow=\{once\(\(\) => \{ shut\(\); onApprovals\(\); \}\)\} \/><\/div>\}\n {6}<\/div>\n {4}<\/dialog>/);
+  assert.match(sheet, /\{approvals !== null && <div className="o-idsheet-ok"><ApprovalLine text=\{approvals\} onShow=\{once\(\(\) => \{ shut\(\); onApprovals\(\); \}\)\} \/><\/div>\}\n {6}<\/Question><\/div>\n {4}<\/dialog>/);
   assert.match(sheet, /if \(\/\^open-\/\.test\(String\(e\.data\?\.type\)\)\) closeName\(\);/);
   const app = src('orbit/OrbitApp.jsx');
   // One that waits for his Face ID too, for as long as Chat draws it (machine-ask.js, askCard).

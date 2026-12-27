@@ -60,6 +60,8 @@ export const CODE_WORDS = Object.freeze({
   // One code for four ends (jarvis/release.py, pin), and in the last the tests may have passed: only
   // release-pin's own log tells them apart.
   tests: "It stopped at its tests: one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran. This page can't tell which; Jarvis can look it up.",
+  // From a newer script: the clock alone ended them.
+  'tests-slow': 'Its tests were not done after 60 minutes, so it stopped by itself.',
   'pin-refused': 'The release tool refused it.',
   move: 'The move itself did not end clean.',
   chat: "The chat's code could not be updated.",

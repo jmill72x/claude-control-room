@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { askHere, askShape } from '../lib/orbit/ask-here.js';
 import { QUESTION_HOLD_MS } from '../lib/orbit/answers.js';
-import { questionTexts } from '../lib/orbit/id-names.js';
+import { askTexts } from '../lib/orbit/id-names.js';
 import { SETTLE_MS } from '../lib/orbit/plain-words.js';
 import { shortDay } from '../lib/orbit/put-off.js';
 import { AnswerBox } from './AnswerBox.jsx';
 import { Linked } from './Linked.jsx';
-import { Question } from './IdName.jsx';
-import { askWords, useNamesSaid } from './idNames.js';
+import { Question, useNear } from './IdName.jsx';
+import { useNamesSaid } from './idNames.js';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
 import { proven } from './proven.js';
@@ -36,7 +36,9 @@ const BUTTONS = el => el.querySelectorAll('button, textarea');
 export function AskHere({ id, item, answers, now, flat = false }) {
   const here = askHere(answers.state, id, item, now);
   const place = usePlace(QUESTION_HOLD_MS, BUTTONS);
-  const named = useNamesSaid(askWords(null, here.card));
+  const texts = here.card ? askTexts(null, here.card) : [];
+  const near = useNear();
+  const named = useNamesSaid([...texts, ...near].join('\n'));
   const fresh = useHeld(`${askShape(here)} ${named}`, SETTLE_MS, { first: here.mode !== null });
   const moved = fresh || place.held;
   const question = useRef(null);
@@ -81,7 +83,7 @@ export function AskHere({ id, item, answers, now, flat = false }) {
     question.current.focus({ preventScroll: true });
   };
   return (
-    <section className="o-here" aria-label="It asks you"><Question texts={questionTexts(card)}>
+    <section className="o-here" aria-label="It asks you"><Question texts={texts}>
       {settle}
       <div className="o-here-q" ref={question} tabIndex={-1}>
         <h4 className="o-mono o-wcard-h">{card.answer.task ? 'What you do' : 'The question'}</h4>

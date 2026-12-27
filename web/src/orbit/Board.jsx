@@ -16,9 +16,10 @@ import { RemindMe } from './RemindMe.jsx';
 import { Bell } from './Bell.jsx';
 import { SETTLE_MS, asks, moreMark, opening } from '../lib/orbit/plain-words.js';
 import { ItemWords } from './PlainWords.jsx';
-import { Named } from './IdName.jsx';
+import { Named, Question } from './IdName.jsx';
+import { askTexts } from '../lib/orbit/id-names.js';
 import { AskHere } from './AskHere.jsx';
-import { BOARD_ASKS } from '../lib/orbit/ask-here.js';
+import { BOARD_ASKS, askCard } from '../lib/orbit/ask-here.js';
 import { BoardMoved, MovedTags } from './BoardMoved.jsx';
 import { useBoardMoved } from './useBoardMoved.js';
 import { CUT, addedIn } from '../lib/orbit/board-moved.js';
@@ -101,6 +102,8 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
   const dueId = domId(`${where}-due`, item.id);
   // Ask Jarvis (AskAbout.jsx): on every open card, one with an answer box in Needs you too.
   const ask = open ? askItem(item) : null;
+  // Its title and its words are read with the question in it, so they are compared with it.
+  const asked = open && BOARD_ASKS && answers?.state.can === true ? askCard(item) : null;
   const added = moved !== null && (open || tagged) ? addedIn(item, detail, moved.from) : null;
 
   const head = (
@@ -126,7 +129,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
   );
 
   return (
-    <article className={`o-card${done ? ' o-card-done' : ''}${open ? ' o-card-open' : ''}`}>
+    <Question texts={asked ? askTexts(title.text, asked, [detail]) : []}><article className={`o-card${done ? ' o-card-done' : ''}${open ? ' o-card-open' : ''}`}>
       {standalone
         ? <div className="o-card-head">{head}</div>
         : <button type="button" className="o-card-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{head}</button>}
@@ -180,7 +183,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           </div>
         </div>
       )}
-    </article>
+    </article></Question>
   );
 }
 

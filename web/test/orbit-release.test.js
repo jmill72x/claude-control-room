@@ -135,6 +135,14 @@ test('a stop at the tests is not called a failed test: the script has one code f
   for (const w of Object.values(CODE_WORDS)) assert.doesNotMatch(w, /^Its tests failed/);
 });
 
+test('a stop by the clock alone is said to be just that; the old code keeps its words, and one nobody knows has none', () => {
+  const of = code => releaseView(s({ card: null, ended: ended({ outcome: 'before', step: 'tests', code }) })).ended;
+  assert.deepEqual([of('tests-slow').title, of('tests-slow').why], ['Stopped at the tests. Nothing moved.', 'Its tests were not done after 60 minutes, so it stopped by itself.']);
+  assert.equal(of('tests-slow').line, null);
+  assert.match(of('tests').why, /^It stopped at its tests: one failed, they ran past/);
+  for (const code of ['tests-odd', 'tests-slow ', 'TESTS-SLOW', 'toString']) assert.deepEqual([of(code).title, of(code).why], ['Stopped at the tests. Nothing moved.', null], code);
+});
+
 test('before the restart, what is new already is said beside what is not', () => {
   const note = releaseView(s({ card: null, ended: ended() })).ended.restartNote;
   assert.match(note, /^Restart Jarvis when it suits you\. Until then/);

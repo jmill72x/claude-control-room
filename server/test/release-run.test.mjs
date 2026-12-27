@@ -736,7 +736,7 @@ test('a Mac that went down in the middle: dead whatever the pid is now, told onc
 });
 
 test('what a stop left is the script\'s to say: "nothing moved" takes a plain false for both, whatever the code or the step', () => {
-  for (const code of ['tests', 'chat', 'final', 'some-new-code', '']) {
+  for (const code of ['tests', 'tests-slow', 'chat', 'final', 'some-new-code', '']) {
     assert.equal(outcomeOf({ ending: 'stopped', code, moved: false, mini: false }), 'before', code);
     assert.equal(outcomeOf({ ending: 'stopped', code, moved: true, mini: false }), 'after', code);
     for (const f of [{ moved: null, mini: false }, { moved: false, mini: true }, { moved: true, mini: true }, { moved: false, mini: null }, { mini: false }, { moved: false }, {}]) assert.equal(outcomeOf({ ending: 'stopped', code, ...f }), 'mini', JSON.stringify(f));

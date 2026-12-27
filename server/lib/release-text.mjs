@@ -90,7 +90,7 @@ export const STUCK_PUSH = 'The release is stuck: it has been at the same step fo
 // ---- the lead's lines ----
 
 // The script's own codes, and nothing else, may be named to him.
-export const CODES = Object.freeze(['usage', 'busy', 'left-running', 'repo', 'origin', 'not-ahead', 'old-pin', 'pin-state', 'objects', 'ids', 'verdict', 'rolled-back', 'chat-version', 'chat-shape', 'instructions-edited', 'not-quiet', 'tests', 'pin-refused', 'move', 'chat', 'chat-slow', 'instructions', 'final', 'state', 'error', 'dry-failed', 'dry-untested', 'dry-slow']);
+export const CODES = Object.freeze(['usage', 'busy', 'left-running', 'repo', 'origin', 'not-ahead', 'old-pin', 'pin-state', 'objects', 'ids', 'verdict', 'rolled-back', 'chat-version', 'chat-shape', 'instructions-edited', 'not-quiet', 'tests', 'tests-slow', 'pin-refused', 'move', 'chat', 'chat-slow', 'instructions', 'final', 'state', 'error', 'dry-failed', 'dry-untested', 'dry-slow']);
 export const TELL_KINDS = Object.freeze(['started', 'done', 'stuck']);
 const ID = /^[0-9a-f]{16}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -120,11 +120,15 @@ const TOLD = Object.freeze({
   mini: 'stopped in the move, or where the pin is not as it must be: it needs the owner at the machine. No restart.',
   unstarted: 'the script never wrote that it began. Nothing was changed.'
 });
-// The script has one code for four ends of its tests; the page says the same four.
-const TESTS_CODE = " (one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran: release-pin's log says which)";
+// The script has one code for four ends of its tests, and the page says the same four. A newer script names one
+// of them by itself: the 60 minutes.
+const CODE_NOTE = Object.freeze({
+  tests: " (one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran: release-pin's log says which)",
+  'tests-slow': ' (its tests were not done after 60 minutes, so it stopped by itself)'
+});
 export function releaseText(c) {
   const what = `commit ${c.commit}, run ${c.id}`;
   if (c.kind === 'started') return `release-started: at ${clockTime(c.at)} the owner started a release of jarvis with Face ID in JarvisOS (${what})${c.finishing ? ', to finish one that had moved already' : ''}. Until release-done: start no agent, land nothing, unload no job. ${NO_REQUEST}`;
   if (c.kind === 'stuck') return `release-stuck: the release (${what}) has been at step ${c.step} for a long time, seen at ${clockTime(c.at)}. Nothing stopped it. ${NO_REQUEST}`;
-  return `release-done: at ${clockTime(c.at)} the release (${what}) ended${c.cut ? ', cut off' : ''}: ${TOLD[c.outcome]}${c.step === null ? '' : ` Step: ${c.step}.`}${c.code === null ? '' : ` Code: ${c.code}${c.code === 'tests' ? TESTS_CODE : ''}.`} ${NO_REQUEST}`;
+  return `release-done: at ${clockTime(c.at)} the release (${what}) ended${c.cut ? ', cut off' : ''}: ${TOLD[c.outcome]}${c.step === null ? '' : ` Step: ${c.step}.`}${c.code === null ? '' : ` Code: ${c.code}${CODE_NOTE[c.code] ?? ''}.`} ${NO_REQUEST}`;
 }

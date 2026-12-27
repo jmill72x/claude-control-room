@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NAMES_ON, NAME_MAX, LOOKS_MAX, createNames, laneWord, numberPieces, numbersIn, numbersOf, questionNumbers, questionTexts, shortTitle, spoken, withNumbers } from '../src/lib/orbit/id-names.js';
+import { NAMES_ON, NAME_MAX, LOOKS_MAX, createNames, laneWord, numberPieces, numbersIn, numbersOf, questionNumbers, questionTexts, askTexts, shortTitle, spoken, withNumbers } from '../src/lib/orbit/id-names.js';
 import { nameSheet, LOOKING, UNREAD, GONE } from '../src/lib/orbit/name-sheet.js';
 import { plainCopy } from '../src/lib/orbit/plain-copy.js';
 import { parseMarkdown, MD_MAX_INPUT } from '../src/lib/orbit/markdown.js';
@@ -259,8 +259,8 @@ test('a question\'s words: names in every list, to tap on an open card alone', (
 test('a name that comes in late makes the answer\'s buttons wait, and never takes "read it again" away', () => {
   assert.match(src('idNames.js'), /export function useNamesHold\(text, hold, on\) \{\n {2}const said = useNamesSaid\(text\);\n {2}const was = useRef\(said\);\n {2}useLayoutEffect\(\(\) => \{\n {4}if \(was\.current === said\) return;\n {4}was\.current = said;\n {4}if \(on\) hold\(\);/);
   // hold() settles a reworded question, so a card that has one is left out.
-  assert.ok(src('Waiting.jsx').includes("useNamesHold(card.itemId === null ? '' : askWords(card.title, card), () => holdItem(card.answer.item), open && answered?.mode === 'ask' && answered.reworded === null);"));
-  assert.match(src('QuestionRun.jsx'), /const named = useNamesHold\(askWords\(view\.title, null, shownTexts\), \(\) => hold\(id\), id !== null\);/);
+  assert.ok(src('Waiting.jsx').includes("useNamesHold(card.itemId === null ? '' : [...texts, ...near].join('\\n'), () => holdItem(card.answer.item), open && answered?.mode === 'ask' && answered.reworded === null);"));
+  assert.match(src('QuestionRun.jsx'), /const named = useNamesHold\(shownTexts\.join\('\\n'\), \(\) => hold\(id\), id !== null\);/);
   assert.match(src('QuestionRun.jsx'), /useSettled\(`\$\{pick\.letter\} \$\{pick\.lead\} \$\{pick\.text\} \$\{named\}`\)/);
   assert.match(src('AskHere.jsx'), /useHeld\(`\$\{askShape\(here\)\} \$\{named\}`, SETTLE_MS,/);
   assert.match(src('Picks.jsx'), /useHeld\(`\$\{moves\} \$\{view\.shape\} \$\{named\}`\)/);
@@ -275,11 +275,19 @@ test('two items that would read the same in one question both keep their numbers
   const all = [A, B, K];
   assert.deepEqual(all.map(x => s.names.get(x, all)?.title ?? x), [A, B, 'Clear the gutter'], 'as shown: after the cut, and capitals or not');
   assert.deepEqual([s.names.get(A, [A, K]).title, s.names.get(A, [A, A]).title, s.names.get(A).title], Array(3).fill(s.names.get(A).title), 'without the other, twice the same one, and where a tap tells');
-  // What shows as nothing, and letters that only look like others, tell nobody anything.
+  // What shows as nothing, and the same letter written another way, tell nobody anything. (Letters of another
+  // alphabet that only look alike do pass as different.)
   const same = (one, two) => { s.names.setBoard([item(ID(A), 'idea', one), item(ID(B), 'idea', two)]); return s.names.get(A, [A, B]) === null && s.names.get(B, [A, B]) === null; };
   assert.ok(same('Oil the bench', `Oil${cp(0x200b)} the   bench `));
   assert.ok(same('Oil the caf\u00e9 bench', 'oil the cafe\u0301 bench'));
   assert.ok(!same('Oil the bench, one', 'Oil the bench, two'));
+});
+
+test('an archived item without a title is named by its first words, compared or not', async () => {
+  const s = make({ [K]: kept(K, { title: '', opening: 'Rake the yard' }) });
+  s.names.setBoard([item(ID(A), 'idea', 'Oil the bench')]);
+  s.names.watch(K, [A, K]); await settle();
+  assert.deepEqual([s.names.get(K).title, s.names.get(K, [A, K]).title], ['Rake the yard', 'Rake the yard']);
 });
 
 test('names one after the other: the first goes back to its number when its twin comes in, in one draw', async () => {
@@ -304,16 +312,57 @@ test('a question\'s numbers are those of its words, why it matters, its choices 
 
 test('every place that asks draws its names as one question, and a text with nothing to tap looks at its own', () => {
   const jsx = src('IdName.jsx');
-  assert.ok(jsx.includes('const view = useName(short, all, one?.includes(short) ? one : among);'));
+  assert.ok(jsx.includes('const view = useName(short, all, one.includes(short) ? one : among);'));
   assert.ok(jsx.includes('among={flat ? own : null}'));
   assert.ok(src('idNames.js').includes('() => names.get(short, among), () => null);'));
   // The other one may stand on no page yet, or change its title there: it is watched, and not asked about.
   assert.ok(src('idNames.js').includes('const stops = (among ?? []).filter(other => other !== short).map(other => names.watch(other));'));
-  assert.ok(src('Waiting.jsx').includes('<Question texts={card.itemId === null ? [] : questionTexts(card)}>'));
-  assert.ok(src('AskHere.jsx').includes('<Question texts={questionTexts(card)}>'));
-  assert.ok(src('QuestionRun.jsx').includes('<Question texts={shownTexts}>') && src('QuestionRun.jsx').includes('questionTexts(card, pick ? [pick.lead, pick.text, ...pick.rest.map(c => c.text)] : [])'));
-  assert.ok(src('Picks.jsx').includes('<Question texts={questionTexts(row, [row.lead, row.pick?.text])}>'));
-  assert.ok(src('idNames.js').includes('[title, ...questionTexts(card ?? {}, more)]'));
+  assert.ok(src('AskHere.jsx').includes('<Question texts={texts}>') && src('AskHere.jsx').includes('const texts = here.card ? askTexts(null, here.card) : [];'));
+  // What the buttons wait for is all that can turn a name back into its number: the question's own, and what stands around it.
+  assert.ok(src('AskHere.jsx').includes("useNamesSaid([...texts, ...near].join('\\n'))"));
+  assert.ok(src('PlainWords.jsx').includes('open ? notes : fresh, ...near].filter(Boolean)'));
+  for (const f of ['AskHere.jsx', 'PlainWords.jsx', 'Waiting.jsx']) assert.ok(src(f).includes('const near = useNear();'), f);
+});
+
+test('a title and its question are compared with each other, and so are the rows of a list he picks from', () => {
+  const s = make();
+  s.names.setBoard([item(ID(A), 'idea', 'Oil the bench'), item(ID(B), 'done', 'Oil the bench'), item(ID(K), 'idea', 'Clear the gutter')]);
+  const card = { what: `Which first: (a) ${B} or (b) ${K}?`, answer: { choices: [{ letter: 'a', label: B }, { letter: 'b', label: `${K}?` }] } };
+  const all = questionNumbers(askTexts(`After ${A}`, card));
+  assert.deepEqual(all, [A, B, K]);
+  assert.deepEqual(all.map(x => s.names.get(x, all)?.title ?? x), [A, B, 'Clear the gutter']);
+  assert.equal(s.names.get(B, questionNumbers(askTexts(null, card))).title, 'Oil the bench', 'without the title it read like the item in it');
+  assert.deepEqual(askTexts(null, null), []);
+  assert.deepEqual(askTexts('T', { what: 'q', why: 'w' }, ['cut', undefined]), ['T', 'q', 'w', 'cut']);
+  const rows = [`Land ${A}?`, `Land ${B}?`];
+  assert.deepEqual(rows.map(t => s.names.get(numbersIn(t)[0].short, questionNumbers(rows))), [null, null]);
+});
+
+test('on the page: one comparison for all that is before him where he answers or picks', () => {
+  // One inside another looks at both (a card in its list, the question in the sheet of a name).
+  assert.ok(src('IdName.jsx').includes('const key = JSON.stringify([...near, ...texts]);'));
+  const open = (f, ...tags) => { for (const t of tags) assert.ok(src(f).includes(t), `${f} ${t}`); };
+  // A card of Needs you, its title in it; and the list of them.
+  open('Waiting.jsx', 'const texts = card.itemId === null ? [] : askTexts(card.title, card);', '<Question texts={[...view.elsewhere, ...view.shown].filter(c => c.itemId !== null).map(c => c.title)}>');
+  assert.match(src('Waiting.jsx'), /return \(\n {4}<Question texts=\{texts\}><div className=\{`o-wcard o-wcard-/);
+  // The run: the whole screen, with the title of the last answer.
+  open('QuestionRun.jsx', 'askTexts(view.title, card, [view.sent?.title, ...(pick ? [pick.lead, pick.text, ...pick.rest.map(c => c.text)] : [])])');
+  assert.match(src('QuestionRun.jsx'), /onClose=\{onClose\}><Question texts=\{shownTexts\}>\n {6}<div className="o-run-top">/);
+  // The picks: every row, title and words.
+  open('Picks.jsx', 'const texts = view.rows.flatMap(row => askTexts(row.title, row, [row.lead, row.pick?.text]));', "useNamesSaid(texts.join('\\n'))", '<Question texts={texts}><ul className="o-picks-rows">');
+  assert.equal(src('Picks.jsx').split('<Question').length, 2);
+  open('PutOff.jsx', '<Question texts={away.map(a => a.title)}><ul className="o-away-list">');
+  open('TodayThree.jsx', "<Question texts={rows.map(r => r?.title)}><ol className=\"o-three-rows\">");
+  // The Board's open card and the sheet of a name: their title and words with the question in them.
+  open('Board.jsx', 'const asked = open && BOARD_ASKS && answers?.state.can === true ? askCard(item) : null;', '<Question texts={asked ? askTexts(title.text, asked, [detail]) : []}><article');
+  open('IdName.jsx', 'const asked = SHEET_ASKS && answers?.state.can === true ? askCard(here) : null;', '<Question texts={asked ? askTexts(s.title, asked, [s.words]) : []}>');
+});
+
+test('a late name moves nothing he would tap in a name\'s own sheet either: it is one of the boxes that hold their place', () => {
+  const js = src('idNames.js');
+  assert.ok(js.includes("['.o-idsheet-in', ['.o-here > .o-here-q ~ *', '.o-here, .o-here *', '.o-idsheet-foot', '.o-idsheet-words']]"));
+  assert.ok(src('IdName.jsx').includes('<div className="o-idsheet-in">'));
+  assert.match(src('id-name.css'), /\.o-idsheet-in \{[^}]*overflow-y: auto/, 'it is what scrolls');
 });
 
 test('a file: names in its words, headings and tables; one list of numbers for the whole file; its list asks for none', () => {

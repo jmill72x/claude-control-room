@@ -29,9 +29,16 @@ the page. Closing the sheet leaves the page where it was.
   nothing in it.
 - **In a question that asks him** (Needs you, the run through its questions, the picks, the Board's open card), the names stand in the question, why it
   matters and the choices' buttons. A web link in it stays whole and a file's name stays as written. What a tap sends is the letter, as before.
-- **Two items that would read the same** in one question (its words, why it matters and all its choices together), or in one title, both keep
-  their numbers: with nothing to tap, he could not tell (a) from (b). Compared is what is shown, after the cut, and capitals make no difference. When the
-  second name comes in late, the first goes back to its number and the buttons wait their moment.
+- **Two items that would read the same** both keep their numbers wherever he answers or picks: with nothing to tap, he could not tell (a) from (b).
+  Compared together are:
+  - a question's title, its words, why it matters and all its choices. On the Board's open card and in the sheet of a name, the item's own words too;
+    one at a time, also the title of the question answered last;
+  - all rows of Jarvis's picks, titles and words;
+  - the titles of the cards listed in Needs you, of what is put off, and of the things for today;
+  - and the names in any one title.
+
+  Compared is what is shown, after the cut, and capitals make no difference. Letters of another alphabet that only look alike pass as different. When the
+  second name comes in late, the first goes back to its number and the buttons wait their moment. In a message, and in the words of a file, nothing is compared.
 - **In a card's title,** on the Board, in the archive, in Needs you, on a desk and in the lists beside them, names show with nothing to tap: the title is a
   button already, or stands in one. The same holds in a list of questions, and in the sheet of a name or of a file, where another sheet would take this one away.
 - **In a file** (Feed, Files), in its words, headings, tables and title; not in its code blocks. The server is asked about at most 20 numbers of one file. The list of
@@ -47,4 +54,4 @@ words grow upwards, and the buttons take no tap for a moment. So do the answer's
 buttons off until they are read, whatever name comes in. An answer that changes no name on the page draws nothing.
 
 Code: `web/src/lib/orbit/id-names.js` and `name-sheet.js` (no React), `web/src/orbit/idNames.js`, `IdName.jsx`, `id-name.css`;
-`Question` in `IdName.jsx` for all that is drawn of one question; `names` on `Markdown.jsx`, `Linked.jsx` for a question's words and `Papers.jsx` for a file; `short` in `server/lib/refs.mjs`. Tests: `web/test/orbit-id-names.test.js`, `server/test/refs.test.mjs`.
+`Question` in `IdName.jsx` around all that is compared (one inside another compares with both; `useNear` gives the numbers around, for whoever makes buttons wait); `names` on `Markdown.jsx`, `Linked.jsx` for a question's words and `Papers.jsx` for a file; `short` in `server/lib/refs.mjs`. Tests: `web/test/orbit-id-names.test.js`, `server/test/refs.test.mjs`.

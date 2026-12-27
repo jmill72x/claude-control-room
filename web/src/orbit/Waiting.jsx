@@ -27,9 +27,9 @@ import { answersEnding, lostLine, GONE_LINE } from '../lib/orbit/reminders.js';
 import { Outcomes } from './Outcomes.jsx';
 import { outcomesView } from '../lib/orbit/outcomes.js';
 import { Linked } from './Linked.jsx';
-import { Named, Question } from './IdName.jsx';
-import { questionTexts } from '../lib/orbit/id-names.js';
-import { askWords, useNamesHold } from './idNames.js';
+import { Named, Question, useNear } from './IdName.jsx';
+import { askTexts } from '../lib/orbit/id-names.js';
+import { useNamesHold } from './idNames.js';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
@@ -201,13 +201,15 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
     head.current.scrollIntoView({ block: 'nearest' });
   }, [open, rewordedItem, rewordedKey, holdItem, holdKey]);
   // A name in the question that comes in late moves the buttons under it (idNames.js).
-  useNamesHold(card.itemId === null ? '' : askWords(card.title, card), () => holdItem(card.answer.item), open && answered?.mode === 'ask' && answered.reworded === null);
+  const texts = card.itemId === null ? [] : askTexts(card.title, card);
+  const near = useNear();
+  useNamesHold(card.itemId === null ? '' : [...texts, ...near].join('\n'), () => holdItem(card.answer.item), open && answered?.mode === 'ask' && answered.reworded === null);
   const showWords = part => {
     head.current.scrollIntoView({ block: 'start' });
     part.current.focus({ preventScroll: true });
   };
   return (
-    <div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`}>
+    <Question texts={texts}><div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`}>
       <button type="button" ref={head} id={`${bodyId}-head`} className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
         <span className="o-wcard-top">
           <span className="o-mono o-wchip">{card.chip}</span>
@@ -227,7 +229,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
       </button>
       {card.reminder && <RemindDue id={card.itemId} entry={card.reminder} reminders={reminders} now={now} plain="o-answer-plain" onDone={onReminded} />}
       {open && (
-        <div className="o-wcard-body" id={bodyId}><Question texts={card.itemId === null ? [] : questionTexts(card)}>
+        <div className="o-wcard-body" id={bodyId}>
           {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} top={finding} onShowWords={() => showWords(finding)} />}
           <div className="o-wcard-cols" ref={question} tabIndex={-1}>
             <div className="o-wcard-col">
@@ -268,9 +270,9 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
               </button>
             )}
           </div>
-        </Question></div>
+        </div>
       )}
-    </div>
+    </div></Question>
   );
 }
 
@@ -479,6 +481,8 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
           )}
           <KeptAnswers kept={kept} onDiscard={item => answers.discard(item)} />
           <LostFindings lost={lost} onDiscard={key => findings.discard(key)} />
+          {/* (A failure's title is no item's: its numbers stand as they are.) */}
+          <Question texts={[...view.elsewhere, ...view.shown].filter(c => c.itemId !== null).map(c => c.title)}>
           {view.elsewhere.length > 0 && (
             <>
               <h3 className="o-mono o-wplace-h">Urgent elsewhere · {view.elsewhere.length}</h3>
@@ -495,6 +499,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
               </div>
             )}
           </div>
+          </Question>
           {(view.more > 0 || view.fewer) && (
             <button type="button" className="o-btn o-btn-quiet o-more" onClick={() => setState(s => ({ ...s, all: !s.all, open: null }))}>
               {view.fewer ? 'Show fewer' : `Show all ${view.more}${view.place ? ` ${view.place.showing}` : ''}`}

@@ -1,4 +1,4 @@
-import { Named } from './IdName.jsx';
+import { Named, Question } from './IdName.jsx';
 import { useToday } from './useToday.js';
 import './today.css';
 
@@ -17,7 +17,7 @@ export function TodayThree({ chat = false }) {
       <p className="o-three-sub">From the board now, not from the brief.</p>
       {view.note && <p className="o-three-note">{view.note}</p>}
       {rows.length > 0 && (
-        <ol className="o-three-rows">
+        <Question texts={rows.map(r => r?.title)}><ol className="o-three-rows">
           {rows.map((r, i) => (
             <li key={r?.id ?? i} className="o-three-row">
               {r === null ? <span className="o-three-title">{i === 0 ? 'Checking the board…' : ''}</span> : (
@@ -29,7 +29,7 @@ export function TodayThree({ chat = false }) {
               )}
             </li>
           ))}
-        </ol>
+        </ol></Question>
       )}
       {(view.go !== null || view.busy) && (
         <button type="button" className={chat ? 'o-cbtn o-cbtn-primary o-three-go' : 'o-btn o-btn-solid o-three-go'} disabled={view.busy} onClick={() => today.onAnswer(view)}>{view.go ?? 'Answer these'}</button>

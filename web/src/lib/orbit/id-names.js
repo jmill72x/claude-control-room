@@ -12,8 +12,9 @@
 //   asked (GET /api/refs/short/<number>, a paired device only): one at a time, kept a minute, and
 //   at most LOOKS_MAX for one message.
 // - Whatever can't be read, or is refused, leaves the number as it was written.
-// - Two different items never read the same in one question, or in one text with nothing to tap: a tap could
-//   not tell which is which, so both keep their numbers (`among`, of get).
+// - Two different items never read the same where he answers or picks (a question with its title, a list of them),
+//   or in one title: a tap could not tell which is which, so both keep their numbers (`among`, of get). Nothing
+//   compares the names in a message or a file. Letters of another alphabet that only look alike pass as different.
 // - A title is outside text (agents write it): for the page to draw as text, on one line, without
 //   what shows as nothing. It goes nowhere from here.
 import { HIDDEN_CHAR } from './markdown.js';
@@ -120,6 +121,8 @@ export function numbersOf(marked) {
 // Every text one question puts before him, a decision's buttons and what else a list draws of it (`more`: its
 // parts, cut out of its words, where a number may stand alone that did not before).
 export const questionTexts = (card, more = []) => [card.what, card.why, ...(card.answer?.choices ?? []).map(c => c.label), ...more].filter(Boolean);
+// The same with the title over it, which may name one that a choice names too.
+export const askTexts = (title, card, more = []) => [title, ...questionTexts(card ?? {}, more)].filter(Boolean);
 export const questionNumbers = texts => [...new Set(texts.flatMap(text => numbersIn(text).map(n => n.short)))];
 
 // ---- the words ----
@@ -143,7 +146,13 @@ export function shortTitle(title, max = NAME_MAX) {
   }
   return `${s.slice(0, end).trimEnd()}…`;
 }
-const nameOf = t => shortTitle(cardTitle(t).text) || '(no text)';
+const cutName = t => shortTitle(cardTitle(t).text) || '(no text)';
+// Worked out once for each copy of an item: where many are compared, each is asked for many times.
+const cut = new WeakMap();
+function nameOf(t, of = t) {
+  if (!cut.has(t)) cut.set(t, cutName(of));
+  return cut.get(t);
+}
 // What stands beside the title: that the item asks him, or that he answered (ask-here.js), else its lane.
 export const tagOf = v => v.mark ?? v.lane;
 // What a screen reader says of one: the title and that, never eight letters.
@@ -210,7 +219,7 @@ export function createNames({ ask, now = Date.now, around = change => change() }
     if (said === null) return left.get(short) ?? null;
     // (One the server has on the board and this page's list has not yet: the list's next read has it.)
     if (said.state !== 'ok' || said.archived !== true || typeof said.id !== 'string' || !said.id.startsWith(`${short}-`)) return null;
-    return same(short, { id: said.id, title: nameOf({ title: said.title, text: said.opening }), lane: laneWord('done', true), archived: true });
+    return same(short, { id: said.id, title: nameOf(said, { title: said.title, text: said.opening }), lane: laneWord('done', true), archived: true });
   }
   // `among`: the numbers it stands with where no tap can tell two apart. Null as well when another of them
   // shows the same words.

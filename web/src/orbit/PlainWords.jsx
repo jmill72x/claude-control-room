@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
-import { Named } from './IdName.jsx';
+import { Named, useNear } from './IdName.jsx';
 import { Net, Written } from './Net.jsx';
 import { ToldOf } from './Told.jsx';
 import { useNamesSaid } from './idNames.js';
@@ -106,7 +106,8 @@ function Words({ item, detail, now, added = null }) {
   // While the notes are folded, what is new in them stands under their button by itself.
   const fresh = at.notes !== null && !open ? notes.slice(at.notes) : null;
   // (The title too: a name in it stands over all of this.)
-  const said = [cardTitle(item).text, view?.words, first, open ? notes : fresh].filter(Boolean).join('\n');
+  const near = useNear();
+  const said = [cardTitle(item).text, view?.words, first, open ? notes : fresh, ...near].filter(Boolean).join('\n');
   const files = !asks(item);
   const named = [useNamesSaid(said), usePapersSaid(files ? said : '')];
   const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], fresh, notes !== null, named]), picked);

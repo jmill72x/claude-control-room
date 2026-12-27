@@ -2,14 +2,14 @@
 // and the sheet a tap on it opens over the page. The rules are lib/orbit/id-names.js. A title and
 // an item's words are outside text, drawn as text.
 import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { numberPieces, numbersOf, questionNumbers, spoken, tagOf } from '../lib/orbit/id-names.js';
+import { askTexts, numberPieces, numbersOf, questionNumbers, spoken, tagOf } from '../lib/orbit/id-names.js';
 import { nameSheet } from '../lib/orbit/name-sheet.js';
 import { paperPieces } from '../lib/orbit/paper-names.js';
 import { plainCopy } from '../lib/orbit/plain-copy.js';
 import { asks } from '../lib/orbit/plain-words.js';
 import { holdTaps } from '../lib/orbit/after-close.js';
 import { askItem } from '../lib/orbit/ask-about.js';
-import { isMoved, SHEET_ASKS } from '../lib/orbit/ask-here.js';
+import { askCard, isMoved, SHEET_ASKS } from '../lib/orbit/ask-here.js';
 import { inSightBox } from '../lib/orbit/question-run.js';
 import { ApprovalLine } from './ApprovalLine.jsx';
 import { AskHere } from './AskHere.jsx';
@@ -22,12 +22,18 @@ import { PaperName } from './PaperName.jsx';
 import { proven } from './proven.js';
 import './id-name.css';
 
-// All that is drawn of one question (`texts`, questionTexts): two items that read the same in it both keep
-// their numbers, whichever of its texts and buttons they stand in.
-const One = createContext(null);
+// All that is before him where he answers or picks (`texts`): a question with its title (askTexts), or a list of
+// them. Two items that read the same in it both keep their numbers, whichever of its texts and buttons they
+// stand in. One inside another compares with both.
+const NONE = [];
+const One = createContext(NONE);
+// The numbers around what is drawn here. A name among them can turn one here back into its number, so whoever
+// makes buttons wait for a late name (idNames.js) asks for these too.
+export const useNear = () => useContext(One);
 export function Question({ texts, children }) {
-  const key = JSON.stringify(texts);
-  const numbers = useMemo(() => questionNumbers(JSON.parse(key)), [key]);
+  const near = useNear();
+  const key = JSON.stringify([...near, ...texts]);
+  const numbers = useMemo(() => questionNumbers(JSON.parse(key).filter(Boolean)), [key]);
   return <One.Provider value={numbers}>{children}</One.Provider>;
 }
 
@@ -39,8 +45,8 @@ export function Question({ texts, children }) {
 export const IdName = props => <Net kind="name" reset={props.short} fallback={props.short}><Chip {...props} /></Net>;
 // `among`: the numbers of its own text, where no question has it.
 function Chip({ short, all, flat = false, among = null }) {
-  const one = useContext(One);
-  const view = useName(short, all, one?.includes(short) ? one : among);
+  const one = useNear();
+  const view = useName(short, all, one.includes(short) ? one : among);
   if (view === null) return short;
   const number = <span className="o-idname-n" aria-hidden="true">{short}</span>;
   if (flat) return <span className="o-idname" data-name={view.title} data-lane={tagOf(view)}>{number}</span>;
@@ -93,6 +99,7 @@ function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
   }, [away, view.id]);
   const s = nameSheet({ view, here, kept });
   const ask = s.item === null ? null : askItem(s.item, { archived: s.archived });
+  const asked = SHEET_ASKS && answers?.state.can === true ? askCard(here) : null;
 
   useEffect(() => { holdReload('id-name', true); return () => holdReload('id-name', false); }, []);
   useLayoutEffect(() => { if (!dialog.current.open) dialog.current.showModal(); }, []);
@@ -136,7 +143,7 @@ function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
   return (
     <dialog ref={dialog} className="o-chat o-idsheet" aria-modal="true" aria-labelledby="o-idsheet-h" onCancel={e => { e.preventDefault(); shut(); }} onClose={closeName}
       onClick={e => { if (e.target === e.currentTarget && !isMoved(e.currentTarget)) once(shut)(); }}>
-      <div className="o-idsheet-in">
+      <div className="o-idsheet-in"><Question texts={asked ? askTexts(s.title, asked, [s.words]) : []}>
         <div className="o-idsheet-head">
           <span className="o-idsheet-lane">{s.line} · <span className="o-mono o-idsheet-n">{s.number}</span></span>
           <button type="button" className="o-cbtn o-idsheet-close" onClick={once(shut)}>Close</button>
@@ -149,7 +156,7 @@ function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
           {ask && <button type="button" className="o-cbtn" onClick={once(() => { shut(); askAbout(ask); })}>Ask Jarvis</button>}
         </div>
         {approvals !== null && <div className="o-idsheet-ok"><ApprovalLine text={approvals} onShow={once(() => { shut(); onApprovals(); })} /></div>}
-      </div>
+      </Question></div>
     </dialog>
   );
 }

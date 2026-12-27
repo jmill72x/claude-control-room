@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { createNames, numbersIn, questionTexts, spoken } from '../lib/orbit/id-names.js';
+import { createNames, numbersIn, spoken } from '../lib/orbit/id-names.js';
 import { askMarks } from '../lib/orbit/ask-here.js';
 import { tried } from './faults.js';
 
@@ -19,10 +19,12 @@ export const keepEnd = fn => { atEnd = fn; return () => { atEnd = () => false; }
 // buttons; the first card in sight; and the line he reads in a file.
 const MARKS = ['.o-wcard-open .o-answer', '.o-chat-list > li, .o-chat-list .o-md > *, .o-feed-card, .o-feed-card .o-md > *', '.o-card-body > .o-here > .o-here-q ~ *', '.o-card-body > .o-here, .o-card-body > .o-here *', '.o-card-owner, .o-card-owner ~ *', '.o-card', '.o-wcard:not(dialog *)',
   '.o-feed .o-paper-h, .o-feed .o-paper-md > *, .o-feed .o-tblbox tr, .o-paper-row'];
-// What lies over the page and scrolls by itself, with its own: the run through the questions, the picks, and a file's sheet.
+// What lies over the page and scrolls by itself, with its own: the run through the questions, the picks, a file's sheet, and the
+// sheet of a name (the answer's buttons under its question, the question, its own two buttons, its words).
 const BOXES = [
   ['dialog .o-run-body', ['.o-answer, .o-first .o-btn, .o-pick-go', '.o-pick']],
-  ['.o-papersheet-text', ['.o-paper-h, .o-paper-md > *, .o-tblbox tr']]
+  ['.o-papersheet-text', ['.o-paper-h, .o-paper-md > *, .o-tblbox tr']],
+  ['.o-idsheet-in', ['.o-here > .o-here-q ~ *', '.o-here, .o-here *', '.o-idsheet-foot', '.o-idsheet-words']]
 ];
 function markIn(root, lists, from, to) {
   const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= from && top < to; };
@@ -110,8 +112,6 @@ export function useNamesSaid(text) {
   return useSyncExternalStore(names.subscribe, read, () => '');
 }
 
-// The words of a card that asks him, and its title, for the two hooks here.
-export const askWords = (title, card, more = []) => [title, ...questionTexts(card ?? {}, more)].filter(Boolean).join('\n');
 // Where the buttons of an answer stand under a text (Waiting.jsx, QuestionRun.jsx): `hold()` is called when
 // a name in it changed, before that is painted, so a tap on its way to one of them answers nothing. Not
 // while `on` is false: a question whose words changed has its buttons off until he has read them again, and

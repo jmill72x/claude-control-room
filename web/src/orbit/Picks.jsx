@@ -3,8 +3,8 @@ import { AskButton } from './AskAbout.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
 import { Named, Question } from './IdName.jsx';
-import { questionTexts } from '../lib/orbit/id-names.js';
-import { askWords, useNamesSaid } from './idNames.js';
+import { askTexts } from '../lib/orbit/id-names.js';
+import { useNamesSaid } from './idNames.js';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 import { lineRoom } from '../lib/orbit/question-run.js';
@@ -88,7 +88,6 @@ function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
         <b id={named} dir="auto"><Named text={row.title} flat files={false} /></b>
         <span className="o-pick-more">{row.unfolded ? 'Show less' : 'Show the whole question'}</span>
       </button>
-      <Question texts={questionTexts(row, [row.lead, row.pick?.text])}>
       <div ref={words} tabIndex={-1} className="o-pick-asked">
         <div>
           <h3 className="o-mono o-wcard-h">The question</h3>
@@ -111,7 +110,6 @@ function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
           <p dir="auto"><Linked text={row.why} links={row.links} flat /></p>
         </div>
       )}
-      </Question>
       <div role="status" className="o-pick-say">
         {row.say.map((s, i) => (row.done && i === 0 ? <p key={s} className="o-answer-line"><Check /><span>{s}</span></p> : <p key={s} className="o-answer-note o-answer-note-bad">{s}</p>))}
         {said && act?.kind === 'go' && <p className="o-answer-note o-answer-note-bad">{READ_FIRST}</p>}
@@ -135,7 +133,8 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
   const title = useRef(null);
   const [moves, setMoves] = useState(0);
   // A name that comes in where a number stood moves the rows as well (idNames.js).
-  const named = useNamesSaid(view.rows.map(row => askWords(row.title, row, [row.lead, row.pick?.text])).join('\n'));
+  const texts = view.rows.flatMap(row => askTexts(row.title, row, [row.lead, row.pick?.text]));
+  const named = useNamesSaid(texts.join('\n'));
   const held = useHeld(`${moves} ${view.shape} ${named}`);
   const rowEl = id => body.current.querySelector(`[data-row="${id}"]`);
 
@@ -214,11 +213,12 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
           <p className="o-mono o-run-at" role="status">{view.count}</p>
           <p className="o-picks-note">One tap answers one question, and Jarvis gets it as a chat message. A pick you don&apos;t tap stays an open question. {STILL_ASKS}</p>
         </div>
-        <ul className="o-picks-rows">
+        {/* All rows at once: two of them may name items that read the same. */}
+        <Question texts={texts}><ul className="o-picks-rows">
           {view.rows.map(row => (
             <Row key={`${row.id} ${row.question}`} row={row} held={held} about={about(row)} onFold={id => setPicks(p => foldRow(p, id))} onGo={go} onShow={show} onCard={onCard} />
           ))}
-        </ul>
+        </ul></Question>
         <p className="o-picks-note o-picks-end">That&apos;s the end of the list.</p>
       </div>
       <div className="o-run-foot">

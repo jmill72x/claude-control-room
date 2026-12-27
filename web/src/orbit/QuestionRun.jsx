@@ -3,8 +3,8 @@ import { AnswerBox } from './AnswerBox.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
 import { Named, Question } from './IdName.jsx';
-import { questionTexts } from '../lib/orbit/id-names.js';
-import { askWords, useNamesHold } from './idNames.js';
+import { askTexts } from '../lib/orbit/id-names.js';
+import { useNamesHold } from './idNames.js';
 import { useSettled } from './useSettled.js';
 import { pickFirst, pickLast } from '../lib/orbit/go-through.js';
 import { END, moveOn, sentFrom, putAway, dropIn, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
@@ -101,8 +101,9 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
   };
   const { card } = view;
   const pick = phase === 'ask' ? pickFirst(card, { answers: answers.state, reminders, now }) : null;
-  const shownTexts = card ? questionTexts(card, pick ? [pick.lead, pick.text, ...pick.rest.map(c => c.text)] : []) : [];
-  const named = useNamesHold(askWords(view.title, null, shownTexts), () => hold(id), id !== null);
+  // All that is on this screen, the title of the one he answered last among it.
+  const shownTexts = askTexts(view.title, card, [view.sent?.title, ...(pick ? [pick.lead, pick.text, ...pick.rest.map(c => c.text)] : [])]);
+  const named = useNamesHold(shownTexts.join('\n'), () => hold(id), id !== null);
   // The pick's letter comes back among the buttons, or leaves them: they wait their moment then. After a
   // send that did not go, the second tap would otherwise land on whatever stands there now.
   const alone = pick === null ? null : pick.alone;
@@ -115,7 +116,7 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
     </div>
   );
   return (
-    <dialog ref={dialog} className="o-run" aria-modal="true" aria-label={view.name} onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose}>
+    <dialog ref={dialog} className="o-run" aria-modal="true" aria-label={view.name} onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose}><Question texts={shownTexts}>
       <div className="o-run-top">
         <div className="o-run-line">
           <p className="o-mono o-run-at" id="o-run-at">{view.where}</p>
@@ -131,7 +132,6 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
           {card && <p className="o-run-meta"><span className="o-mono o-wchip">{card.chip}</span> {card.meta}{card.placeLine && card.place !== view.place?.id ? ` · ${card.placeLine}` : ''}</p>}
           <h2 className="o-run-title" ref={title} tabIndex={-1} aria-describedby="o-run-at"><Named text={view.title} flat files={false} /></h2>
           {view.changed && <p className="o-answer-note o-answer-note-bad" role="status">The words of this question have changed. Read it again.</p>}
-          <Question texts={shownTexts}>
           {card && (
             <div className={`o-wcard-cols${pick ? ' o-first-cols' : ''}`}>
               <div className="o-wcard-col">
@@ -150,7 +150,6 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
             </div>
           )}
           {card && <AnswerBox card={pick ? pickLast(card, pick) : card} answers={box} now={now} />}
-          </Question>
           {phase === 'off' && <p className="o-answer-note o-answer-note-bad" role="alert">This device can&apos;t send answers right now.</p>}
           {phase === 'gone' && <p className="o-run-words" role="alert">{view.gone}</p>}
           {phase === 'end' && (
@@ -176,6 +175,6 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
           {view.go && <button type="button" className="o-btn o-btn-solid" disabled={view.wait} onClick={() => setRun(run => moveOn(run, openRef.current, view.question, view.asked))}>{view.go}</button>}
         </div>
       </div>
-    </dialog>
+    </Question></dialog>
   );
 }
