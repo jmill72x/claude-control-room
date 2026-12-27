@@ -1,0 +1,7 @@
+/* Your dates in Calendar (DatesRow.jsx), in Chat's settings: that sheet's tokens (--c-*). */
+.o-dates { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.o-dates h3, .o-dates p { margin: 0; }
+.o-dates-line { font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }
+.o-dates-address { padding: 10px 12px; border-radius: 10px; background: var(--c-quote); font-size: 0.9em; line-height: 1.5; color: var(--c-heading); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.o-dates-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.o-dates-row .o-cbtn { max-width: 100%; white-space: normal; text-align: left; }

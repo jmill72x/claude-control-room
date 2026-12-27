@@ -126,6 +126,7 @@ import { createWithout, createLanded } from './lib/without.mjs';
 import { createWithoutRoutes } from './lib/without-routes.mjs';
 import { createWeek } from './lib/week.mjs';
 import { createWeekRoutes } from './lib/week-routes.mjs';
+import { createDatesRoutes } from './lib/dates-routes.mjs';
 import { createCardNotices, createCardNoticeRoutes } from './lib/card-notices.mjs';
 import { createPageBroke, PAGE_BROKE_FILE_MAX_BYTES, PAGE_BROKE_PASS_MS } from './lib/page-broke.mjs';
 import { createPageBrokeRoutes } from './lib/page-broke-routes.mjs';
@@ -2115,6 +2116,9 @@ const week = createWeek({
   tried: async () => (await tried.list()).rows
 });
 const weekRoutes = createWeekRoutes({ week, speech: () => speech?.info() ?? null, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// The owner's dates for his Calendar app (lib/dates-routes.mjs): read as the board itself is, with no device's
+// cookie, since that app has none. Guarded by a source test (test/dates-feed.test.mjs).
+const datesRoutes = createDatesRoutes({ readBoard: () => readFile(TODOS_PATH, 'utf8') });
 // Which approval notifications a device may clear (lib/card-notices.mjs). Guarded by a source test (test/card-notices.test.mjs).
 const cardNoticeRoutes = createCardNoticeRoutes({ notices: createCardNotices({ store: () => chatStoreForFind, waits: approvalWaitsNow, line: () => channelLine?.() ?? null }), devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the owner's pages could not draw, as they report it (lib/page-broke.mjs): the same rule, read with
@@ -2345,6 +2349,7 @@ const routes = withHostGuard(async (req, res) => {
   if (sinceRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return sinceRoutes.handler(req, res);
   if (withoutRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return withoutRoutes.handler(req, res);
   if (weekRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return weekRoutes.handler(req, res);
+  if (datesRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return datesRoutes.handler(req, res);
   if (cardNoticeRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return cardNoticeRoutes.handler(req, res);
   if (pageBrokeRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return pageBrokeRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);

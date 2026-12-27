@@ -68,7 +68,9 @@ export const TAP_MARKS = Object.freeze([
   ['notnow', 'div.o-later[aria-label="Put this off"]'],
   ['dropit', 'div.o-later[aria-label="Drop this question"]'],
   ['stillopen', 'section.o-stillopen'],
-  ['chatrun', '.o-through dialog.o-run']
+  ['chatrun', '.o-through dialog.o-run'],
+  ['calendar', 'section[aria-labelledby="o-dates-title"]'],
+  ['week', 'section.o-week']
 ].map(Object.freeze));
 const namesOf = marks => marks.map(([name]) => name);
 const selectorOf = marks => marks.map(([, mark]) => mark).join(', ');

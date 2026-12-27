@@ -5,7 +5,7 @@
 // and orbit/useLandOn.js goes to the place.
 //
 // What holds:
-// - The places are a list on this page: every row of Switches, four parts of the settings, and the owner's
+// - The places are a list on this page: every row of Switches, five parts of the settings, and the owner's
 //   open questions one at a time, by where they are answered (go-through.js). A word that is not on it
 //   stays as it was written, and a message can name no other place, nor say what a button reads.
 // - The tap opens a place. It changes nothing and asks for nothing: the real button is there, with Face ID
@@ -35,6 +35,7 @@ export const PLACES = Object.freeze([
   { word: 'backup', name: 'Backup alerts', part: 'o-backup-title', near: null },
   { word: 'count', name: 'Count this iPhone', part: 'o-count-title', near: 'o-backup-title' },
   { word: 'check', name: 'Check this device', part: 'o-check-title', near: null },
+  { word: 'calendar', name: 'Your dates in Calendar', part: 'o-dates-title', near: null },
   // `run`: the place (places.js) whose questions it goes through. The button's words are go-through.js's.
   ...(THROUGH_ON ? [{ word: 'questions', run: 'here' }, { word: 'mini', run: 'mini' }, { word: 'web', run: 'web' }, { word: 'pi', run: 'pi' }] : [])
 ].map(p => Object.freeze(p)));

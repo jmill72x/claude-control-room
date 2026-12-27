@@ -26,6 +26,7 @@ import { BackupAlerts } from './BackupAlerts.jsx';
 import { Switches } from './Switches.jsx';
 import { FireDrill } from './FireDrill.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
+import { DatesRow } from './DatesRow.jsx';
 import { NewHere, NewHereRow } from './NewHere.jsx';
 import { AnswerStrip, OkAsk, StoryRow, StorySetting, useRowUp, useStoryRow } from './StoryRow.jsx';
 import { boxNow, dropAnswer, putBackUnbegun, sendBox, useAnswer, useStory, writeBox } from './storyBox.js';
@@ -1233,6 +1234,7 @@ function SettingsSheet({ chat, now, part = null, onClose }) {
         <DeviceCheckRow />
         <FireDrill now={now} />
         <NewHereRow />
+        <DatesRow />
         <StorySetting />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}

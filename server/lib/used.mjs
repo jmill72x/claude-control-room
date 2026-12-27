@@ -27,7 +27,7 @@ export const USED_NAMES = Object.freeze([
   // What was built since 2026-12-20 and leaves no trace of its own. A page sends one of these only
   // after this list, read from `view`, has said that it is taken.
   'beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit',
-  'stillopen', 'chatrun'
+  'stillopen', 'chatrun', 'calendar', 'week'
 ]);
 export const USED_DAYS = 60;
 export const SEND_MAX = 500;        // the most one name may add in one send

@@ -24,6 +24,7 @@ The lead writes a short word where the button should stand, best on the last lin
 | `open:backup` | Backup alerts |
 | `open:count` | Count this iPhone |
 | `open:check` | Check this iPhone |
+| `open:calendar` | Your dates in Calendar |
 | `open:questions` | 9 questions you can answer here |
 | `open:mini` | 9 things waiting at the mini |
 | `open:web` | 9 things waiting on a website |
