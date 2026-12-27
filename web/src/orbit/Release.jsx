@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { askNow, leaveTap, startNow, useRelease } from './useRelease.js';
-import { FACE_ARM_MS, TAP_WORDS, releaseLine, releaseView } from '../lib/orbit/release.js';
+import { CodeBlock } from './CodeBlock.jsx';
+import { FACE_ARM_MS, LOOK, TAP_WORDS, releaseLine, releaseView } from '../lib/orbit/release.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { clock } from '../lib/orbit/page.js';
 import { usePlace } from './usePlace.js';
@@ -41,11 +42,19 @@ function Buttons({ card, tap }) {
   );
 }
 
+// The command to look with, drawn as the lead's own are in Chat, with the same Copy under it.
+const Look = () => (
+  <div className="o-release-look">
+    <p className="o-release-line">{LOOK.line}</p>
+    <CodeBlock block={{ text: LOOK.command }} tools={{}} />
+  </div>
+);
+
 export function ReleaseCard() {
   const { status, readAt, fresh, tap } = useRelease();
   const v = releaseView(status, { fresh, readAt, clock });
   if (v === null) return tap.error === null ? null : <section className="o-release" aria-label="Release"><p className="o-release-bad" role="alert">{tap.error}</p><div className="o-release-buttons"><button type="button" className="o-btn o-btn-quiet" onClick={leaveTap}>OK</button></div></section>;
-  const { run, ended, still, card } = v;
+  const { run, ended, still, stillLook, card } = v;
   return (
     <section className={`o-release${still ? ' o-release-bad' : ended ? ` o-release-${ended.tone}` : ''}`} aria-label="Release">
       {run && (
@@ -56,11 +65,13 @@ export function ReleaseCard() {
         </>
       )}
       {still && <h3 className="o-release-title" role="status">{still}</h3>}
+      {stillLook && <Look />}
       {ended && (
         <div className="o-release-ended">
           <h3 className="o-release-title" role="status">{ended.title}</h3>
           {ended.why && <p className="o-release-line">{ended.why}</p>}
           {ended.line && <p className="o-release-line">{ended.line}</p>}
+          {ended.look && <Look />}
           {ended.restartNote && <p className="o-release-line">{ended.restartNote}</p>}
           <p className="o-release-sub">Release {ended.commit}, {clock(ended.at)}.</p>
           {ended.restart && v.old === null && <div className="o-release-buttons"><RecoverButton className="o-btn o-btn-solid" /></div>}

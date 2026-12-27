@@ -61,7 +61,7 @@ function Sheet({ open, now, approvals, onApprovals }) {
         </div>
         <div className="o-papersheet-text">
           <article className="o-paper o-papersheet-page">
-            <PaperText known={view} paper={paper} problem={problem} retry={retry} title={title} titleId="o-papersheet-h" written={open.written === view.name ? null : open.written} />
+            <PaperText known={view} paper={paper} problem={problem} retry={retry} title={title} titleId="o-papersheet-h" written={open.written === view.name ? null : open.written} flat />
           </article>
         </div>
         {approvals !== null && <div className="o-papersheet-ok"><ApprovalLine text={approvals} onShow={() => { leave(); onApprovals(); }} /></div>}

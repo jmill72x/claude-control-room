@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { dayChoices, inRange, shortDay, awayLine, BACK_WORDS, NO_NOT_NOW } from '../lib/orbit/put-off.js';
+import { Named } from './IdName.jsx';
 import './put-off.css';
 
 // Not now on a Needs you card, and the folded line of what is put off (src/lib/orbit/put-off.js;
@@ -57,7 +58,7 @@ export function PutOffList({ away, answers, line }) {
         <ul className="o-away-list">
           {away.map(a => (
             <li key={a.item}>
-              <span className="o-away-what"><b dir="auto">{a.title}</b><span>Back {shortDay(a.until)}</span></span>
+              <span className="o-away-what"><b dir="auto"><Named text={a.title} flat files={false} /></b><span>Back {shortDay(a.until)}</span></span>
               <button type="button" className="o-btn" disabled={busy[a.item] === true} aria-label={`Bring back: ${a.title}`} onClick={() => answers.bringBack(a.item)}>{busy[a.item] === true ? 'Bringing back…' : 'Bring back'}</button>
             </li>
           ))}

@@ -80,7 +80,7 @@ test('a long text costs one pass, and odd input is nothing', () => {
 test('the page draws it as text, opens it outside the app and sends no referrer; only a board item\'s words get links', () => {
   const read = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
   const jsx = read('Linked.jsx');
-  assert.match(jsx, /if \(links !== true\) return text;/);
+  assert.match(jsx, /<Named text=\{text\} flat=\{flat\} files=\{false\} draw=\{links === true \? withLinks : null\} \/>/, 'no links without the card\'s own word; no file\'s name where he decides');
   assert.match(read('put-off.css'), /\n\.o-link, \.o-link-site \{ unicode-bidi: isolate; \}/);
   assert.match(jsx, /<a key=\{i\} dir="ltr" className="o-link" href=\{p\.href\} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">\{p\.text\}\{' '\}<span dir="ltr" className="o-link-site">\(opens \{p\.site\}\)<\/span><\/a>/);
   assert.equal(/dangerouslySetInnerHTML|innerHTML/.test(jsx), false);
@@ -89,8 +89,8 @@ test('the page draws it as text, opens it outside the app and sends no referrer;
   assert.match(panel, /\{card\.itemId !== null \? <Linked text=\{card\.why\} links=\{card\.links\} \/> : card\.why\}/);
   assert.equal((panel.match(/<Linked /g) ?? []).length, 2);
   const run = read('QuestionRun.jsx');
-  assert.equal((run.match(/<Linked text=\{(?:pick \? pick\.lead : card\.what|card\.why|c\.text)\} links=\{card\.links\} \/>/g) ?? []).length, 3);
-  assert.match(run, /<Linked text=\{pick\.text\} links=\{links\} \/>/);
+  assert.equal((run.match(/<Linked text=\{(?:pick \? pick\.lead : card\.what|card\.why|c\.text)\} links=\{card\.links\} flat \/>/g) ?? []).length, 3);
+  assert.match(run, /<Linked text=\{pick\.text\} links=\{links\} flat \/>/);
   assert.match(run, /<First [^\n]* links=\{card\.links\} /);
   assert.equal((run.match(/<Linked /g) ?? []).length, 4);
 });

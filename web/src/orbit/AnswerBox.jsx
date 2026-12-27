@@ -3,6 +3,7 @@ import { answerView, hiddenWords, STILL_ASKS } from '../lib/orbit/answers.js';
 import { REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
 import { DROPPED_IS } from '../lib/orbit/drop-it.js';
 import { DropIt } from './DropIt.jsx';
+import { Named } from './IdName.jsx';
 import { NotNow } from './PutOff.jsx';
 import { JarvisReply } from './Outcomes.jsx';
 
@@ -91,7 +92,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
           {view.choices.map(c => (
             <button key={c.letter} type="button" className="o-btn o-answer-plain o-answer-choice" disabled={off}
               onClick={() => answers.send(card.answer, { choice: c.letter })}>
-              <b>({c.letter})</b>{c.label && <span dir="auto">{c.label}</span>}
+              <b>({c.letter})</b>{c.label && <span dir="auto"><Named text={c.label} flat files={false} /></span>}
             </button>
           ))}
         </div>

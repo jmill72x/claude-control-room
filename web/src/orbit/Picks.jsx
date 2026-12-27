@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AskButton } from './AskAbout.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
+import { Named, Question } from './IdName.jsx';
+import { questionTexts } from '../lib/orbit/id-names.js';
+import { askWords, useNamesSaid } from './idNames.js';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 import { lineRoom } from '../lib/orbit/question-run.js';
@@ -82,21 +85,22 @@ function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
     <li className="o-wcard o-wcard-decide o-pick" data-row={row.id}>
       <button type="button" className="o-pick-title" aria-expanded={row.unfolded} onClick={() => onFold(row.id)}>
         <span className="o-pick-top"><span className="o-mono o-pick-meta">{row.due ? `${row.due} · ` : ''}{row.meta}</span><Turn /></span>
-        <b id={named} dir="auto">{row.title}</b>
+        <b id={named} dir="auto"><Named text={row.title} flat files={false} /></b>
         <span className="o-pick-more">{row.unfolded ? 'Show less' : 'Show the whole question'}</span>
       </button>
+      <Question texts={questionTexts(row, [row.lead, row.pick?.text])}>
       <div ref={words} tabIndex={-1} className="o-pick-asked">
         <div>
           <h3 className="o-mono o-wcard-h">The question</h3>
           <span className="o-pick-edge" />
-          <p className="o-pick-lead" id={`${named}-lead`} dir="auto"><Linked text={row.unfolded ? row.what : row.lead} links={row.links} /></p>
+          <p className="o-pick-lead" id={`${named}-lead`} dir="auto"><Linked text={row.unfolded ? row.what : row.lead} links={row.links} flat /></p>
           <span className="o-pick-edge" />
         </div>
         {row.pick && (
           <div className="o-pick-words">
             <h3 className="o-mono o-wcard-h">Jarvis&apos;s pick, of {row.pick.of} choices</h3>
             <span className="o-pick-edge" />
-            <p className="o-pick-text" id={`${named}-pick`} dir="auto"><b>({row.pick.letter})</b> <Linked text={row.pick.text} links={row.links} /></p>
+            <p className="o-pick-text" id={`${named}-pick`} dir="auto"><b>({row.pick.letter})</b> <Linked text={row.pick.text} links={row.links} flat /></p>
             <span className="o-pick-edge" />
           </div>
         )}
@@ -104,9 +108,10 @@ function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
       {row.why && (
         <div>
           <h3 className="o-mono o-wcard-h">Why it matters</h3>
-          <p dir="auto"><Linked text={row.why} links={row.links} /></p>
+          <p dir="auto"><Linked text={row.why} links={row.links} flat /></p>
         </div>
       )}
+      </Question>
       <div role="status" className="o-pick-say">
         {row.say.map((s, i) => (row.done && i === 0 ? <p key={s} className="o-answer-line"><Check /><span>{s}</span></p> : <p key={s} className="o-answer-note o-answer-note-bad">{s}</p>))}
         {said && act?.kind === 'go' && <p className="o-answer-note o-answer-note-bad">{READ_FIRST}</p>}
@@ -129,7 +134,9 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
   const body = useRef(null);
   const title = useRef(null);
   const [moves, setMoves] = useState(0);
-  const held = useHeld(`${moves} ${view.shape}`);
+  // A name that comes in where a number stood moves the rows as well (idNames.js).
+  const named = useNamesSaid(view.rows.map(row => askWords(row.title, row, [row.lead, row.pick?.text])).join('\n'));
+  const held = useHeld(`${moves} ${view.shape} ${named}`);
   const rowEl = id => body.current.querySelector(`[data-row="${id}"]`);
 
   // Up, and where he was: the row that stood at the top, as far down as it stood.

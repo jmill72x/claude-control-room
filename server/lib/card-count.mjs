@@ -24,7 +24,8 @@
 // - The file is server/data/card-count.json (gitignored), written whole and atomically
 //   (lib/reminders.mjs). One that can't be read as written, or that names a day still to
 //   come, is set aside as card-count.json.damaged and the count starts again; one that
-//   can't be written keeps counting in memory and says so once.
+//   can't be written keeps counting in memory and says so once. It keeps one more day: the Sunday
+//   the lead last got the week's top rows (`told`; lib/card-week.mjs).
 import { localDay } from './put-off.mjs';
 import { FAMILIES } from './card-family.mjs';
 
@@ -82,15 +83,16 @@ export function createCardCount({ store, now = Date.now, log = line => console.l
   let days = new Map();    // day -> Map(key -> count), the oldest first
   let asks = new Map();    // day -> Map(row's key -> [the ENDS' counts, minutes]); no day that isn't in `days`
   let logged = null;       // the newest day whose line was logged
+  let told = null;         // the Sunday whose week the lead was last told of (lib/card-week.mjs)
   let fileSaid = false;
   let queue = Promise.resolve();
 
   const flat = of => Object.fromEntries([...of].map(([d, m]) => [d, Object.fromEntries(m)]));
-  const plain = () => ({ v: VERSION, logged, days: flat(days), ...(asks.size > 0 ? { asks: flat(asks) } : {}) });
+  const plain = () => ({ v: VERSION, logged, days: flat(days), ...(asks.size > 0 ? { asks: flat(asks) } : {}), ...(told === null ? {} : { told }) });
   // A day after today is none this server wrote: as `logged` it would hold every day's line
   // back until then, and enough of them would push today's count out.
   const past = (d, today) => DAY.test(d) && d <= today;
-  const valid = (raw, today) => raw.v === VERSION && (raw.logged === null || past(raw.logged, today)) && isObject(raw.days)
+  const valid = (raw, today) => raw.v === VERSION && (raw.logged === null || past(raw.logged, today)) && (raw.told === undefined || past(raw.told, today)) && isObject(raw.days)
     && Object.entries(raw.days).every(([d, m]) => past(d, today) && isObject(m) && Object.entries(m).every(([key, n]) => COUNT_KEYS.includes(key) && isCount(n)))
     && (raw.asks === undefined || (isObject(raw.asks) && Object.entries(raw.asks).every(([d, m]) => Object.hasOwn(raw.days, d) && isObject(m)
       && Object.keys(m).length <= ROWS_MAX + 1 && Object.entries(m).every(([key, row]) => isRowKey(key) && isRow(row)))));
@@ -106,6 +108,7 @@ export function createCardCount({ store, now = Date.now, log = line => console.l
     days = new Map(Object.keys(raw.days).sort().map(d => [d, new Map(Object.entries(raw.days[d]))]));
     asks = new Map(Object.entries(raw.asks ?? {}).map(([d, m]) => [d, new Map(Object.entries(m))]));
     logged = raw.logged;
+    told = raw.told ?? null;
   }
 
   async function save() {
@@ -167,5 +170,26 @@ export function createCardCount({ store, now = Date.now, log = line => console.l
   });
   const view = () => ({ days: [...days].slice(-VIEW_DAYS).map(([day, m]) => ({ day, counts: Object.fromEntries(m), ...(ASKS_ON && asks.has(day) ? { asks: rowsOf(day) } : {}) })) });
 
-  return { load, note, view };
+  // The rows of the days from `first` up to and without `end`, one for each pair of who and what: a page's
+  // row with `cards`, all of them however they ended.
+  function rows(first, end) {
+    const all = new Map();
+    for (const day of asks.keys()) {
+      if (day < first || day >= end) continue;
+      for (const r of rowsOf(day)) {
+        const key = `${r.who}|${r.name ?? ''}|${r.family}`, was = all.get(key);
+        const cards = ENDS.reduce((n, e) => n + r[e], 0);
+        all.set(key, was ? { ...was, ...Object.fromEntries([...ENDS, 'minutes'].map(k => [k, was[k] + r[k]])), cards: was.cards + cards } : { ...r, cards });
+      }
+    }
+    return [...all.values()];
+  }
+  // That the lead was told of the week up to `sunday`.
+  function tell(sunday) {
+    told = sunday;
+    queue = queue.then(save);
+    return queue;
+  }
+
+  return { load, note, view, rows, tell, told: () => told };
 }

@@ -130,7 +130,7 @@ test('an item that asks him shows no file chip in its new words either, on its c
   // Every text of an item's goes through one of these, so each of them has to be told; the drawn
   // page has the case too (docs/next/2026-12-25-paper-names.md).
   const tags = (file, name) => code(file).match(new RegExp(`<${name} [^>]*/>`, 'g')) ?? [];
-  const closed = tags('Board.jsx', 'Named');
+  const closed = tags('Board.jsx', 'Named').filter(t => !t.includes('title.text')); // a title never names a file
   assert.equal(closed.length, 2, 'the start of its text, and its new words');
   assert.ok(closed.some(t => t.includes('detail.slice(added)')));
   for (const t of closed) assert.ok(t.includes(' files={!asks(item)} />'), t);
@@ -328,7 +328,7 @@ test('on the page: what is asked for is an id from the list; no path goes anywhe
   for (const s of [chip, sheet, glue]) assert.ok(!/innerHTML|<img|<iframe|href=|fetch\(|localStorage|sessionStorage|window\.open|location/.test(s));
   assert.ok(sheet.includes('usePaper(view.id)') && !/path/.test(sheet));
   // The name as the text has it is shown in the sheet where it is another than the file's own, and goes nowhere else.
-  assert.ok(sheet.includes('written={open.written === view.name ? null : open.written} />') && sheet.match(/written/g).length === 3 && sheet.match(/view\.name/g).length === 1);
+  assert.ok(sheet.includes('written={open.written === view.name ? null : open.written} flat />') && sheet.match(/written/g).length === 3 && sheet.match(/view\.name/g).length === 1);
   assert.equal(chip.match(/openPaper\(view, path, e\.currentTarget\)/g).length, 2);
   assert.ok(code('Papers.jsx').includes('{written !== null && <p className="o-paper-name">Written as {written}</p>}'));
   assert.ok(!/fetch|\/api\//.test(readFileSync(new URL('../src/lib/orbit/paper-names.js', import.meta.url), 'utf8').replace(/^\/\/.*$/gm, '').replace(/^\s*\/\/.*$/gm, '')));

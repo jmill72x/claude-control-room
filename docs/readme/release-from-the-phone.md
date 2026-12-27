@@ -14,6 +14,10 @@ commit id) that the script answers with a card. No offer, no switch: no card and
 both with `--card` alone, which moves nothing: a run that was cut off is asked about, and so is a release that still holds
 Restart Jarvis (below). A script that others can write is never run.
 
+**What the card says of the time.** How long the *last* release's tests took, by the tool's own log, and that this one's may take longer: a release
+can add tests. The script ends tests that are not done after 60 minutes, and then nothing moves; the card says that too, and again while they run, until
+the run counts as stuck (75 minutes): it did not stop then. A release that is only finished runs no tests, and no time is named for it: its test start alone may take half an hour.
+
 **What a tap starts is what the card showed.**
 
 1. A request names a card by its `bound` and nothing else: the script's own SHA-256 over the commit, the tree, the chat's
@@ -51,7 +55,7 @@ No usable answer sends nobody to the Mac at once: only after three looks, a minu
 
 | How it ended | The page says | Button | Restart Jarvis |
 |---|---|---|---|
-| ready | In place, and its test start passed | Restart Jarvis, or "No restart needed" | free |
+| ready | In place, and its test start passed. Until the restart the lead himself is still on the last release; the checks on what he does, his timed jobs and the agents' instructions are new already | Restart Jarvis, or "No restart needed" | free |
 | its test start could not tell | In place, but its test start could not tell | Try the test start again | free |
 | its test start failed | In place, but its test start failed. Don't restart | Try the test start again | held |
 | stopped, nothing moved | Stopped at the checks (or the tests). Nothing moved | Try again | free |
@@ -59,6 +63,15 @@ No usable answer sends nobody to the Mac at once: only after three looks, a minu
 | the script says it needs the Mac, or can't tell whether it moved; or it moved and the review doesn't allow it now (`verdict`) | This one needs you at the mini | none | held |
 | no state file from this start | It didn't start. Nothing was changed | the card's | free |
 | the parts disagree (say "ready", but the folder stands on another commit) | JarvisOS can't tell whether it is in place. Don't restart | none | free (the words only advise: the way back must stay open) |
+
+**Stopped at the tests** has four causes and one code from the script: a test failed, they ran past the 60 minutes, they could not be run, or a file or the
+release folder changed around them, whether they passed or not. Its record does not tell them apart (only the release tool's own log does), so the page and
+the lead's event name all four and never say that a test failed.
+
+**A command to look with.** Where the card says that it needs the owner at the mini, or that the test start failed, it has one command under the
+words, with [the chat's own Copy](copy-a-command-paste-its-result.md): `release-pin --status`. It changes nothing, and prints the repair line itself
+when one applies. There is no other command on the card; a way back is the lead's to send. When a release from before and the
+newest both ask for it, it stands once.
 
 **What holds Restart Jarvis is what is there now, not the last run.** A release that ended in one of the three "held" rows is
 remembered in the ledger, apart from the state file, which the next start replaces. A later release that stops before its own

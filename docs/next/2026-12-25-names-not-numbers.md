@@ -17,7 +17,7 @@ A board item's number in Chat, on a card or in a Feed post now shows as the item
 
 **Left**
 
-- Names in the questions and picks in Needs you, in a card's own title and in Files. The same component does it (`Named`); a card's title is the owner's to read as it is, and the other two were not in this build.
+- The questions and picks in Needs you, a card's own title and Files came a day later: [Names in the last places](2026-12-26-names-in-the-last-places.md).
 - **No row in Try it once,** though Safari's copy is worth one tap to prove: the list holds eight rows at most and is full until about 2027-01-23.
 
 **If this has to come out:** `NAMES_ON = false` and a web build. The route may stay; nothing else asks it.

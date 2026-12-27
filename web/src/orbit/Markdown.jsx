@@ -14,13 +14,14 @@ import { Net, Written } from './Net.jsx';
 import { PaperName } from './PaperName.jsx';
 
 // `all`: every item number of the text, where they are shown by name (IdName.jsx). `onGo` opens a place (GoThere.jsx).
-export function Inline({ nodes, all, onGo }) {
+// `flat`: an item's name has nothing to tap.
+export function Inline({ nodes, all, onGo, flat = false }) {
   return nodes.map((n, i) => {
     switch (n.type) {
       case 'text': return n.text;
-      case 'strong': return <strong key={i}><Inline nodes={n.children} all={all} onGo={onGo} /></strong>;
-      case 'em': return <em key={i}><Inline nodes={n.children} all={all} onGo={onGo} /></em>;
-      case 'id': return <IdName key={i} short={n.text} all={all} />;
+      case 'strong': return <strong key={i}><Inline nodes={n.children} all={all} onGo={onGo} flat={flat} /></strong>;
+      case 'em': return <em key={i}><Inline nodes={n.children} all={all} onGo={onGo} flat={flat} /></em>;
+      case 'id': return <IdName key={i} short={n.text} all={all} flat={flat} />;
       case 'paper': return <PaperName key={i} path={n.text} />;
       case 'go': return <GoThere key={i} text={n.text} onGo={onGo} />;
       case 'codespan': return <code key={i} className="o-md-code">{n.text}</code>;
@@ -38,32 +39,34 @@ export function Inline({ nodes, all, onGo }) {
 // (CodeBlock.jsx). Everything else that is drawn here (a file, a post, a routine's message, the
 // owner's own) is given none, and its code is only code. `tools.onGo`, in Chat alone, makes a place's
 // word a button (lib/orbit/go-there.js).
-function Blocks({ blocks, tools, all }) {
+function Blocks({ blocks, tools, all, flat }) {
   return blocks.map((b, i) => {
     switch (b.type) {
-      case 'p': return <p key={i} className="o-md-p"><Inline nodes={b.children} all={all} onGo={tools?.onGo} /></p>;
-      case 'h': return <p key={i} className="o-md-p o-md-h"><strong><Inline nodes={b.children} all={all} onGo={tools?.onGo} /></strong></p>;
+      case 'p': return <p key={i} className="o-md-p"><Inline nodes={b.children} all={all} onGo={tools?.onGo} flat={flat} /></p>;
+      case 'h': return <p key={i} className="o-md-p o-md-h"><strong><Inline nodes={b.children} all={all} onGo={tools?.onGo} flat={flat} /></strong></p>;
       case 'code': return tools ? <CodeBlock key={i} block={b} tools={tools} /> : <pre key={i} className="o-md-pre"><code>{b.text}</code></pre>;
-      case 'ul': return <ul key={i} className="o-md-list">{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} /></li>)}</ul>;
-      case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} /></li>)}</ol>;
+      case 'ul': return <ul key={i} className="o-md-list">{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} flat={flat} /></li>)}</ul>;
+      case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} flat={flat} /></li>)}</ol>;
       default: return null;
     }
   });
 }
 
 // `names`: a board item's number shows as the item's name (lib/orbit/id-names.js), and the name of a
-// listed file as the file's title (paper-names.js): in Chat, in a Feed post and on a card, not in a file.
-// 'items': the items' names alone, in a text he decides from: a file's name stays as it is written there.
+// listed file as the file's title (paper-names.js): in Chat, in a Feed post and on a card.
+// 'items': the items' names alone, in a text he decides from and in a file (Papers.jsx): a file's name stays as
+// it is written there. `all` when the text is a part of a longer one: the numbers of all of it. `flat` as above.
 // A text that can't be drawn shows as it was written, all of it (Net.jsx).
 export default function Markdown(props) {
   return <Net reset={props.text} fallback={<Written text={props.text} className={props.className} />}><Drawn {...props} /></Net>;
 }
-function Drawn({ text, className, tools = null, names = false }) {
+function Drawn({ text, className, tools = null, names = false, all: given = null, flat = false }) {
   const goes = Boolean(tools?.onGo);
   const tree = useMemo(() => {
     const read = goes ? withPlaces(parseMarkdown(text)) : parseMarkdown(text);
     return names === 'items' ? withNumbers(read) : names ? withPapers(withNumbers(read)) : read;
   }, [text, names, goes]);
-  const all = useMemo(() => (names ? numbersOf(tree) : null), [tree, names]);
-  return <div className={className}><Blocks blocks={tree.children} tools={tools} all={all} /></div>;
+  const own = useMemo(() => (names ? numbersOf(tree) : null), [tree, names]);
+  const all = given ?? own;
+  return <div className={className}><Blocks blocks={tree.children} tools={tools} all={all} flat={flat} /></div>;
 }

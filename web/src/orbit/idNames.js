@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { createNames, numbersIn, spoken } from '../lib/orbit/id-names.js';
+import { createNames, numbersIn, questionTexts, spoken } from '../lib/orbit/id-names.js';
 import { askMarks } from '../lib/orbit/ask-here.js';
 import { tried } from './faults.js';
 
@@ -13,24 +13,50 @@ import { tried } from './faults.js';
 let atEnd = () => false;
 export const keepEnd = fn => { atEnd = fn; return () => { atEnd = () => false; }; };
 
-// What stays where it is: the line he reads in Chat and the Feed; on the Board what stands under an
-// open card's words, its question with the answer's buttons (AskHere.jsx) or its own buttons, else the first card in sight. The first of a list that is there.
-const MARKS = ['.o-chat-list > li, .o-chat-list .o-md > *, .o-feed-card, .o-feed-card .o-md > *', '.o-card-body > .o-here, .o-card-body > .o-here *', '.o-card-owner, .o-card-owner ~ *', '.o-card'];
-const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= 0 && top < window.innerHeight; };
+// What stays where it is, the first of these that is there and in sight: the answer's buttons on an open
+// card of Needs you; the line he reads in Chat and the Feed; on the Board what stands under an open card's
+// words, which is the answer's buttons under its question (AskHere.jsx), the question, or the card's own
+// buttons; the first card in sight; and the line he reads in a file.
+const MARKS = ['.o-wcard-open .o-answer', '.o-chat-list > li, .o-chat-list .o-md > *, .o-feed-card, .o-feed-card .o-md > *', '.o-card-body > .o-here > .o-here-q ~ *', '.o-card-body > .o-here, .o-card-body > .o-here *', '.o-card-owner, .o-card-owner ~ *', '.o-card', '.o-wcard:not(dialog *)',
+  '.o-feed .o-paper-h, .o-feed .o-paper-md > *, .o-feed .o-tblbox tr, .o-paper-row'];
+// What lies over the page and scrolls by itself, with its own: the run through the questions, the picks, and a file's sheet.
+const BOXES = [
+  ['dialog .o-run-body', ['.o-answer, .o-first .o-btn, .o-pick-go', '.o-pick']],
+  ['.o-papersheet-text', ['.o-paper-h, .o-paper-md > *, .o-tblbox tr']]
+];
+function markIn(root, lists, from, to) {
+  const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= from && top < to; };
+  let mark;
+  for (const list of lists) mark ??= [...root.querySelectorAll(list)].find(inSight);
+  return mark;
+}
+// A page scrolls by whole pixels or halves, so each name leaves a rest, and twenty of them moved the line by
+// several. So a line that is where the last change left it is brought back to where it was meant to be.
+const places = new WeakMap(); // what scrolls -> { mark, meant, left }
+function placeOf({ el, mark }) {
+  const { top } = mark.getBoundingClientRect(), was = places.get(el);
+  return was?.mark === mark && Math.abs(was.left - top) < 0.05 ? was.meant : top;
+}
 export function keepPlace(change) { // (a file's name comes in the same way: paperNames.js)
   const page = document.scrollingElement ?? document.documentElement;
-  let mark;
-  for (const list of MARKS) mark ??= [...document.querySelectorAll(list)].find(inSight);
-  if (mark === undefined) { flushSync(change); return; }
-  const top = mark.getBoundingClientRect().top;
-  // A browser that holds the place by itself would do it a second time.
-  page.style.overflowAnchor = 'none';
-  flushSync(change);
-  if (!atEnd()) {
-    const by = mark.getBoundingClientRect().top - top;
-    if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: 'auto' });
+  const held = [{ el: page, mark: markIn(document, MARKS, 0, window.innerHeight) }];
+  for (const [box, lists] of BOXES) {
+    const el = document.querySelector(box);
+    if (el === null) continue;
+    const { top, bottom } = el.getBoundingClientRect();
+    held.push({ el, mark: markIn(el, lists, top, bottom) });
   }
-  requestAnimationFrame(() => requestAnimationFrame(() => { page.style.overflowAnchor = ''; }));
+  const marks = held.filter(h => h.mark !== undefined).map(h => ({ ...h, top: placeOf(h) }));
+  // A browser that holds the place by itself would do it a second time.
+  for (const { el } of marks) el.style.overflowAnchor = 'none';
+  flushSync(change);
+  for (const { el, mark, top } of marks) {
+    if (el === page && atEnd()) continue;
+    const by = mark.getBoundingClientRect().top - top;
+    if (Math.abs(by) >= 1) (el === page ? window : el).scrollBy({ top: by, behavior: 'auto' });
+    places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });
+  }
+  if (marks.length > 0) requestAnimationFrame(() => requestAnimationFrame(() => { for (const { el } of marks) el.style.overflowAnchor = ''; }));
 }
 
 export const names = createNames({
@@ -64,19 +90,41 @@ export function useMarksOf(board, desk) {
   }, [marks]);
 }
 
-// What one number stands for, or null. `all`: every number of its message.
-export function useName(short, all) {
-  const view = useSyncExternalStore(names.subscribe, () => names.get(short), () => null);
+// What one number stands for, or null. `all`: every number of its message. `among`: those it must not read the
+// same as (id-names.js); one of them may stand on no page yet, so its words are watched, and it is not asked about.
+export function useName(short, all, among = null) {
+  const view = useSyncExternalStore(names.subscribe, () => names.get(short, among), () => null);
   useEffect(() => names.watch(short, all), [short, all]);
+  useEffect(() => {
+    const stops = (among ?? []).filter(other => other !== short).map(other => names.watch(other));
+    return () => { for (const stop of stops) stop(); };
+  }, [short, among]);
   return view;
 }
 
 // What the names in a text say now, as one string: a card's buttons wait a moment when it changes
-// (PlainWords.jsx).
+// (PlainWords.jsx). Each name by itself, so it changes too when one makes another go back to its number.
 export function useNamesSaid(text) {
   const found = useMemo(() => numbersIn(text), [text]);
   const read = () => found.map(({ short }) => { const view = names.get(short); return view === null ? short : spoken(view); }).join('\n');
   return useSyncExternalStore(names.subscribe, read, () => '');
+}
+
+// The words of a card that asks him, and its title, for the two hooks here.
+export const askWords = (title, card, more = []) => [title, ...questionTexts(card ?? {}, more)].filter(Boolean).join('\n');
+// Where the buttons of an answer stand under a text (Waiting.jsx, QuestionRun.jsx): `hold()` is called when
+// a name in it changed, before that is painted, so a tap on its way to one of them answers nothing. Not
+// while `on` is false: a question whose words changed has its buttons off until he has read them again, and
+// hold() would end that.
+export function useNamesHold(text, hold, on) {
+  const said = useNamesSaid(text);
+  const was = useRef(said);
+  useLayoutEffect(() => {
+    if (was.current === said) return;
+    was.current = said;
+    if (on) hold();
+  });
+  return said;
 }
 
 // ---- the sheet ----

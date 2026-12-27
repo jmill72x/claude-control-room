@@ -56,6 +56,7 @@ import { createAnsweredHere } from './lib/answered-here.mjs';
 import { createCardWatch, createHoldAlert, seedOf, leadFiles, askWindow } from './lib/card-watch.mjs';
 import { createCardLines, goingNow, whoNow, namesOn } from './lib/card-line.mjs';
 import { createCardCount, CARD_COUNT_FILE_MAX_BYTES } from './lib/card-count.mjs';
+import { createCardWeek, CARD_WEEK_PASS_MS } from './lib/card-week.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
@@ -2124,6 +2125,9 @@ const pageBroke = createPageBroke({ store: pageBrokeFile, tell: async entry => (
 await pageBroke.load();
 const pageBrokeRoutes = createPageBrokeRoutes({ broke: pageBroke, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 if (chatSettings.on) setInterval(() => { pageBroke.pass().catch(err => console.error(`page broke: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, PAGE_BROKE_PASS_MS).unref();
+// Where the approval cards came from, one event a week to the lead (lib/card-week.mjs). Guarded by a source test (test/card-week.test.mjs).
+const cardWeek = createCardWeek({ count: cardCount, tell: async fields => (events ? events.cardWeek(fields) : { status: 'off' }) });
+if (chatSettings.on) setInterval(() => { cardWeek.pass().catch(err => console.error(`card week: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, CARD_WEEK_PASS_MS).unref();
 // The page's board writes while the write token is on (boardAuth, above): the same rule.
 boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The chat's push is set up now, or is off (null): a token removal's devices half may go

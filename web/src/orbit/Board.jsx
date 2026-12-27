@@ -108,7 +108,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
       <Avatar agent={agent} fallback={item.tag} size={32} />
       <span className="o-card-main">
         <span className="o-card-top">
-          <span className="o-card-title">{title.text || '(no text)'}</span>
+          <span className="o-card-title">{title.text ? <Named text={title.text} flat files={false} /> : '(no text)'}</span>
           <span className={`o-mono o-pri o-pri-${pri ?? 'none'}`} title={pri ? `Priority ${pri}` : 'No priority'}>{pri ?? '–'}</span>
         </span>
         {!open && detail && (added === null
@@ -201,7 +201,7 @@ function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, now, 
     <>
       <Avatar agent={agent} fallback={item.tag} size={32} />
       <span className="o-card-main">
-        <span className="o-card-top"><span className="o-card-title">{title.text || '(no text)'}</span></span>
+        <span className="o-card-top"><span className="o-card-title">{title.text ? <Named text={title.text} flat files={false} /> : '(no text)'}</span></span>
         <span className="o-card-meta">
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
           <span className="o-mono o-card-tag">{archivedLine(item)}</span>

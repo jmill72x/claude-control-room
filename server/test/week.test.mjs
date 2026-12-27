@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SWAP_SAY } from '../lib/story-note.mjs';
 import { createWeek, fullness, namesIn, tapsIn, weekAt, weekIdOf, weekLines, LOOKS_AT_ONCE, NAMES_SAID, NUMBERS_MIN, WEEK_ID } from '../lib/week.mjs';
 import { createWeekRoutes, WEEK_PATH } from '../lib/week-routes.mjs';
 import { createStarts } from '../lib/starts.mjs';
@@ -92,12 +93,13 @@ let made = 0;
 const msg = (t, more) => ({ id: `m_test${String(++made).padStart(6, '0')}`, at: t, from: 'jeff', kind: 'chat', text: '', meta: null, ...more });
 const answer = (t, item, choice = null, more = {}) => msg(t, { text: choice ? '' : 'Some words', meta: { about: { item, shown: 'e'.repeat(64), choice, ...more } } });
 const button = (t, message, letter = 'a') => msg(t, { text: choiceSay(letter), meta: { ref: choiceRef({ message, sentAt: t - MIN, letter, shown: 'd'.repeat(64) }) } });
+const story = (t, id, no, more = {}, text = 'A windy day') => msg(t, { text, meta: { ref: { type: 'story', id, no, swap: false, state: 'open', changed: false, more: false, part: 1, parts: 1, ...more } } });
 const verdict = (t, behavior = 'allow') => msg(t, { kind: 'verdict', text: behavior, meta: { requestId: 'abcde', behavior, answeredAt: t } });
 const thread = list => list.map((m, i) => ({ seq: i + 1, ...m }));
 const old = () => msg(at(1, 9), { text: 'Hello' });
 const ITEM = n => `aa45aa45-0000-4000-8000-00000000000${n}`;
 
-test('questions: answered on their cards or with a button in Chat, each once; what is no answer is not one', () => {
+test('questions: answered on their cards, with a button in Chat or as the question of the day, each once; what is no answer is not one', () => {
   const list = thread([
     old(), answer(FROM, ITEM(1), 'yes'), // the week before's last moment
     answer(at(2), ITEM(1), 'a'), answer(at(2, 13), ITEM(2)), answer(at(3), ITEM(3), 'done'),
@@ -108,6 +110,18 @@ test('questions: answered on their cards or with a button in Chat, each once; wh
     answer(TO, ITEM(6), 'no'), answer(TO + 1, ITEM(7), 'no')
   ]);
   assert.deepEqual(tapsIn(list, FROM, TO), { questions: 6, cards: 0 });
+});
+
+test('the question of the day: one however many messages its answer took; a swap, and a record that is not whole, are none', () => {
+  const list = thread([
+    old(), story(FROM, 'canoe', 1), // the week before's last moment
+    story(at(2), 'kite', 2, { parts: 2 }), story(at(2, 13), 'kite', 2, { part: 2, parts: 2 }), story(at(3), 'kite', 2, { more: true, state: 'filed' }),
+    story(at(3), 'lantern', 3), story(at(4), 'ladder', 4, { swap: true }, SWAP_SAY), story(at(4), 'ladder', 4, { state: 'lost' }), story(at(4), 'Not An Id', 5),
+    story(TO, 'harbour', 6), story(TO + 1, 'meadow', 7)
+  ]);
+  assert.deepEqual(tapsIn(list, FROM, TO), { questions: 3, cards: 0 });
+  // One whose id is another question's own never hides it.
+  assert.deepEqual(tapsIn(thread([old(), button(at(2), 'm_lead000001'), story(at(3), 'm-lead000001', 1), answer(at(4), ITEM(1), 'a')]), FROM, TO), { questions: 3, cards: 0 });
 });
 
 test('approval cards: Allow and Deny alone, by when they were tapped', () => {
@@ -181,7 +195,7 @@ test('new: the names on the Overview of what came in the week, the newest first;
 test('a whole week, to the letter', () => {
   assert.deepEqual(weekLines({ updates: 12, taps: { questions: 9, cards: 14 }, full: { pct: 40, was: 30 }, names: ['Bell', 'Desk', 'Ring'] }), [
     'JarvisOS restarted with something new 12 times.',
-    'You answered 9 questions on their cards or with a button in Chat, and tapped Allow or Deny on 14 approval cards in JarvisOS.',
+    'You answered 9 questions on their cards, with a button in Chat or as the question of the day, and tapped Allow or Deny on 14 approval cards in JarvisOS.',
     'The sessions ended 40% full on average, up from 30% the week before.',
     'New: Bell, Desk and Ring.'
   ]);
@@ -189,12 +203,12 @@ test('a whole week, to the letter', () => {
 
 test('one, none, down and the same are said as they are', () => {
   const say = x => weekLines({ updates: 1, taps: { questions: 1, cards: 1 }, full: { pct: 50, was: null }, names: [], ...x });
-  assert.deepEqual(say(), ['JarvisOS restarted with something new once.', 'You answered 1 question on its card or with a button in Chat, and tapped Allow or Deny on 1 approval card in JarvisOS.', 'The sessions ended 50% full on average.']);
+  assert.deepEqual(say(), ['JarvisOS restarted with something new once.', 'You answered 1 question on its card, with a button in Chat or as the question of the day, and tapped Allow or Deny on 1 approval card in JarvisOS.', 'The sessions ended 50% full on average.']);
   // A page built without a restart, and a card answered somewhere else, are not counted: neither line denies them.
   assert.equal(say({ updates: 0 })[0], 'JarvisOS did not restart with anything new.');
-  assert.equal(say({ taps: { questions: 0, cards: 2 } })[1], 'You answered no question on its card or with a button in Chat, and tapped Allow or Deny on 2 approval cards in JarvisOS.');
-  assert.equal(say({ taps: { questions: 2, cards: 0 } })[1], 'You answered 2 questions on their cards or with a button in Chat, and no approval card in JarvisOS.');
-  assert.equal(say({ taps: { questions: 0, cards: 0 } })[1], 'You answered no question on its card or with a button in Chat, and no approval card in JarvisOS.');
+  assert.equal(say({ taps: { questions: 0, cards: 2 } })[1], 'You answered no question on its card, with a button in Chat or as the question of the day, and tapped Allow or Deny on 2 approval cards in JarvisOS.');
+  assert.equal(say({ taps: { questions: 2, cards: 0 } })[1], 'You answered 2 questions on their cards, with a button in Chat or as the question of the day, and no approval card in JarvisOS.');
+  assert.equal(say({ taps: { questions: 0, cards: 0 } })[1], 'You answered no question on its card, with a button in Chat or as the question of the day, and no approval card in JarvisOS.');
   assert.equal(say({ full: { pct: 50, was: 61 } })[2], 'The sessions ended 50% full on average, down from 61% the week before.');
   assert.equal(say({ full: { pct: 50, was: 50 } })[2], 'The sessions ended 50% full on average, the same as the week before.');
   assert.equal(say({ names: ['Bell'] })[3], 'New: Bell.');
@@ -225,7 +239,7 @@ async function world({ clock = TO, list = [[at(1, 9), sha('a')], [at(2), sha('b'
   w.week = createWeek({ ...w.parts, now: () => w.t, log: w.log });
   return w;
 }
-const LINES = ['JarvisOS restarted with something new 2 times.', 'You answered 1 question on its card or with a button in Chat, and tapped Allow or Deny on 2 approval cards in JarvisOS.', 'The sessions ended 70% full on average, up from 40% the week before.'];
+const LINES = ['JarvisOS restarted with something new 2 times.', 'You answered 1 question on its card, with a button in Chat or as the question of the day, and tapped Allow or Deny on 2 approval cards in JarvisOS.', 'The sessions ended 70% full on average, up from 40% the week before.'];
 
 test('Sunday before six there is nothing and nothing is read; at six the card; the same until Monday is over', async () => {
   const w = await world({ clock: TO - 1 });

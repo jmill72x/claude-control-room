@@ -1,3 +1,4 @@
+import { Named } from './IdName.jsx';
 import Markdown from './Markdown.jsx';
 import { weekHasAnswers } from '../lib/orbit/week.js';
 import { useWeek } from './useWeek.js';
@@ -49,7 +50,7 @@ export function Outcomes({ view, now, past, setPast, onOpenItem, onOpenArchived 
                 <li key={r.id}>
                   <button type="button" className="o-past-head" aria-expanded={open} onClick={() => setPast({ row: open ? null : r.id })}>
                     <span className="o-past-top">
-                      <b dir="auto">{r.title}</b>
+                      <b dir="auto"><Named text={r.title} flat files={false} /></b>
                       <Turn />
                     </span>
                     <span className="o-past-line"><span className={`o-past-word o-past-${r.status}`}>{r.word}</span>{!open && r.said && <span className="o-past-said">You: <bdi>{r.said}</bdi></span>}</span>

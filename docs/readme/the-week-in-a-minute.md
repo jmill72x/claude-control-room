@@ -4,7 +4,7 @@ From Sunday at 6 PM until Monday is over, a card on the Overview, under **Needs 
 while it does. With an invented week:
 
 > JarvisOS restarted with something new 12 times.
-> You answered 9 questions on their cards or with a button in Chat, and tapped Allow or Deny on 14 approval cards in JarvisOS.
+> You answered 9 questions on their cards, with a button in Chat or as the question of the day, and tapped Allow or Deny on 14 approval cards in JarvisOS.
 > The sessions ended 40% full on average, up from 30% the week before.
 > New, among others: Tell me when it's done, On the desk and Desks.
 
@@ -13,7 +13,7 @@ while it does. With an invented week:
 | Part | Source, and what counts |
 |---|---|
 | Restarts with something new | The server's own starts (`starts.json`, `server/lib/starts.mjs`): each start onto a version that never ran here before, if `git diff` between it and the version before it names a file the server runs or the page is made of. One restart is one, however many commits it brought. Tests, notes and `bin/` alone are nothing new, and neither is the same version again or an older one. A page put in place without a restart is not counted, which is why the words name the restart. A start that could not be saved (the log says so) is missing from the count once the server has started again, and nothing shows the hole |
-| Questions | The chat's messages (`server/lib/chat-store.mjs`): answers from a card, and buttons tapped under a message in Chat, by when they were sent. A question answered twice is one. "Send me the steps" and "Drop it" are no answers. An answer typed in Chat can't be told from any other message, so none is counted, and the words say so |
+| Questions | The chat's messages (`server/lib/chat-store.mjs`): answers from a card, buttons tapped under a message in Chat, and answers to [the question of the day](question-of-the-day.md), by when they were sent. A question answered twice, or in several messages, is one. "Send me the steps", "Drop it" and Swap are no answers. Any other answer typed in Chat can't be told from any other message, so none is counted, and the words say so |
 | Approval cards | The chat's messages: each Allow and each Deny, by when it was tapped in JarvisOS. One answered anywhere else is not counted, and the words say where |
 | Sessions | The usage readings (`server/history.mjs`), by the rules of [Used it all?](used-it-all-how-full-each-session-was-and.md): the plain average of how full each session that ended in the week was, and the same of the week before |
 | New | The names in [Try it once](try-it-once.md) whose day (`since`) lies in the week, the newest first, three at most; none that was hidden there, and none that is switched off |

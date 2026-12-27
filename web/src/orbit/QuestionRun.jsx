@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AnswerBox } from './AnswerBox.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
+import { Named, Question } from './IdName.jsx';
+import { questionTexts } from '../lib/orbit/id-names.js';
+import { askWords, useNamesHold } from './idNames.js';
 import { useSettled } from './useSettled.js';
 import { pickFirst, pickLast } from '../lib/orbit/go-through.js';
 import { END, moveOn, sentFrom, putAway, dropIn, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
@@ -27,12 +30,13 @@ import './go-through.css';
 // the question's own words, with Go with it, and the other choices under it. Its button waits its own
 // moment too, from the draw in which the question or its words are new (useSettled). `leave` is
 // what the way out is called at the end, and `fresh` the line that a message came in behind it.
-function First({ pick, links, onGo }) {
-  const { row, held, free } = useSettled(`${pick.letter} ${pick.lead} ${pick.text}`);
+// `named`: what the names in the question say now, so that its button waits when one comes in.
+function First({ pick, links, named, onGo }) {
+  const { row, held, free } = useSettled(`${pick.letter} ${pick.lead} ${pick.text} ${named}`);
   return (
     <div className="o-first" ref={row}>
       <h3 className="o-mono o-wcard-h">Jarvis&apos;s pick, of {pick.of} choices</h3>
-      <p className="o-first-text" dir="auto"><b>({pick.letter})</b> <Linked text={pick.text} links={links} /></p>
+      <p className="o-first-text" dir="auto"><b>({pick.letter})</b> <Linked text={pick.text} links={links} flat /></p>
       <button type="button" className="o-btn o-btn-solid" disabled={held || pick.off} onClick={() => { if (free() && pick.tap) onGo(pick.tap); }}>{pick.label}</button>
       <p className="o-first-line" role="status">{pick.line}</p>
     </div>
@@ -97,6 +101,8 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
   };
   const { card } = view;
   const pick = phase === 'ask' ? pickFirst(card, { answers: answers.state, reminders, now }) : null;
+  const shownTexts = card ? questionTexts(card, pick ? [pick.lead, pick.text, ...pick.rest.map(c => c.text)] : []) : [];
+  const named = useNamesHold(askWords(view.title, null, shownTexts), () => hold(id), id !== null);
   // The pick's letter comes back among the buttons, or leaves them: they wait their moment then. After a
   // send that did not go, the second tap would otherwise land on whatever stands there now.
   const alone = pick === null ? null : pick.alone;
@@ -105,7 +111,7 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
   const why = card?.why && (
     <div className="o-wcard-col">
       <h3 className="o-mono o-wcard-h">Why it matters</h3>
-      <p><Linked text={card.why} links={card.links} /></p>
+      <p><Linked text={card.why} links={card.links} flat /></p>
     </div>
   );
   return (
@@ -116,33 +122,35 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
           {view.after && <p className="o-run-left">{view.after}</p>}
         </div>
         <div className="o-run-last">
-          <p role="status">{view.sent && <><b>{view.sent.line}</b>: {view.sent.title}</>}</p>
+          <p role="status">{view.sent && <><b>{view.sent.line}</b>: <Named text={view.sent.title} flat files={false} /></>}</p>
           {view.sent && <button type="button" className="o-btn" disabled={view.wait === true} onClick={() => setRun(lookBack)}>See it</button>}
         </div>
       </div>
       <div className="o-run-body" ref={body}>
         <div className="o-wcard o-wcard-decide o-run-card" key={id ?? 'end'}>
           {card && <p className="o-run-meta"><span className="o-mono o-wchip">{card.chip}</span> {card.meta}{card.placeLine && card.place !== view.place?.id ? ` · ${card.placeLine}` : ''}</p>}
-          <h2 className="o-run-title" ref={title} tabIndex={-1} aria-describedby="o-run-at">{view.title}</h2>
+          <h2 className="o-run-title" ref={title} tabIndex={-1} aria-describedby="o-run-at"><Named text={view.title} flat files={false} /></h2>
           {view.changed && <p className="o-answer-note o-answer-note-bad" role="status">The words of this question have changed. Read it again.</p>}
+          <Question texts={shownTexts}>
           {card && (
             <div className={`o-wcard-cols${pick ? ' o-first-cols' : ''}`}>
               <div className="o-wcard-col">
                 <h3 className="o-mono o-wcard-h">{card.answer.task ? 'What you do' : 'The question'}</h3>
-                <p><Linked text={pick ? pick.lead : card.what} links={card.links} /></p>
+                <p><Linked text={pick ? pick.lead : card.what} links={card.links} flat /></p>
               </div>
               {pick && why}
-              {pick && <First key={card.answer.question} pick={pick} links={card.links} onGo={tap => box.send(tap.card, tap.how)} />}
+              {pick && <First key={card.answer.question} pick={pick} links={card.links} named={named} onGo={tap => box.send(tap.card, tap.how)} />}
               {pick && (
                 <div className="o-wcard-col">
                   <h3 className="o-mono o-wcard-h">{pick.rest.length === 1 ? 'The other choice' : 'The other choices'}</h3>
-                  <ul className="o-first-rest">{pick.rest.map(c => <li key={c.letter} dir="auto"><b>({c.letter})</b> <Linked text={c.text} links={card.links} /></li>)}</ul>
+                  <ul className="o-first-rest">{pick.rest.map(c => <li key={c.letter} dir="auto"><b>({c.letter})</b> <Linked text={c.text} links={card.links} flat /></li>)}</ul>
                 </div>
               )}
               {!pick && why}
             </div>
           )}
           {card && <AnswerBox card={pick ? pickLast(card, pick) : card} answers={box} now={now} />}
+          </Question>
           {phase === 'off' && <p className="o-answer-note o-answer-note-bad" role="alert">This device can&apos;t send answers right now.</p>}
           {phase === 'gone' && <p className="o-run-words" role="alert">{view.gone}</p>}
           {phase === 'end' && (

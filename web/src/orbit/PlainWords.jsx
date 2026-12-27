@@ -6,6 +6,7 @@ import { ToldOf } from './Told.jsx';
 import { useNamesSaid } from './idNames.js';
 import { usePapersSaid } from './paperNames.js';
 import { desk, usePlain } from './plainWords.js';
+import { cardTitle } from '../lib/orbit/board.js';
 import { asks, EARLY_MS, foldText, FULL_LABEL, NOTES_LABEL, plainView, SETTLE_MS } from '../lib/orbit/plain-words.js';
 import { CUT, addedParts } from '../lib/orbit/board-moved.js';
 import { NOT_DRAWN, written } from '../lib/orbit/net.js';
@@ -104,7 +105,8 @@ function Words({ item, detail, now, added = null }) {
   const at = addedParts(added, detail, { first, notes });
   // While the notes are folded, what is new in them stands under their button by itself.
   const fresh = at.notes !== null && !open ? notes.slice(at.notes) : null;
-  const said = [view?.words, first, open ? notes : fresh].filter(Boolean).join('\n');
+  // (The title too: a name in it stands over all of this.)
+  const said = [cardTitle(item).text, view?.words, first, open ? notes : fresh].filter(Boolean).join('\n');
   const files = !asks(item);
   const named = [useNamesSaid(said), usePapersSaid(files ? said : '')];
   const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], fresh, notes !== null, named]), picked);

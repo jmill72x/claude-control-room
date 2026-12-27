@@ -120,9 +120,11 @@ const TOLD = Object.freeze({
   mini: 'stopped in the move, or where the pin is not as it must be: it needs the owner at the machine. No restart.',
   unstarted: 'the script never wrote that it began. Nothing was changed.'
 });
+// The script has one code for four ends of its tests; the page says the same four.
+const TESTS_CODE = " (one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran: release-pin's log says which)";
 export function releaseText(c) {
   const what = `commit ${c.commit}, run ${c.id}`;
   if (c.kind === 'started') return `release-started: at ${clockTime(c.at)} the owner started a release of jarvis with Face ID in JarvisOS (${what})${c.finishing ? ', to finish one that had moved already' : ''}. Until release-done: start no agent, land nothing, unload no job. ${NO_REQUEST}`;
   if (c.kind === 'stuck') return `release-stuck: the release (${what}) has been at step ${c.step} for a long time, seen at ${clockTime(c.at)}. Nothing stopped it. ${NO_REQUEST}`;
-  return `release-done: at ${clockTime(c.at)} the release (${what}) ended${c.cut ? ', cut off' : ''}: ${TOLD[c.outcome]}${c.step === null ? '' : ` Step: ${c.step}.`}${c.code === null ? '' : ` Code: ${c.code}.`} ${NO_REQUEST}`;
+  return `release-done: at ${clockTime(c.at)} the release (${what}) ended${c.cut ? ', cut off' : ''}: ${TOLD[c.outcome]}${c.step === null ? '' : ` Step: ${c.step}.`}${c.code === null ? '' : ` Code: ${c.code}${c.code === 'tests' ? TESTS_CODE : ''}.`} ${NO_REQUEST}`;
 }

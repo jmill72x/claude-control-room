@@ -10,6 +10,7 @@ import { approvalLine } from '../lib/orbit/question-run.js';
 import { ApprovalLine } from './ApprovalLine.jsx';
 import { Avatar } from './Avatar.jsx';
 import { Waiting } from './Waiting.jsx';
+import { Named } from './IdName.jsx';
 import { OutsidePart } from './Outside.jsx';
 import { useOutside } from './useOutside.js';
 import { outsideOn } from '../lib/orbit/outside.js';
@@ -94,7 +95,7 @@ export function Desk({ desk, needs, payload, payloadAt, since, now, roster, boar
   const item = r => (
     <button type="button" className="o-desk-line" onClick={() => onOpenLinked(r.id)}>
       <span className={`o-desk-when${r.late ? ' o-desk-late' : ''}`}>{r.when}</span>
-      <span className="o-desk-text" dir="auto">{r.title ?? r.text}{r.waits && <em> For you</em>}</span>
+      <span className="o-desk-text" dir="auto"><Named text={r.title ?? r.text} flat files={false} />{r.waits && <em> For you</em>}</span>
     </button>
   );
   const plain = r => (

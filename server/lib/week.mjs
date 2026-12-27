@@ -17,6 +17,7 @@ import { choiceOf } from './choice-note.mjs';
 import { sessionEnds } from './filled.mjs';
 import { monthDay } from './morning-words.mjs';
 import { localDay } from './put-off.mjs';
+import { storyOf } from './story-note.mjs';
 import { TRY_ROWS } from './tried-text.mjs';
 
 // `false`, and a restart, takes the card off every page.
@@ -40,9 +41,11 @@ export function weekAt(now) {
 
 // His taps of (from, to] in the chat's messages, in the order they are kept: { questions, cards }, or
 // null when the thread began later or a line of those days is lost (the numbers they carry have a gap).
-//   questions  answered on their cards, or by a button under a message of the lead's in Chat: each
-//              once, however often he answered it again. An answer he typed in Chat can't be told from
-//              any other message, so none is counted, and the words say so.
+//   questions  answered on their cards, by a button under a message of the lead's in Chat, or as the
+//              question of the day (its record says so, lib/story-note.mjs; a swap is no answer): each
+//              once, however often he answered it again and in however many messages. Any other answer
+//              he typed in Chat can't be told from any other message, so none is counted, and the words
+//              say so.
 //   cards      approval cards he tapped Allow or Deny on
 export function tapsIn(messages, from, to) {
   if (!Array.isArray(messages) || !(messages[0]?.at <= from)) return null;
@@ -52,9 +55,10 @@ export function tapsIn(messages, from, to) {
     if (i > 0 && m.at > from && messages[i - 1].at <= to && m.seq !== messages[i - 1].seq + 1) return null;
     if (!(m.at > from && m.at <= to)) continue;
     if (m.from === 'jeff' && m.kind === 'verdict' && ['allow', 'deny'].includes(m.meta?.behavior)) cards++;
-    const about = aboutOf(m), choice = choiceOf(m);
+    const about = aboutOf(m), choice = choiceOf(m), story = storyOf(m);
     if (about !== null && about.choice !== STEPS && about.choice !== DROP) questions.add(`${about.item} ${about.shown}`);
     if (choice !== null) questions.add(choice.message);
+    if (story !== null && !story.swap) questions.add(`story ${story.id}`);
   }
   return { questions: questions.size, cards };
 }
@@ -93,7 +97,7 @@ const list = words => (words.length < 2 ? words.join('') : `${words.slice(0, -1)
 // somewhere else, are in no count here, so neither line may read as if there was none.
 const updatesLine = n => (n === 0 ? 'JarvisOS did not restart with anything new.' : `JarvisOS restarted with something new ${n === 1 ? 'once' : `${n} times`}.`);
 function tapsLine({ questions: q, cards: c }) {
-  const asked = `You answered ${q === 0 ? 'no question on its card' : q === 1 ? '1 question on its card' : `${q} questions on their cards`} or with a button in Chat, and `;
+  const asked = `You answered ${q === 0 ? 'no question on its card' : q === 1 ? '1 question on its card' : `${q} questions on their cards`}, with a button in Chat or as the question of the day, and `;
   return `${asked}${c === 0 ? 'no approval card' : `tapped Allow or Deny on ${c} approval card${c === 1 ? '' : 's'}`} in JarvisOS.`;
 }
 function fullLine({ pct, was }) {

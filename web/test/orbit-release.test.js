@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { BUTTONS, CODE_WORDS, FACE_MS, HOLD_WORDS, POLL_MS, TAP_WORDS, holdWords, idleTap, paceOf, releaseLine, releaseView, reviewWords, tapNow } from '../src/lib/orbit/release.js';
+import { codeView } from '../src/lib/orbit/copy.js';
+import { BUTTONS, CODE_WORDS, FACE_MS, HOLD_WORDS, LOOK, POLL_MS, TAP_WORDS, holdWords, idleTap, paceOf, releaseLine, releaseView, reviewWords, tapNow } from '../src/lib/orbit/release.js';
 import { CODES, HOLD_WORDS as SERVER_HOLDS, OUTCOMES } from '../../server/lib/release-text.mjs';
 import { STEPS } from '../../server/lib/release-card.mjs';
 
@@ -25,12 +26,15 @@ test('off, not read yet, or nothing to say: nothing is drawn, on any tab', () =>
 test('the card says what is in the release, the review, how long, and what it takes away', () => {
   const v = releaseView(s());
   assert.deepEqual([v.kind, v.card.title, v.card.titles, v.card.more], ['card', 'Release ready: 2 changes.', ['Second invented change', 'First invented change'], null]);
-  assert.equal(v.card.line, 'Review: GO, 0 critical, 0 high, 1 medium, 2 low. About 30 minutes. Nothing restarts.');
+  assert.equal(v.card.line, "Review: GO, 0 critical, 0 high, 1 medium, 2 low. The last release's tests took 30 minutes; these may take longer. If they are not done after 60 minutes, it stops by itself and nothing moves. Nothing restarts.");
   assert.deepEqual(v.card.notes, ['The last release went in 9 hours ago. This one ends the way back to the one before it.']);
   assert.deepEqual([v.card.button.label, v.card.can, v.card.holds], ['Start it', true, []]);
   const all = releaseView(s({ card: card({ changes: 15, chatChanges: true, instructionsChange: true, testsSeconds: null, lastPinHours: null }) })).card;
   assert.deepEqual([all.title, all.more, all.notes], ['Release ready: 15 changes.', 'and 13 more', ["Also updates the chat's code.", "Also updates the agents' instructions.", 'This one ends the way back to the one before it.']]);
-  assert.match(all.line, /not known yet/);
+  assert.match(all.line, /not known yet.*after 60 minutes, it stops by itself/);
+  // Never a time it promises for this one: the last one's is said to be the last one's.
+  for (const testsSeconds of [null, 0, 40, 2280, 9000]) assert.doesNotMatch(releaseView(s({ card: card({ testsSeconds }) })).card.line, /About \d|takes \d|take \d/, String(testsSeconds));
+  assert.match(releaseView(s({ card: card({ testsSeconds: 40 }) })).card.line, /took 1 minute;/);
   assert.equal(releaseView(s({ card: card({ changes: 1, titles: ['x'], lastPinHours: 72 }) })).card.title, 'Release ready: 1 change.');
   assert.match(releaseView(s({ card: card({ lastPinHours: 72 }) })).card.notes[0], /3 days ago/);
   assert.equal(reviewWords('nonsense'), 'Review: GO.');
@@ -38,6 +42,7 @@ test('the card says what is in the release, the review, how long, and what it ta
   const f = releaseView(s({ card: card({ button: 'finish', finishing: true }) })).card;
   assert.deepEqual([f.title, f.button.label, f.notes], ['The release: 2 changes.', 'Finish it', []]);
   assert.match(f.line, /passed already/);
+  assert.doesNotMatch(f.line, /minute|60/, 'a test start may take half an hour');
   const more = { chatChanges: true, instructionsChange: true, finishing: true };
   assert.equal(releaseView(s({ card: card({ button: 'finish', ...more }) })).card.notes.length, 2);
   assert.deepEqual(releaseView(s({ card: card({ button: 'retest', ...more }) })).card.notes, [], 'a test start updates nothing');
@@ -66,8 +71,10 @@ test('an old answer is said to be one, and has no button', () => {
 
 test('while it runs: the step in words with its minutes, what waits, and no card', () => {
   const v = releaseView(s({ run: run(), card: card(), ended: ended() }));
-  assert.deepEqual([v.kind, v.card, v.ended, v.run.step], ['run', null, null, 'running its tests, 12 of about 30 min']);
-  assert.deepEqual(releaseLine(s({ run: run() })), { text: 'running its tests, 12 of about 30 min', warn: false, old: false });
+  assert.deepEqual([v.kind, v.card, v.ended, v.run.step], ['run', null, null, 'running its tests, 12 min (the last one took 30)']);
+  assert.deepEqual(releaseLine(s({ run: run() })), { text: 'running its tests, 12 min (the last one took 30)', warn: false, old: false });
+  // The end it comes to by itself, during the tests alone.
+  for (const step of STEPS) assert.equal(releaseView(s({ run: run({ step }) })).run.notes.includes('If its tests are not done after 60 minutes, it stops by itself and nothing moves.'), step === 'tests', step);
   for (const step of STEPS) assert.doesNotMatch(releaseLine(s({ run: run({ step }) })).text, /does not know/, step);
   assert.match(releaseLine(s({ run: run({ step: 'constructor' }) })).text, /does not know/);
   assert.equal(releaseLine(s({ run: run({ step: 'chat', minutes: 0 }) })).text, "updating the chat's code");
@@ -76,7 +83,9 @@ test('while it runs: the step in words with its minutes, what waits, and no card
   assert.equal(releaseView(s({ on: false, run: run() })).kind, 'run');
   assert.deepEqual([releaseLine(s({ run: run({ stuck: true }) })).warn, releaseLine(s({ run: run({ early: true }) })).warn], [true, true]);
   assert.match(releaseView(s({ run: run({ early: true }) })).run.notes[0], /may still be at work/);
-  assert.match(releaseView(s({ run: run({ stuck: true }) })).run.notes[0], /not stopped/);
+  const stuck = releaseView(s({ run: run({ stuck: true, minutes: 80 }) })).run.notes;
+  assert.match(stuck[0], /not stopped/);
+  assert.ok(!stuck.some(n => n.includes('stops by itself')), 'past the 60 minutes it did not');
 });
 
 test('each ending in its own words: "in place" only for the three that are, "nothing moved" only for the two where it did not', () => {
@@ -116,6 +125,45 @@ test('each ending in its own words: "in place" only for the three that are, "not
   // The card that goes on from there stands under it.
   const v = releaseView(s({ ended: ended({ outcome: 'failed', code: 'dry-failed' }), card: card({ button: 'retest', finishing: true }) }));
   assert.deepEqual([v.ended.tone, v.card.button.label], ['bad', 'Try the test start again']);
+});
+
+test('a stop at the tests is not called a failed test: the script has one code for that, the 60 minutes, tests that could not run, and a change meanwhile', () => {
+  const why = releaseView(s({ card: null, ended: ended({ outcome: 'before', step: 'tests', code: 'tests' }) })).ended.why;
+  assert.equal(why, CODE_WORDS.tests);
+  // Something changed around them, and they may have passed: so not "did not pass" either.
+  assert.equal(why, "It stopped at its tests: one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran. This page can't tell which; Jarvis can look it up.");
+  for (const w of Object.values(CODE_WORDS)) assert.doesNotMatch(w, /^Its tests failed/);
+});
+
+test('before the restart, what is new already is said beside what is not', () => {
+  const note = releaseView(s({ card: null, ended: ended() })).ended.restartNote;
+  assert.match(note, /^Restart Jarvis when it suits you\. Until then/);
+  for (const part of [/Jarvis himself is still on the last release/, /checks/, /timed jobs/, /agents' instructions/, /new already/]) assert.match(note, part);
+});
+
+test('"needs you at the mini" and a failed test start have the one command beside them, which only looks', async () => {
+  assert.equal(LOOK.command, 'cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/release-pin --status');
+  assert.match(LOOK.line, /Terminal on the Mac mini\. It changes nothing/);
+  const of = over => releaseView(s({ card: null, ended: ended(over) }));
+  for (const outcome of OUTCOMES) for (const cut of [false, true]) {
+    const e = of({ outcome, cut }).ended, wants = outcome === 'mini' || (outcome === 'failed' && !cut);
+    assert.equal(e.look, wants, `${outcome} ${cut}`);
+    assert.equal(/needs you at the mini|its test start failed/.test(e.title), wants, `${outcome} ${cut}: never those words with no command`);
+  }
+  // One from before says it by itself, and the command stands once.
+  for (const outcome of ['failed', 'mini', 'after', 'brand-new', 'toString']) {
+    const v = releaseView(s({ card: null, ended: ended({ outcome: 'mini' }), still: { commit: 'bbbbbbb', outcome } }));
+    const first = outcome === 'failed' || outcome === 'mini';
+    assert.deepEqual([v.stillLook, v.ended.look], [first, !first], outcome);
+  }
+  assert.equal(releaseView(s()).stillLook, false);
+  // No other command is on the card, and it is drawn by the chat's own Copy.
+  const words = await src('lib/orbit/release.js'), jsx = await src('orbit/Release.jsx');
+  assert.equal(words.match(/release-pin --/g).length, 1);
+  assert.doesNotMatch(words + jsx, /--(?:rollback|repair)/);
+  assert.match(jsx, /<CodeBlock block=\{\{ text: LOOK\.command \}\} tools=\{\{\}\} \/>/);
+  const drawn = codeView({ text: LOOK.command });
+  assert.deepEqual([drawn.can, drawn.text, drawn.hint], [true, LOOK.command, null], 'one line, and Copy is there');
 });
 
 test('the prepared tap is for one card and a short time, and asks nothing once either is over', () => {

@@ -1,8 +1,8 @@
 // An item's name where a text has its number (docs/next/2026-12-25-names-not-numbers.md): the chip,
 // and the sheet a tap on it opens over the page. The rules are lib/orbit/id-names.js. A title and
 // an item's words are outside text, drawn as text.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { numberPieces, numbersOf, spoken, tagOf } from '../lib/orbit/id-names.js';
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { numberPieces, numbersOf, questionNumbers, spoken, tagOf } from '../lib/orbit/id-names.js';
 import { nameSheet } from '../lib/orbit/name-sheet.js';
 import { paperPieces } from '../lib/orbit/paper-names.js';
 import { plainCopy } from '../lib/orbit/plain-copy.js';
@@ -22,14 +22,25 @@ import { PaperName } from './PaperName.jsx';
 import { proven } from './proven.js';
 import './id-name.css';
 
+// All that is drawn of one question (`texts`, questionTexts): two items that read the same in it both keep
+// their numbers, whichever of its texts and buttons they stand in.
+const One = createContext(null);
+export function Question({ texts, children }) {
+  const key = JSON.stringify(texts);
+  const numbers = useMemo(() => questionNumbers(JSON.parse(key)), [key]);
+  return <One.Provider value={numbers}>{children}</One.Provider>;
+}
+
 // The number is the chip's only text, as it was written, and so all that a copy has. The title and
 // the lane are the stylesheet's to draw (id-name.css), each in a look of its own: no title can pass
 // for a lane. Not a <button>, whose words Safari leaves out of a selection. `flat`: inside a button
 // of its own (a closed card), so nothing to tap.
 // One that can't be drawn is its number, like one that names nothing (Net.jsx).
 export const IdName = props => <Net kind="name" reset={props.short} fallback={props.short}><Chip {...props} /></Net>;
-function Chip({ short, all, flat = false }) {
-  const view = useName(short, all);
+// `among`: the numbers of its own text, where no question has it.
+function Chip({ short, all, flat = false, among = null }) {
+  const one = useContext(One);
+  const view = useName(short, all, one?.includes(short) ? one : among);
   if (view === null) return short;
   const number = <span className="o-idname-n" aria-hidden="true">{short}</span>;
   if (flat) return <span className="o-idname" data-name={view.title} data-lane={tagOf(view)}>{number}</span>;
@@ -44,12 +55,14 @@ function Chip({ short, all, flat = false }) {
 }
 
 // A plain text (a board item's) with its numbers named, and the files it names (PaperName.jsx), but
-// for those with `files` false: the text of an item that asks him.
+// for those with `files` false: the text of an item that asks him, and a title. `draw` draws what stands
+// between the numbers (Linked.jsx); `all` are the numbers it may ask about, its own when nobody gives them.
 export const Named = props => <Net reset={props.text} fallback={<WrittenInline text={props.text} />}><Pieces {...props} /></Net>;
-function Pieces({ text, flat = false, files = true }) {
+function Pieces({ text, flat = false, files = true, draw = null, all: given = null }) {
   const pieces = useMemo(() => (files ? paperPieces(numberPieces(text)) : numberPieces(text)), [text, files]);
-  const all = useMemo(() => numbersOf(pieces), [pieces]);
-  return pieces.map((p, i) => (p.short ? <IdName key={i} short={p.short} all={all} flat={flat} /> : p.paper ? <PaperName key={i} path={p.paper} flat={flat} /> : p.text));
+  const own = useMemo(() => numbersOf(pieces), [pieces]);
+  const all = given ?? own;
+  return pieces.map((p, i) => (p.short ? <IdName key={i} short={p.short} all={all} flat={flat} among={flat ? own : null} /> : p.paper ? <PaperName key={i} path={p.paper} flat={flat} /> : draw ? <Fragment key={i}>{draw(p.text)}</Fragment> : p.text));
 }
 
 const onCopy = e => plainCopy(e, window);
@@ -128,9 +141,9 @@ function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
           <span className="o-idsheet-lane">{s.line} · <span className="o-mono o-idsheet-n">{s.number}</span></span>
           <button type="button" className="o-cbtn o-idsheet-close" onClick={once(shut)}>Close</button>
         </div>
-        <h2 id="o-idsheet-h" className="o-idsheet-title" dir="auto">{s.title}</h2>
+        <h2 id="o-idsheet-h" className="o-idsheet-title" dir="auto"><Named text={s.title} flat files={false} /></h2>
         <p className="o-idsheet-words" dir="auto" role="status">{s.words === null ? s.note : <Named text={s.words} flat files={!asks(s.item)} />}</p>
-        {SHEET_ASKS && answers && <AskHere id={view.id} item={here} answers={answers} now={now} />}
+        {SHEET_ASKS && answers && <AskHere id={view.id} item={here} answers={answers} now={now} flat />}
         <div className="o-idsheet-foot">
           {s.can && <button type="button" className="o-cbtn o-cbtn-primary" onClick={once(() => { shut(); onOpen(view.id, s.archived); })}>Open on the board</button>}
           {ask && <button type="button" className="o-cbtn" onClick={once(() => { shut(); askAbout(ask); })}>Ask Jarvis</button>}

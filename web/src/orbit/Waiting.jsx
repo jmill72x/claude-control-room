@@ -27,6 +27,9 @@ import { answersEnding, lostLine, GONE_LINE } from '../lib/orbit/reminders.js';
 import { Outcomes } from './Outcomes.jsx';
 import { outcomesView } from '../lib/orbit/outcomes.js';
 import { Linked } from './Linked.jsx';
+import { Named, Question } from './IdName.jsx';
+import { questionTexts } from '../lib/orbit/id-names.js';
+import { askWords, useNamesHold } from './idNames.js';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
@@ -197,6 +200,8 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
     if (rewordedKey !== null) holdKey(rewordedKey);
     head.current.scrollIntoView({ block: 'nearest' });
   }, [open, rewordedItem, rewordedKey, holdItem, holdKey]);
+  // A name in the question that comes in late moves the buttons under it (idNames.js).
+  useNamesHold(card.itemId === null ? '' : askWords(card.title, card), () => holdItem(card.answer.item), open && answered?.mode === 'ask' && answered.reworded === null);
   const showWords = part => {
     head.current.scrollIntoView({ block: 'start' });
     part.current.focus({ preventScroll: true });
@@ -211,7 +216,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
             <svg className="o-wcard-turn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </span>
         </span>
-        <span className="o-wcard-title">{card.title}</span>
+        <span className="o-wcard-title">{card.itemId !== null ? <Named text={card.title} flat files={false} /> : card.title}</span>
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
         {hasWaited(waited, card) && answered?.mode !== 'answered' && <span className="o-wcard-sub o-wcard-waited">{WAITED_LINE}</span>}
         {card.placeLine && card.place !== placed && <span className="o-wcard-sub o-wcard-place">{card.placeLine}</span>}
@@ -222,7 +227,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
       </button>
       {card.reminder && <RemindDue id={card.itemId} entry={card.reminder} reminders={reminders} now={now} plain="o-answer-plain" onDone={onReminded} />}
       {open && (
-        <div className="o-wcard-body" id={bodyId}>
+        <div className="o-wcard-body" id={bodyId}><Question texts={card.itemId === null ? [] : questionTexts(card)}>
           {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} top={finding} onShowWords={() => showWords(finding)} />}
           <div className="o-wcard-cols" ref={question} tabIndex={-1}>
             <div className="o-wcard-col">
@@ -263,7 +268,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
               </button>
             )}
           </div>
-        </div>
+        </Question></div>
       )}
     </div>
   );

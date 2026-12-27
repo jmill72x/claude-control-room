@@ -12,6 +12,8 @@
 //   asked (GET /api/refs/short/<number>, a paired device only): one at a time, kept a minute, and
 //   at most LOOKS_MAX for one message.
 // - Whatever can't be read, or is refused, leaves the number as it was written.
+// - Two different items never read the same in one question, or in one text with nothing to tap: a tap could
+//   not tell which is which, so both keep their numbers (`among`, of get).
 // - A title is outside text (agents write it): for the page to draw as text, on one line, without
 //   what shows as nothing. It goes nowhere from here.
 import { HIDDEN_CHAR } from './markdown.js';
@@ -115,6 +117,11 @@ export function numbersOf(marked) {
   return [...out];
 }
 
+// Every text one question puts before him, a decision's buttons and what else a list draws of it (`more`: its
+// parts, cut out of its words, where a number may stand alone that did not before).
+export const questionTexts = (card, more = []) => [card.what, card.why, ...(card.answer?.choices ?? []).map(c => c.label), ...more].filter(Boolean);
+export const questionNumbers = texts => [...new Set(texts.flatMap(text => numbersIn(text).map(n => n.short)))];
+
 // ---- the words ----
 
 // An id whose first eight characters are a number of its own: eight, then a hyphen.
@@ -141,6 +148,9 @@ const nameOf = t => shortTitle(cardTitle(t).text) || '(no text)';
 export const tagOf = v => v.mark ?? v.lane;
 // What a screen reader says of one: the title and that, never eight letters.
 export const spoken = v => `${v.title}, ${tagOf(v)}`;
+
+// Two names as a reader sees them, cut as they are: capitals, and letters written another way, are no difference.
+const seenAs = view => view.title.normalize('NFKC').toLowerCase();
 
 // ---- what the page knows ----
 
@@ -192,7 +202,7 @@ export function createNames({ ask, now = Date.now, around = change => change() }
   };
   // The item a number stands for: { id, title, lane, archived }, with `mark` when it asks him or he has
   // answered, or null for the number as written.
-  function get(short) {
+  function itemOf(short) {
     if (starts === null) return null;
     const here = starts.get(short);
     if (here) return here.length === 1 && NAMED.test(here[0].id) ? same(short, { id: here[0].id, title: nameOf(here[0]), lane: laneWord(here[0].lane), archived: false, ...(marks.has(here[0].id) ? { mark: marks.get(here[0].id) } : {}) }) : null;
@@ -201,6 +211,14 @@ export function createNames({ ask, now = Date.now, around = change => change() }
     // (One the server has on the board and this page's list has not yet: the list's next read has it.)
     if (said.state !== 'ok' || said.archived !== true || typeof said.id !== 'string' || !said.id.startsWith(`${short}-`)) return null;
     return same(short, { id: said.id, title: nameOf({ title: said.title, text: said.opening }), lane: laneWord('done', true), archived: true });
+  }
+  // `among`: the numbers it stands with where no tap can tell two apart. Null as well when another of them
+  // shows the same words.
+  function get(short, among = null) {
+    const view = itemOf(short);
+    if (view === null || among === null) return view;
+    const twin = among.some(other => { const its = other === short ? null : itemOf(other); return its !== null && seenAs(its) === seenAs(view); });
+    return twin ? null : view;
   }
   // (One that is not among the numbers it was drawn with is never asked about.)
   const mayAsk = (short, all) => {

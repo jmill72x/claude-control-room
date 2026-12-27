@@ -1,7 +1,7 @@
 ### Names, not numbers: a board item's title where a text has its number (board b28b6e4d; built 2026-12-25)
 
-The agents name a board item by the first eight characters of its id. Where a message in Chat, a board card or a Feed post does
-so, the page shows the item's title and lane as a small chip, **Order the ferns** and Idea, and a tap opens the item in a sheet over
+The agents name a board item by the first eight characters of its id. Where a message in Chat, a card on the Board or in Needs you, a
+Feed post or a file does so, the page shows the item's title and lane as a small chip, **Order the ferns** and Idea, and a tap opens the item in a sheet over
 the page. Closing the sheet leaves the page where it was.
 
 - **Which eight characters.** Small letters a to f and digits, standing alone: not in a longer run, a whole id, a path, a web
@@ -27,14 +27,24 @@ the page. Closing the sheet leaves the page where it was.
 - **The sheet** has the lane, the priority and the number, the whole title, the first sentence, **Open on the board**
   (an archived item opens from the archive) and **Ask Jarvis**, which puts the item over the message box and sends nothing. A second tap of a double tap does
   nothing in it.
-- **Where names are not shown:** in an approval card's command, a file, a card's own title, the questions in Needs you, the search
-  results, the voice that reads aloud and the message box. A closed board card shows them with nothing to tap, since the whole card
-  is a button already.
+- **In a question that asks him** (Needs you, the run through its questions, the picks, the Board's open card), the names stand in the question, why it
+  matters and the choices' buttons. A web link in it stays whole and a file's name stays as written. What a tap sends is the letter, as before.
+- **Two items that would read the same** in one question (its words, why it matters and all its choices together), or in one title, both keep
+  their numbers: with nothing to tap, he could not tell (a) from (b). Compared is what is shown, after the cut, and capitals make no difference. When the
+  second name comes in late, the first goes back to its number and the buttons wait their moment.
+- **In a card's title,** on the Board, in the archive, in Needs you, on a desk and in the lists beside them, names show with nothing to tap: the title is a
+  button already, or stands in one. The same holds in a list of questions, and in the sheet of a name or of a file, where another sheet would take this one away.
+- **In a file** (Feed, Files), in its words, headings, tables and title; not in its code blocks. The server is asked about at most 20 numbers of one file. The list of
+  files names only what is on the board, and asks for nothing.
+- **Where names are not shown:** in an approval card's command, the search results, Heads up, the voice that reads aloud and the message box. Nor inside a name: a
+  title that has a number itself shows it in the chip as it was written.
 - **The switch:** `NAMES_ON` in `web/src/lib/orbit/id-names.js`. False, and every number stays as written, with no request.
 
 Names come in after the messages do, and are longer than numbers. The page holds the line being read in its place meanwhile, and a
 thread that was at its end stays there (`keepPlace` in `idNames.js`). On an open board card the buttons stay where they are, the
-words grow upwards, and the buttons take no tap for a moment. An answer that changes no name on the page draws nothing.
+words grow upwards, and the buttons take no tap for a moment. So do the answer's buttons in Needs you, one at a time and in the picks
+(`useNamesHold`, `useNamesSaid`), and a list or a sheet that scrolls by itself holds its own place (`BOXES`). A question whose words changed keeps its
+buttons off until they are read, whatever name comes in. An answer that changes no name on the page draws nothing.
 
 Code: `web/src/lib/orbit/id-names.js` and `name-sheet.js` (no React), `web/src/orbit/idNames.js`, `IdName.jsx`, `id-name.css`;
-`names` on `Markdown.jsx`; `short` in `server/lib/refs.mjs`. Tests: `web/test/orbit-id-names.test.js`, `server/test/refs.test.mjs`.
+`Question` in `IdName.jsx` for all that is drawn of one question; `names` on `Markdown.jsx`, `Linked.jsx` for a question's words and `Papers.jsx` for a file; `short` in `server/lib/refs.mjs`. Tests: `web/test/orbit-id-names.test.js`, `server/test/refs.test.mjs`.

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NAMES_ON, NAME_MAX, LOOKS_MAX, createNames, laneWord, numberPieces, numbersIn, numbersOf, shortTitle, spoken, withNumbers } from '../src/lib/orbit/id-names.js';
+import { NAMES_ON, NAME_MAX, LOOKS_MAX, createNames, laneWord, numberPieces, numbersIn, numbersOf, questionNumbers, questionTexts, shortTitle, spoken, withNumbers } from '../src/lib/orbit/id-names.js';
 import { nameSheet, LOOKING, UNREAD, GONE } from '../src/lib/orbit/name-sheet.js';
 import { plainCopy } from '../src/lib/orbit/plain-copy.js';
 import { parseMarkdown, MD_MAX_INPUT } from '../src/lib/orbit/markdown.js';
@@ -210,7 +210,6 @@ test('the sheet: the item as the board has it, else the archive\'s copy, else pl
 test('on the page: names in Chat, the Feed and the cards; nothing to tap in a button; nothing written, and no title in an address', () => {
   assert.equal(src('BriefBubble.jsx').match(/ names=\{names\} \/>/g).length, 2);
   for (const f of ['Chat.jsx', 'Outcomes.jsx', 'PlainWords.jsx', 'Feed.jsx']) assert.equal(src(f).match(/<Markdown [^\n]* names(?:=[^\n]+)? \/>/g).length, 1, f);
-  assert.ok(!/ names(?:=[^\n]+)? \/>|IdName/.test(src('Papers.jsx')), 'a file is shown as it is');
   assert.ok(src('Board.jsx').includes('<Named text={asks(item) ? detail : opening(detail)} flat files={!asks(item)} /></span>'));
   assert.ok(src('OrbitApp.jsx').includes('<NameSheet board={board}'));
   for (const f of ['idNames.js', 'IdName.jsx']) assert.ok(!/dangerouslySetInnerHTML|innerHTML|method:|localStorage|sessionStorage|title=\{/.test(src(f)), f);
@@ -227,6 +226,125 @@ test('on the page: names in Chat, the Feed and the cards; nothing to tap in a bu
   assert.ok(/notes !== null, named\]\), picked\);/.test(src('PlainWords.jsx')));
   const css = src('id-name.css').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const [, c] of css.matchAll(/\.(o-[a-z-]+)/g)) assert.ok(/^o-(idname|idsheet|cbtn|chat)/.test(c), c);
+});
+
+// ---- the last places: the questions, the titles and the files ----
+
+const TITLE = ' flat files={false} />';
+test('a card\'s title has the names too, with nothing to tap; one that is no item\'s stays as it is', () => {
+  const has = (f, ...tags) => { for (const tag of tags) assert.ok(src(f).includes(tag + TITLE), `${f} ${tag}`); };
+  has('Waiting.jsx', '<span className="o-wcard-title">{card.itemId !== null ? <Named text={card.title}');
+  assert.equal(src('Board.jsx').split(`<span className="o-card-title">{title.text ? <Named text={title.text}${TITLE} : '(no text)'}</span>`).length, 3, 'on the board and in the archive');
+  has('QuestionRun.jsx', '{view.sent.line}</b>: <Named text={view.sent.title}', 'aria-describedby="o-run-at"><Named text={view.title}');
+  has('Picks.jsx', '<b id={named} dir="auto"><Named text={row.title}');
+  has('TodayThree.jsx', '<span className="o-three-title"><Named text={r.title}');
+  has('Outcomes.jsx', '<b dir="auto"><Named text={r.title}');
+  has('PutOff.jsx', '<b dir="auto"><Named text={a.title}');
+  has('Desk.jsx', 'dir="auto"><Named text={r.title ?? r.text}');
+  has('AnswerBox.jsx', '<b>({c.letter})</b>{c.label && <span dir="auto"><Named text={c.label}'); // what he taps says what he reads
+  has('IdName.jsx', 'className="o-idsheet-title" dir="auto"><Named text={s.title}');
+  // What a screen reader's button says, and what is sent, is the title as it was written.
+  assert.ok(src('PutOff.jsx').includes('aria-label={`Bring back: ${a.title}`}'));
+});
+
+test('a question\'s words: names in every list, to tap on an open card alone', () => {
+  for (const f of ['QuestionRun.jsx', 'Picks.jsx']) for (const tag of src(f).match(/<Linked [^>]*\/>/g)) assert.ok(tag.endsWith(' flat />'), tag);
+  for (const tag of src('Waiting.jsx').match(/<Linked [^>]*\/>/g)) assert.ok(!tag.includes('flat'), tag);
+  for (const tag of src('AskHere.jsx').match(/<Linked [^>]*\/>/g)) assert.ok(tag.endsWith(' flat={flat} />'), tag);
+  // In the sheet of a name, where a tap on another would take the sheet away under his answer.
+  assert.ok(/<AskHere [^>]* flat \/>/.test(src('IdName.jsx')));
+  assert.ok(!/<AskHere [^>]* flat/.test(src('Board.jsx')));
+});
+
+test('a name that comes in late makes the answer\'s buttons wait, and never takes "read it again" away', () => {
+  assert.match(src('idNames.js'), /export function useNamesHold\(text, hold, on\) \{\n {2}const said = useNamesSaid\(text\);\n {2}const was = useRef\(said\);\n {2}useLayoutEffect\(\(\) => \{\n {4}if \(was\.current === said\) return;\n {4}was\.current = said;\n {4}if \(on\) hold\(\);/);
+  // hold() settles a reworded question, so a card that has one is left out.
+  assert.ok(src('Waiting.jsx').includes("useNamesHold(card.itemId === null ? '' : askWords(card.title, card), () => holdItem(card.answer.item), open && answered?.mode === 'ask' && answered.reworded === null);"));
+  assert.match(src('QuestionRun.jsx'), /const named = useNamesHold\(askWords\(view\.title, null, shownTexts\), \(\) => hold\(id\), id !== null\);/);
+  assert.match(src('QuestionRun.jsx'), /useSettled\(`\$\{pick\.letter\} \$\{pick\.lead\} \$\{pick\.text\} \$\{named\}`\)/);
+  assert.match(src('AskHere.jsx'), /useHeld\(`\$\{askShape\(here\)\} \$\{named\}`, SETTLE_MS,/);
+  assert.match(src('Picks.jsx'), /useHeld\(`\$\{moves\} \$\{view\.shape\} \$\{named\}`\)/);
+});
+
+// Nothing can be tapped on an answer's button to see which of two it is.
+test('two items that would read the same in one question both keep their numbers; one that is alone in it has its name', () => {
+  const s = make();
+  const long = 'Sand and oil every plank of the long garden bench, part';
+  s.names.setBoard([item(ID(A), 'idea', `${long} one`), item(ID(B), 'done', `${long.toUpperCase()}  two`), item(ID(K), 'idea', 'Clear the gutter')]);
+  assert.equal(s.names.get(A).title.length, NAME_MAX);
+  const all = [A, B, K];
+  assert.deepEqual(all.map(x => s.names.get(x, all)?.title ?? x), [A, B, 'Clear the gutter'], 'as shown: after the cut, and capitals or not');
+  assert.deepEqual([s.names.get(A, [A, K]).title, s.names.get(A, [A, A]).title, s.names.get(A).title], Array(3).fill(s.names.get(A).title), 'without the other, twice the same one, and where a tap tells');
+  // What shows as nothing, and letters that only look like others, tell nobody anything.
+  const same = (one, two) => { s.names.setBoard([item(ID(A), 'idea', one), item(ID(B), 'idea', two)]); return s.names.get(A, [A, B]) === null && s.names.get(B, [A, B]) === null; };
+  assert.ok(same('Oil the bench', `Oil${cp(0x200b)} the   bench `));
+  assert.ok(same('Oil the caf\u00e9 bench', 'oil the cafe\u0301 bench'));
+  assert.ok(!same('Oil the bench, one', 'Oil the bench, two'));
+});
+
+test('names one after the other: the first goes back to its number when its twin comes in, in one draw', async () => {
+  const s = make({ [K]: kept(K, { title: 'Oil the bench' }) });
+  s.names.setBoard([item(ID(A), 'idea', 'Oil the bench')]);
+  const all = [A, K];
+  for (const x of all) s.names.watch(x, all);
+  assert.deepEqual([s.names.get(A, all).title, s.names.get(K, all)], ['Oil the bench', null]);
+  const was = s.told; await settle();
+  assert.deepEqual([s.names.get(A, all), s.names.get(K, all), s.told - was], [null, null, 1]);
+  assert.equal(s.names.get(K).title, 'Oil the bench', 'what the buttons wait for (useNamesSaid) did change');
+  s.names.setBoard([item(ID(A), 'idea', 'Paint the bench')]);
+  assert.deepEqual(all.map(x => s.names.get(x, all).title), ['Paint the bench', 'Oil the bench']);
+});
+
+test('a question\'s numbers are those of its words, why it matters, its choices and the pick, also where a cut made one', () => {
+  const card = { what: `After ${A}: (a)${B} or (b) ${K}?`, why: 'dead0002 waits.', answer: { choices: [{ letter: 'a', label: B }, { letter: 'b', label: `${K}?` }] } };
+  assert.deepEqual(questionNumbers(questionTexts(card)), [A, K, 'dead0002', B]);
+  assert.deepEqual(questionNumbers(questionTexts({ what: null, why: undefined })), []);
+  assert.deepEqual(questionNumbers(questionTexts({ what: 'x' }, [A, undefined, `${A} ${B}`])), [A, B]);
+});
+
+test('every place that asks draws its names as one question, and a text with nothing to tap looks at its own', () => {
+  const jsx = src('IdName.jsx');
+  assert.ok(jsx.includes('const view = useName(short, all, one?.includes(short) ? one : among);'));
+  assert.ok(jsx.includes('among={flat ? own : null}'));
+  assert.ok(src('idNames.js').includes('() => names.get(short, among), () => null);'));
+  // The other one may stand on no page yet, or change its title there: it is watched, and not asked about.
+  assert.ok(src('idNames.js').includes('const stops = (among ?? []).filter(other => other !== short).map(other => names.watch(other));'));
+  assert.ok(src('Waiting.jsx').includes('<Question texts={card.itemId === null ? [] : questionTexts(card)}>'));
+  assert.ok(src('AskHere.jsx').includes('<Question texts={questionTexts(card)}>'));
+  assert.ok(src('QuestionRun.jsx').includes('<Question texts={shownTexts}>') && src('QuestionRun.jsx').includes('questionTexts(card, pick ? [pick.lead, pick.text, ...pick.rest.map(c => c.text)] : [])'));
+  assert.ok(src('Picks.jsx').includes('<Question texts={questionTexts(row, [row.lead, row.pick?.text])}>'));
+  assert.ok(src('idNames.js').includes('[title, ...questionTexts(card ?? {}, more)]'));
+});
+
+test('a file: names in its words, headings and tables; one list of numbers for the whole file; its list asks for none', () => {
+  const papers = src('Papers.jsx');
+  assert.ok(papers.includes('<Markdown text={text} className="o-md o-paper-md" names="items" all={all} flat={flat} />'));
+  assert.ok(papers.includes("const all = useMemo(() => [...new Set(numbersIn(paper.text).map(n => n.short))], [paper]);"));
+  assert.ok(papers.includes('<Inline nodes={withNumbers({ children: [{ type: \'p\', children: parseInline(text) }] }).children[0].children} all={all} flat={flat} />'));
+  assert.ok(papers.includes('<Named text={r.title} flat files={false} all={NONE} />') && papers.includes('const NONE = [];'));
+  assert.ok(papers.includes("<Named text={p?.title ?? 'File'} flat files={false} />"));
+  // Over the page there is one sheet at a time, so nothing to tap in a file's own sheet.
+  assert.ok(/<PaperText [^>]* flat \/>/.test(src('PaperSheet.jsx')) && !/<PaperText [^>]* flat/.test(papers));
+  const md = src('Markdown.jsx');
+  assert.ok(md.includes('const all = given ?? own;'));
+  assert.ok(md.includes("case 'id': return <IdName key={i} short={n.text} all={all} flat={flat} />;"));
+});
+
+test('the numbers of a table cell and a heading are found as in any other line', () => {
+  const cell = text => withNumbers({ children: [{ type: 'p', children: parseMarkdown(text).children[0].children }] }).children[0].children;
+  assert.deepEqual(numbersOf({ children: cell(`**${A}** and ${B}`) }), [A, B]);
+  assert.deepEqual(numbersOf({ children: cell(`tree ${A}${B}`) }), []);
+});
+
+test('his place while names come in: the answer\'s buttons first, then the card, and a box that scrolls by itself', () => {
+  const js = src('idNames.js');
+  assert.match(js, /const MARKS = \['\.o-wcard-open \.o-answer', /);
+  assert.ok(js.includes("'.o-card-body > .o-here > .o-here-q ~ *', '.o-card-body > .o-here, .o-card-body > .o-here *'"), 'the box under a question before the question');
+  assert.ok(js.includes("'.o-wcard:not(dialog *)'"), 'never one of the run, which has its own');
+  assert.match(js, /\['dialog \.o-run-body', \[/);
+  assert.match(js, /\['\.o-papersheet-text', \[/);
+  // What rounding leaves of one name is made good at the next, and never adds up.
+  assert.ok(js.includes('map(h => ({ ...h, top: placeOf(h) }))') && js.includes('places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });'));
 });
 
 // ---- a copy with a chip in it ----

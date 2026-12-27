@@ -57,7 +57,9 @@ export const CODE_WORDS = Object.freeze({
   'chat-shape': "The chat's code is not laid out as expected.",
   'instructions-edited': "The agents' instructions on this Mac were edited by hand.",
   'not-quiet': 'Something else was running on the Mac mini.',
-  tests: 'Its tests failed.',
+  // One code for four ends (jarvis/release.py, pin), and in the last the tests may have passed: only
+  // release-pin's own log tells them apart.
+  tests: "It stopped at its tests: one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran. This page can't tell which; Jarvis can look it up.",
   'pin-refused': 'The release tool refused it.',
   move: 'The move itself did not end clean.',
   chat: "The chat's code could not be updated.",
@@ -70,6 +72,16 @@ export const CODE_WORDS = Object.freeze({
   'dry-untested': 'The test start gave no clear answer.',
   'dry-slow': 'The test start took too long and is still running. Try again once it has ended.'
 });
+
+// The one command this card has, beside "needs you at the mini" and a failed test start. It only
+// looks, and prints the repair line itself when one applies. Any way back is the lead's to send.
+export const LOOK = Object.freeze({
+  command: 'cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/release-pin --status',
+  line: 'To look, paste this into Terminal on the Mac mini. It changes nothing. If the release folder needs a repair, it prints the line for that. Show Jarvis what it says.'
+});
+const LOOK_FOR = Object.freeze(['failed', 'mini']);
+// The script's own end for its tests (jarvis/release_pin.py, TEST_TIMEOUT).
+const STOPS = 'after 60 minutes';
 
 const DONT = "Don't restart Jarvis.";
 const ENDED = Object.freeze({
@@ -98,15 +110,21 @@ const STILL = Object.freeze({
 });
 const stillPart = v => (isObject(v) ? `Release ${v.commit} ${has(STILL, v.outcome) ? STILL[v.outcome] : 'is still not right'}. ${DONT}` : null);
 
+// The hooks, the timed jobs and the agents' files come from the release folder, or were installed
+// from it, so they are new at once; only he himself is as he was started.
+const UNTIL_THEN = "Restart Jarvis when it suits you. Until then Jarvis himself is still on the last release, while the checks on what he does, his timed jobs and the agents' instructions are new already.";
+
 function endedPart(e) {
   if (!isObject(e)) return null;
   const known = e.outcome === 'before' ? { tone: 'warn', title: `Stopped ${has(STOPPED_AT, e.step) ? STOPPED_AT[e.step] : 'before the move'}. Nothing moved.`, line: null }
     : has(ENDED, e.outcome) ? ENDED[e.outcome] : ENDED.unsure;
   const title = e.cut === true ? (has(CUT, e.outcome) ? CUT[e.outcome] : CUT.unsure) : known.title;
   return {
-    tone: known.tone, commit: e.commit, title, line: known.line, why: has(CODE_WORDS, e.code) ? CODE_WORDS[e.code] : null,
+    tone: known.tone, commit: e.commit, title, line: known.line,
+    look: e.outcome === 'mini' || (e.outcome === 'failed' && e.cut !== true),
+    why: has(CODE_WORDS, e.code) ? CODE_WORDS[e.code] : null,
     restart: e.outcome === 'ready' && e.cut !== true && e.restartNeeded !== false,
-    restartNote: e.outcome !== 'ready' || e.cut === true ? null : e.restartNeeded === false ? 'No restart needed.' : e.restartNeeded === true ? 'Restart Jarvis when it suits you: he runs the last release until then.' : "JarvisOS can't tell whether a restart is needed.",
+    restartNote: e.outcome !== 'ready' || e.cut === true ? null : e.restartNeeded === false ? 'No restart needed.' : e.restartNeeded === true ? UNTIL_THEN : "JarvisOS can't tell whether a restart is needed.",
     at: e.at
   };
 }
@@ -123,7 +141,9 @@ export const BUTTONS = Object.freeze({ start: 'Start it', again: 'Try again', fi
 function cardPart(c, holds, { approver, passkey }) {
   const only = c.button === 'finish' || c.button === 'retest';
   const m = minutes(c.testsSeconds);
-  const time = only ? 'Its tests passed already, so this takes a few minutes.' : m === null ? 'How long it takes is not known yet; the last ones took half an hour or more.' : `About ${plural(m, 'minute', 'minutes')}.`;
+  // The time is the last release's own, and said to be: this one may run more tests.
+  const time = only ? 'Its tests passed already and are not run again.'
+    : `${m === null ? 'How long its tests take is not known yet.' : `The last release's tests took ${plural(m, 'minute', 'minutes')}; these may take longer.`} If they are not done ${STOPS}, it stops by itself and nothing moves.`;
   const titles = Array.isArray(c.titles) ? c.titles : [];
   return {
     bound: c.bound, commit: c.commit,
@@ -145,13 +165,14 @@ function cardPart(c, holds, { approver, passkey }) {
 
 function runPart(r) {
   const step = has(STEPS, r.step) ? STEPS[r.step] : 'at a step this page does not know';
-  const time = r.step === 'tests' && Number.isInteger(r.of) ? `${r.minutes} of about ${r.of} min` : r.minutes > 0 ? `${r.minutes} min` : null;
+  const time = r.step === 'tests' && Number.isInteger(r.of) ? `${r.minutes} min (the last one took ${r.of})` : r.minutes > 0 ? `${r.minutes} min` : null;
   return {
     step: `${step}${time === null ? '' : `, ${time}`}`,
     by: r.by ?? null,
     notes: [
       ...(r.early ? ['Its script is gone, but the release tool may still be at work. Everything waits for that.'] : []),
       ...(r.stuck ? ['It has been at this step for a long time. It was not stopped; Jarvis was told.'] : []),
+      ...(r.step === 'tests' && !r.stuck ? [`If its tests are not done ${STOPS}, it stops by itself and nothing moves.`] : []),
       'Restart Jarvis, fire drills and updates wait until it has ended. It goes on if you close JarvisOS.'
     ]
   };
@@ -162,14 +183,16 @@ function runPart(r) {
 export function releaseView(s, { fresh = true, readAt = null, clock = () => '' } = {}) {
   if (!isObject(s)) return null;
   const old = fresh ? null : `JarvisOS can't be reached. This is from ${readAt === null ? 'before' : clock(readAt)}.`;
-  if (isObject(s.run)) return { kind: 'run', run: runPart(s.run), ended: null, still: null, card: null, old };
+  if (isObject(s.run)) return { kind: 'run', run: runPart(s.run), ended: null, still: null, stillLook: false, card: null, old };
   if (s.on !== true) return null;
-  const ended = endedPart(s.ended), still = stillPart(s.still);
+  const still = stillPart(s.still), stillLook = still !== null && LOOK_FOR.includes(s.still.outcome);
+  // The command stands once, beside the first of the two that asks for it.
+  const part = endedPart(s.ended), ended = part !== null && stillLook ? { ...part, look: false } : part;
   const holds = Array.isArray(s.holds) ? s.holds : [];
   const card = isObject(s.card) ? cardPart(s.card, holds, { approver: s.approver === true, passkey: s.passkey === true }) : null;
   if (card === null && ended === null && still === null) return null;
   // One that stopped with nothing moved and has no card: only the ending is left to say.
-  return { kind: 'card', run: null, ended, still, card: card === null ? null : { ...card, can: card.can && fresh }, old };
+  return { kind: 'card', run: null, ended, still, stillLook, card: card === null ? null : { ...card, can: card.can && fresh }, old };
 }
 
 // The line in the band on every tab while one runs; nothing otherwise.

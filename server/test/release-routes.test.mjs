@@ -202,6 +202,10 @@ test('the words: every outcome, hold and code has its own, only the script\'s ow
   const odd = checkRelease({ ...base, kind: 'done', outcome: 'before', cut: false, step: 'tests', code: 'rm -rf' }, now);
   assert.ok(odd === null || !releaseText(odd).includes('rm -rf'));
   assert.ok(CODES.length > 10);
+  // The script has one code for four ends of the tests: the lead is not told that one failed.
+  const at = code => releaseText(checkRelease({ ...base, kind: 'done', outcome: 'before', cut: false, step: 'tests', code }, now));
+  assert.match(at('tests'), /Code: tests \(one failed, they ran past their 60 minutes, they could not be run, or something changed while they ran: release-pin's log says which\)\./);
+  for (const code of CODES) if (code !== 'tests') assert.match(at(code), new RegExp(`Code: ${code}\\. `), code);
 });
 
 test('the lead\'s events: data from the server, capped on their own, and apart from the events module\'s own `release`', async () => {

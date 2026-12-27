@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { askHere, askShape } from '../lib/orbit/ask-here.js';
 import { QUESTION_HOLD_MS } from '../lib/orbit/answers.js';
+import { questionTexts } from '../lib/orbit/id-names.js';
 import { SETTLE_MS } from '../lib/orbit/plain-words.js';
 import { shortDay } from '../lib/orbit/put-off.js';
 import { AnswerBox } from './AnswerBox.jsx';
 import { Linked } from './Linked.jsx';
+import { Question } from './IdName.jsx';
+import { askWords, useNamesSaid } from './idNames.js';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
 import { proven } from './proven.js';
@@ -23,15 +26,18 @@ import './ask-here.css';
 //   is merely drawn anew, in another lane, say.
 // - They are held for a moment after anything moved them on the screen or uncovered them (usePlace.js, as
 //   for an approval card): the sheet over a card closed, a line came into the item's text, the keyboard
-//   came or went. The place is measured once more at the tap itself, before a send, Not now and Drop it.
+//   came or went, a name came in where a number stood. The place is measured once more at the tap itself,
+//   before a send, Not now and Drop it.
 // - As it comes up, when what is drawn here changes its height, and while the place is held, nothing in
 //   the card or the sheet takes a tap (ask-here.css, .o-here-moved): the second tap of a double tap opens
 //   no link and no keyboard, and the second on a Yes lands on nothing that moved there.
 const BUTTONS = el => el.querySelectorAll('button, textarea');
-export function AskHere({ id, item, answers, now }) {
+// `flat`: a name in its words has nothing to tap (in the sheet, which another name would take away).
+export function AskHere({ id, item, answers, now, flat = false }) {
   const here = askHere(answers.state, id, item, now);
   const place = usePlace(QUESTION_HOLD_MS, BUTTONS);
-  const fresh = useHeld(askShape(here), SETTLE_MS, { first: here.mode !== null });
+  const named = useNamesSaid(askWords(null, here.card));
+  const fresh = useHeld(`${askShape(here)} ${named}`, SETTLE_MS, { first: here.mode !== null });
   const moved = fresh || place.held;
   const question = useRef(null);
   const [tapped, setTapped] = useState(false); // Bring back, here
@@ -75,12 +81,12 @@ export function AskHere({ id, item, answers, now }) {
     question.current.focus({ preventScroll: true });
   };
   return (
-    <section className="o-here" aria-label="It asks you">
+    <section className="o-here" aria-label="It asks you"><Question texts={questionTexts(card)}>
       {settle}
       <div className="o-here-q" ref={question} tabIndex={-1}>
         <h4 className="o-mono o-wcard-h">{card.answer.task ? 'What you do' : 'The question'}</h4>
-        <p><Linked text={card.what} links={card.links} /></p>
-        {card.why && <><h4 className="o-mono o-wcard-h">Why it matters</h4><p><Linked text={card.why} links={card.links} /></p></>}
+        <p><Linked text={card.what} links={card.links} flat={flat} /></p>
+        {card.why && <><h4 className="o-mono o-wcard-h">Why it matters</h4><p><Linked text={card.why} links={card.links} flat={flat} /></p></>}
         {card.placeLine && card.place !== 'here' && <p className="o-answer-note">{card.placeLine}</p>}
       </div>
       {here.mode === 'away' && here.kept && (
@@ -97,6 +103,6 @@ export function AskHere({ id, item, answers, now }) {
           {tapped && here.note && <span className="o-answer-note o-answer-note-bad" role="alert">{here.note}</span>}
         </div>
       ) : <div ref={place.row} className="o-here-box"><AnswerBox card={card} answers={box} now={now} onShowWords={showWords} /></div>}
-    </section>
+    </Question></section>
   );
 }

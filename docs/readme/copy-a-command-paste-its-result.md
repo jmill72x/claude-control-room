@@ -18,7 +18,7 @@ messages has two buttons under it.
   kept its start and said nothing.
 - **Where the buttons are not.** Only a stored chat message from the lead has them (`takesCopy`), never a routine's message,
   an event, an approval card, the owner's own message, a post, a file, or board text. His reply on a Needs you card has
-  Copy alone. Of a long reply the card holds only the start, so a block with no end there has words in place of the button.
+  Copy alone, and so has the page's own command on [the release card](release-from-the-phone.md). Of a long reply the card holds only the start, so a block with no end there has words in place of the button.
 - **A block with a character that can't be seen has no button.** It is marked (`⟦U+202E⟧`), with a line that says why. That is
   the set of hidden and direction-changing characters used on a failure's card (`shownPieces`), and the other spaces, the
   braille blank and private-use characters, which an approval card marks too. Look-alike letters are not caught. Whatever

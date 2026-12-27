@@ -2,9 +2,12 @@
 // each opened in the page with one tap and closed with one back to the same place in the list.
 // A paper's text is data: headings, tables and quotes are drawn here from text (papers.js),
 // the rest by the chat's Markdown component. Nothing here sets HTML, and nothing a paper names
-// is fetched.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+// is fetched. A board item's number in it shows as the item's name (IdName.jsx): in its words, headings and
+// tables, as in Chat, and in its title with nothing to tap.
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import Markdown, { Inline } from './Markdown.jsx';
+import { Named } from './IdName.jsx';
+import { numbersIn, withNumbers } from '../lib/orbit/id-names.js';
 import { parseInline } from '../lib/orbit/markdown.js';
 import { ago } from '../lib/orbit/page.js';
 import { papersView, bodyParts, closedWords, hiddenWords } from '../lib/orbit/papers.js';
@@ -23,7 +26,17 @@ export function FeedSwitch({ files, papers }) {
   );
 }
 
-const Words = ({ text }) => <Inline nodes={parseInline(text)} />;
+// The open file's numbers, all of them once, so that the server is asked about the first few of a file and
+// not of each paragraph (id-names.js, LOOKS_MAX); and whether its names have nothing to tap.
+const Names = createContext({ all: [], flat: false });
+function Words({ text }) {
+  const { all, flat } = useContext(Names);
+  return <Inline nodes={withNumbers({ children: [{ type: 'p', children: parseInline(text) }] }).children[0].children} all={all} flat={flat} />;
+}
+function Prose({ text }) {
+  const { all, flat } = useContext(Names);
+  return <Markdown text={text} className="o-md o-paper-md" names="items" all={all} flat={flat} />;
+}
 
 // On a phone a wide table's rows become cards (orbit.css), each cell with its column's name.
 // The roles are said again because a table that is not displayed as one loses them.
@@ -58,27 +71,30 @@ function Parts({ parts }) {
       case 'rule': return <hr key={i} className="o-paper-rule" />;
       case 'quote': return <blockquote key={i} className="o-paper-quote"><Parts parts={p.parts} /></blockquote>;
       case 'code': return <pre key={i} className="o-md-pre o-paper-front"><code>{p.text}</code></pre>;
-      default: return <Markdown key={i} text={p.text} className="o-md o-paper-md" />;
+      default: return <Prose key={i} text={p.text} />;
     }
   });
 }
 
 // The page's clock ticks every few seconds; a long paper is drawn once.
-const Body = memo(function Body({ paper }) {
+const Body = memo(function Body({ paper, flat }) {
   const parts = useMemo(() => bodyParts(paper), [paper]);
+  const all = useMemo(() => [...new Set(numbersIn(paper.text).map(n => n.short))], [paper]);
+  const said = useMemo(() => ({ all, flat }), [all, flat]);
   if (parts.length === 0) return <p className="o-feed-empty">This file is empty.</p>;
-  return <Parts parts={parts} />;
+  return <Names.Provider value={said}><Parts parts={parts} /></Names.Provider>;
 });
 
 // A file's title, its name and its text, or why there is none: here, and in the sheet a name opens
 // (PaperSheet.jsx). `paper`, `problem` and `retry` are usePaper's, `known` is the list's word on it
 // (or null) until the file is here, and `title` is a ref to its heading. `written` is its name as the
-// text he tapped it in has it, where that is another (or null).
-export function PaperText({ known, paper, problem, retry, title, titleId, written = null }) {
+// text he tapped it in has it, where that is another (or null). `flat`: its names have nothing to tap, in
+// the sheet, which lies over the page itself.
+export function PaperText({ known, paper, problem, retry, title, titleId, written = null, flat = false }) {
   const p = paper ?? known;
   return (
     <>
-      <h2 className="o-paper-title" id={titleId} tabIndex={-1} ref={title}>{p?.title ?? 'File'}</h2>
+      <h2 className="o-paper-title" id={titleId} tabIndex={-1} ref={title}><Named text={p?.title ?? 'File'} flat files={false} /></h2>
       {p?.name && <p className="o-paper-name">{p.name}</p>}
       {written !== null && <p className="o-paper-name">Written as {written}</p>}
       {hiddenWords(paper) && <p className="o-paper-hidden">{hiddenWords(paper)}</p>}
@@ -89,7 +105,7 @@ export function PaperText({ known, paper, problem, retry, title, titleId, writte
         </div>
       )}
       {problem === null && !paper && <p className="o-feed-empty" role="status">Opening…</p>}
-      {paper && (paper.text === null ? <p className="o-feed-empty">{closedWords(paper.state)}</p> : <Body paper={paper} />)}
+      {paper && (paper.text === null ? <p className="o-feed-empty">{closedWords(paper.state)}</p> : <Body paper={paper} flat={flat} />)}
     </>
   );
 }
@@ -152,9 +168,11 @@ function List({ papers, now, folder, setFolder, onOpen }) {
     </div>
   );
 }
+// (Names of what is on the board alone: a list of many files asks the server about none.)
+const NONE = [];
 const RowWords = ({ r }) => (
   <>
-    <span className="o-paper-row-title">{r.title}</span>
+    <span className="o-paper-row-title"><Named text={r.title} flat files={false} all={NONE} /></span>
     <span className="o-paper-row-sub">{r.folder} · {r.age}</span>
     {r.note && <span className="o-paper-row-note">{r.note}</span>}
   </>

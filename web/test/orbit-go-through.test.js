@@ -302,7 +302,7 @@ const src = f => read(f).replace(/^\s*(?:\/\/|\{\/\*).*$/gm, '');
 
 test('the button waits its own moment, asked again at the tap, and starts anew with each question', () => {
   const run = src('QuestionRun.jsx');
-  assert.match(run, /const \{ row, held, free \} = useSettled\(`\$\{pick\.letter\} \$\{pick\.lead\} \$\{pick\.text\}`\);/);
+  assert.match(run, /const \{ row, held, free \} = useSettled\(`\$\{pick\.letter\} \$\{pick\.lead\} \$\{pick\.text\} \$\{named\}`\);/);
   assert.match(run, /<div className="o-first" ref=\{row\}>/);
   assert.match(run, /disabled=\{held \|\| pick\.off\} onClick=\{\(\) => \{ if \(free\(\) && pick\.tap\) onGo\(pick\.tap\); \}\}/);
   assert.match(run, /<First key=\{card\.answer\.question\} pick=\{pick\}/);

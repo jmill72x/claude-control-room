@@ -1,3 +1,4 @@
+import { Named } from './IdName.jsx';
 import { useToday } from './useToday.js';
 import './today.css';
 
@@ -21,7 +22,7 @@ export function TodayThree({ chat = false }) {
             <li key={r?.id ?? i} className="o-three-row">
               {r === null ? <span className="o-three-title">{i === 0 ? 'Checking the board…' : ''}</span> : (
                 <>
-                  <span className="o-three-title">{r.title}</span>
+                  <span className="o-three-title"><Named text={r.title} flat files={false} /></span>
                   <span className={`o-three-when${r.hot ? ' o-three-hot' : ''}`}>{r.sub}</span>
                   {r.how === 'word' && !chat && <a className="o-btn o-three-word" href="#chat">Open Chat</a>}
                 </>

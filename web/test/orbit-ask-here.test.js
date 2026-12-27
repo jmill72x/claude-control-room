@@ -268,7 +268,7 @@ test('one desk for the page: this draws Needs you\'s own box and sends nothing i
   assert.match(jsx, /<div ref=\{place\.row\} className="o-here-box"><AnswerBox card=\{card\} answers=\{box\} now=\{now\} onShowWords=\{showWords\} \/><\/div>/);
   // The hold as it comes up; a reworded question keeps its own.
   assert.match(jsx, /useLayoutEffect\(\(\) => \{\n {4}if \(asking && !was\.current && !reworded\) hold\(id\);\n {4}was\.current = asking;/);
-  assert.match(jsx, /useHeld\(askShape\(here\), SETTLE_MS, \{ first: here\.mode !== null \}\)/);
+  assert.match(jsx, /useHeld\(`\$\{askShape\(here\)\} \$\{named\}`, SETTLE_MS, \{ first: here\.mode !== null \}\)/);
   // The place: over every button, off and with no taps near it while held, and asked at the tap itself.
   assert.match(jsx, /const BUTTONS = el => el\.querySelectorAll\('button, textarea'\);/);
   assert.match(jsx, /const place = usePlace\(QUESTION_HOLD_MS, BUTTONS\);/);
@@ -289,7 +289,7 @@ test('one desk for the page: this draws Needs you\'s own box and sends nothing i
   const board = src('orbit/Board.jsx');
   assert.equal(board.match(/<AskHere /g).length, 1);
   assert.match(board, /\{open && \(\n {8}<div className="o-card-body" id=\{bodyId\}>\n {10}<ItemWords [^\n]*\n[^\n]*\n {10}\{BOARD_ASKS && answers && <AskHere id=\{item\.id\} item=\{item\} answers=\{answers\} now=\{now\} \/>\}/);
-  assert.match(src('orbit/IdName.jsx'), /\{SHEET_ASKS && answers && <AskHere id=\{view\.id\} item=\{here\} answers=\{answers\} now=\{now\} \/>\}\n {8}<div className="o-idsheet-foot">/);
+  assert.match(src('orbit/IdName.jsx'), /\{SHEET_ASKS && answers && <AskHere id=\{view\.id\} item=\{here\} answers=\{answers\} now=\{now\} flat \/>\}\n {8}<div className="o-idsheet-foot">/);
 });
 
 test('its colours are the page\'s and the chat\'s own tokens, and the pause covers whatever takes a tap', () => {

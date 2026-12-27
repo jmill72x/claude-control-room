@@ -403,7 +403,7 @@ test('the screen: every button waits for the hold, a pick not yet seen is shown 
   const jsx = read('orbit/Picks.jsx');
   assert.match(jsx, /if \(was\.shape !== shape\) setWas\(\{ shape, on: true \}\);/, 'in the draw that moves the rows');
   assert.match(jsx, /useState\(\{ shape, on: true \}\)/, 'as it opens too');
-  assert.match(jsx, /useHeld\(`\$\{moves\} \$\{view\.shape\}`\)/);
+  assert.match(jsx, /useHeld\(`\$\{moves\} \$\{view\.shape\} \$\{named\}`\)/);
   assert.match(jsx, /disabled=\{held \|\| row\.off\} onClick=\{go\}/);
   assert.match(jsx, /disabled=\{held\} onClick=\{\(\) => onShow\(row\)\}/);
   assert.match(jsx, /disabled=\{held\} onClick=\{\(\) => onCard\(row\.id\)\}/);
