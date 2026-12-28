@@ -239,11 +239,42 @@ export function bannerFor(status, now = Date.now(), messages = [], queuedSeen = 
   if (state === 'waiting on you') return { tone: 'waiting', text: 'Jarvis is waiting on you: a permission request is open.' };
   const stuck = stuckSince(messages, now, queuedSeen);
   if (stuck !== null) return { tone: 'stuck', text: `Your message from ${hhmm(stuck.at)} hasn't reached Jarvis: his channel isn't taking messages.`, runbook: 'loud' };
+  // A turn of his own runs, so "no answer yet" is no news and the way to bring him back stays away.
+  const work = workingWords(status, now);
+  if (work !== null) return { tone: 'working', text: work };
   if (state === 'slow') {
     const mins = Number.isFinite(status.since) ? Math.max(1, Math.floor((now - status.since) / 60e3)) : null;
     return { tone: 'slow', text: `Delivered ${mins === null ? 'a while' : `${mins} m`} ago, no answer yet`, runbook: 'quiet' };
   }
   return { tone: 'online', text: 'Jarvis is online' };
+}
+
+// "Jarvis is working" (server/lib/lead-turn.mjs): the status's `turn` is { running, since, lastStepAt,
+// steps }, and is not there from an older server. The server stops calling it running after ten
+// minutes without a step; the page keeps the same bound itself, for a status it has had no newer
+// one after. `since` is null when the turn's start is not known, and then no minutes are said.
+export const TURN_QUIET_MS = 10 * 60e3;
+export function turnRuns(status, now = Date.now()) {
+  const t = status?.turn;
+  if (t?.running !== true) return false;
+  const last = Math.max(Number.isFinite(t.since) ? t.since : 0, Number.isFinite(t.lastStepAt) ? t.lastStepAt : 0);
+  return last > 0 && now - last < TURN_QUIET_MS;
+}
+function workingWords(status, now) {
+  if (!turnRuns(status, now)) return null;
+  const { since } = status.turn;
+  const mins = Number.isFinite(since) ? Math.floor((now - since) / 60e3) : 0;
+  return `Jarvis is working${mins < 1 ? '' : `, ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`} so far`}`;
+}
+
+// The line under a message of his that came while a turn of Jarvis's was already running and that he
+// has not answered: it was taken in, and he is in the middle of something. Gone once that turn ends
+// (the next one is about the message) and never there for a turn whose start is not known.
+export const DURING_WORDS = 'Delivered while Jarvis was in the middle of something';
+export function duringWords(m, tick, status, now = Date.now()) {
+  if (tick !== 'delivered' || status?.state === 'offline' || !turnRuns(status, now)) return null;
+  const { since } = status.turn;
+  return Number.isFinite(since) && Number.isFinite(m?.at) && since < m.at ? DURING_WORDS : null;
 }
 
 // The status as the page shows it: the server's `status` event comes with each

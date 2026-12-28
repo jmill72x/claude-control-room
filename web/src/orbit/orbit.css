@@ -1134,7 +1134,7 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   font-size: 0.85em; color: var(--c-sub);
 }
 .o-chat-banner-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c-sub); }
-.o-chat-banner-online .o-chat-banner-dot { background: var(--c-ok); }
+.o-chat-banner-online .o-chat-banner-dot, .o-chat-banner-working .o-chat-banner-dot { background: var(--c-ok); }
 .o-chat-banner-offline { color: var(--c-ink); }
 .o-chat-banner-offline .o-chat-banner-dot { background: var(--c-bad); }
 .o-chat-banner-slow .o-chat-banner-dot, .o-chat-banner-waiting .o-chat-banner-dot { background: var(--c-amber); }
@@ -1205,6 +1205,7 @@ ul.o-md-list { list-style-type: disc; }
 .o-md-pre code { font: inherit; }
 .o-chat-meta { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 0.7em; color: var(--c-sub); }
 .o-chat-mine .o-chat-meta { color: var(--c-mine-sub); }
+.o-chat-during { margin: 0; font-size: 0.7em; line-height: 1.4; text-align: right; color: var(--c-mine-sub); }
 .o-chat-edited { font-style: italic; }
 .o-chat-via { white-space: nowrap; }
 .o-chat-keys { display: flex; flex-direction: column; gap: 8px; }

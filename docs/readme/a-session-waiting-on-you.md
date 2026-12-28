@@ -9,7 +9,7 @@ memory only, to match the clear), for a Notification its `notification_type`
 (`permission_prompt`, `idle_prompt` and `elicitation_dialog` open a wait; any other type,
 such as `auth_success`, ends one), `at`, when the hook ran (whole milliseconds since 1970;
 optional), and, each optional: `agent_id` (set when a subagent's hook fires; kept only as
-a short hash), `tool_name` and `duration_ms` (how long the tool ran, leaving out the
+a short hash; null is the session's own thread, and no key at all says nothing), `tool_name` and `duration_ms` (how long the tool ran, leaving out the
 prompt). An odd value in any of those three is read as absent, never a 400, so the post
 still counts and falls back to clearing as before (a tool name may run to 200 characters,
 for long MCP names; any non-empty agent id is hashed). The message text, the tool's input

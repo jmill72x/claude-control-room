@@ -68,6 +68,7 @@ import { startIngestSocket, ingestConfigLeftover } from './lib/ingest-socket.mjs
 import { createWatchdog } from './lib/watchdog.mjs';
 import { readAllowedHosts, allowedHostSet, loopbackHostSet, withHostGuard } from './lib/host-guard.mjs';
 import { createNeedsYouStore } from './lib/needs-you.mjs';
+import { createLeadTurn } from './lib/lead-turn.mjs';
 import { createChatStore, isOwnerChat, ATTACHMENT_MAX_BYTES } from './lib/chat-store.mjs';
 import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
 import { createDeviceStore, isPairedApprover } from './lib/chat-devices.mjs';
@@ -489,7 +490,13 @@ let cardToolHint = null;
 // until then. Declared before the sessions pass, which uses it. Guarded by a source test
 // (test/approvals-parity.test.mjs): a merge must keep `onMoved` on the ingest socket's handler.
 let answeredElsewhere = null;
-const onMoved = value => answeredElsewhere?.note(value) ?? 0;
+// The same events say whether a turn of the lead's own runs (lib/lead-turn.mjs), for the chat's
+// status. By his session's name only, so nothing runs until the first sessions pass has named it.
+const leadTurn = createLeadTurn({ isLead: id => LEAD_NAME !== null && (sessionAgents.get(id) ?? null) === LEAD_NAME });
+const onMoved = value => {
+  try { leadTurn.note(value); } catch (err) { console.error(`chat: the turn's reading failed (${err?.code ?? err?.name ?? 'error'})`); }
+  return answeredElsewhere?.note(value) ?? 0;
+};
 // The cards answered in JarvisOS and what became of each answer (lib/answered-here.mjs; board
 // 383b8656). Made once the chat is on.
 let answeredHere = null;
@@ -634,6 +641,8 @@ registry.register('sessions', async () => {
   // The page's cards whose own thread moved past them close; a card the lead's turn left
   // waiting closes here once its thread is known (lib/answered-elsewhere.mjs; board 28644093).
   const leadSessions = LEAD_NAME === null ? [] : [...sessionAgents].filter(([, name]) => name === LEAD_NAME).map(([sid]) => sid);
+  // When his own transcript last got a request keeps his open turn alive (lib/lead-turn.mjs).
+  for (const sid of leadSessions) try { leadTurn.active(sid, threadsNow.get(sid)?.main); } catch (err) { console.error(`chat: the turn's reading failed (${err?.code ?? err?.name ?? 'error'})`); }
   // When each of them last wrote tells the pass which are this process's (an open call
   // there of any age can be a card's; board 7d284b3a).
   leadFilesNow = leadFiles(transcriptCache, leadSessions);
@@ -1876,7 +1885,7 @@ if (chatSettings.on && socketsReady) {
   }
   // Who may turn "Keep building until the reset" on (lib/keep-building-routes.mjs): the one caller of its `grant`.
   const keepRoutes = createKeepRoutes({ keep: keepBuilding, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, taps: tapsRefused, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion && whileOn(storyQuestion, () => storyNow() !== null), release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, taps: tapsRefused, turn: leadTurn, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion && whileOn(storyQuestion, () => storyNow() !== null), release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   // Updates by day wait for two things more (lib/heal-restart.mjs, dayHoldOf): a photo, a file or a
   // voice note that is still attached to a message he has not sent, and an answer inside its Undo.
   restartHooks.dayHold = () => dayHoldOf({ files: () => chat.uploadsWaiting() !== 0, undo: () => chatChoices.view().tap !== null || readyList?.undoRuns() === true });

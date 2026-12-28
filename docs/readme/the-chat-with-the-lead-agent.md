@@ -385,7 +385,7 @@ drops a verdict for a request that is no longer open.
   minutes slow would need a tap on every send. Why: on 2026-11-20 two iPad messages written
   at 12:10, during an outage, arrived at 15:38 as the page woke, with no tap, and were read
   as new. The banner over the thread follows `/api/chat/status` and the
-  stream's `status` events: online (a dot), "Jarvis is offline since HH:MM. Messages wait
+  stream's `status` events: online (a dot), "Jarvis is working, 6 min so far" (the next bullet), "Jarvis is offline since HH:MM. Messages wait
   here and reach him when he's back.", "Delivered N m ago, no answer yet", or "waiting on
   you", which the open cards decide on the page between pings (offline wins over it), or
   stuck (a message the channel hasn't taken in two minutes; "Bring Jarvis Back" below). An open permission request
@@ -407,6 +407,34 @@ drops a verdict for a request that is no longer open.
   pending list lives in memory, so at start any file in `data/chat/files` that no message
   carries and that is over an hour old is deleted too (an upload left unsent at the last
   stop), with a `chat: removed N unsent uploads` line.
+- **"Jarvis is working"** (2026-12-28). While a turn of the lead's own runs, the banner says so and for how long, and a message
+  of the owner's that came during it and has no answer says "Delivered while Jarvis was in the middle of something" under it.
+  `lib/lead-turn.mjs` reads it from the hook events that `POST /api/ingest/needs-you` already gets, and from one time the sessions pass
+  already reads. Only the lead's own session counts (by its name, once a sessions pass has read it), and of several the one that moved last. Every
+  status carries it as `turn: { running, since, lastStepAt, steps }`, numbers and a flag alone, and an open page gets one as a turn opens or ends.
+
+  | What | What it does |
+  |---|---|
+  | `UserPromptSubmit` | opens a turn; one that runs goes on |
+  | `Stop`, `SessionEnd` | end it. An `idle_prompt` notice does too, when one comes, but few turns get one |
+  | A tool's end, from a post with the key `agent_id` as null | a step of the session's own thread |
+  | A tool's end with no `agent_id` key | nothing: a subagent posts under its session's id, so it may be a helper's |
+  | A new request to the model in the session's own transcript (read each minute, a time only) | keeps an open turn alive, and opens none. A subagent writes to a file of its own, and a background run's hand-back is no request |
+
+  **The hooks in place when this was built (2026-12-28) send no `agent_id` key,** only `hook_event_name`, `session_id`, `notification_type` and `at`. With
+  them no step counts, `steps` stays 0, and the transcript's time alone carries a turn past its first ten minutes. `deploy/add-needs-you-matching.py` adds the key.
+
+  | When | What the banner says |
+  |---|---|
+  | Offline, an open card, a stuck message | what it says without a turn: each of them comes first |
+  | A turn with a sign of its own in the last ten minutes, also after ten minutes with no answer | working, and no "Silent too long?" link |
+  | No sign for ten minutes | "Delivered N m ago, no answer yet" or online, as without a turn |
+  | A turn that went on after such a silence | "Jarvis is working", with no minutes |
+
+  **Ten minutes is the real bound.** A turn that never posts its `Stop` can read as working that long after its last sign: a lead that hangs or
+  was killed, a turn broken off in the terminal, and it may be the same with an API error or a sign-in that lapsed. The other way round, one step of more than ten
+  minutes reads as not working until the next request. After this server starts, nothing shows until the next prompt. To turn it off,
+  set `TURN_ON` in `lib/lead-turn.mjs` to false: the field goes, and the page is as before.
 - **"Bring Jarvis Back", the run sheet, from the page** (board 52ee3f17, 2026-11-19). The
   run sheet for a Jarvis outage is a private claude.ai page; its address is
   `RUNBOOK_URL` in `web/src/lib/orbit/runbook.js` and nowhere else (a test walks

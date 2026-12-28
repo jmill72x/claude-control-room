@@ -53,7 +53,7 @@ import { usePlace } from './usePlace.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { cardLines, answerUntilLine } from '../lib/orbit/card-line.js';
 import {
-  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
+  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
   isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
@@ -433,7 +433,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} during={duringWords(row.message, tickFor(row.message, messages), chat.status, now)} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         <RefusedHere line={refused} now={now} onGrow={onGrow} rest={() => bottom.current} />
         {storyUp && <StoryRow view={tale.view} stale={tale.stale} spoke={tale.spoke} onGrow={onGrow} rest={() => bottom.current} />}
@@ -560,12 +560,14 @@ function Unsent({ m, chat, onGrow }) {
 // A message whose words can't be drawn shows them as they were written (Markdown.jsx); one that can't be
 // drawn at all does so in a bubble of its own (Net.jsx). Either is a change of its height.
 const Row = props => <Net kind="message" n={props.m.seq} reset={props.m.text} onFall={props.onGrow} fallback={<MessageWritten m={props.m} />}><Message {...props} /></Net>;
-function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onGo, onResult, onGrow, choices = null }) {
+function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onGo, onResult, onGrow, during = null, choices = null }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's. A word for
   // a place in the settings is a button there (lib/orbit/go-there.js).
   const copies = takesCopy(m);
   const goes = placesStand(m);
   const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command), onGo: goes ? onGo : null } : null), [copies, goes, m.id, onResult, onGo]);
+  // The line under his message makes it taller, so the thread keeps its end in view.
+  useEffect(() => { if (during !== null) onGrow(); }, [during, onGrow]);
   // A notice carries its own time in its words ("… restarted 08:06").
   const mid = m.id ?? undefined;
   const foundClass = found ? ' o-chat-found' : '';
@@ -630,6 +632,7 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}
         </div>
+        {during && <p className="o-chat-during">{during}</p>}
         {m.failed && <Unsent m={m} chat={chat} onGrow={onGrow} />}
         {choices && <Net kind="choices" reset={`${choices.mode} ${choices.text}`} fallback={null}><Choices view={choices} onGrow={onGrow} /></Net>}
       </div>

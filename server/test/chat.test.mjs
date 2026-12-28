@@ -843,6 +843,11 @@ test('status: online, waiting on you, slow after 10 minutes unanswered, offline 
   const off = chatState({ socket: { channelConnected: false, lastHeartbeatAt: 10, helloAt: 5 }, store: fake, now: 1000 });
   assert.equal(off.state, 'offline');
   assert.equal(off.since, 10);
+  // A turn of the lead's (lib/lead-turn.mjs): its flag, times and count by name, and nothing else of it.
+  const bare = chatState({ socket: socketStatus, store: fake, now: 1000 });
+  assert.equal('turn' in bare, false);
+  const busy = chatState({ socket: socketStatus, store: fake, now: 1000, turn: { running: true, since: 3, lastStepAt: 4, steps: 5, tool: 'Bash', command: 'ls' } });
+  assert.deepEqual(busy, { turn: { running: true, since: 3, lastStepAt: 4, steps: 5 }, ...bare });
   // Over the wire.
   env.clock.t += HEARTBEAT_FRESH_MS;
   const r = await tcp({ path: '/api/chat/status', headers: { cookie: env.phone } });

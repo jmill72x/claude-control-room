@@ -168,8 +168,10 @@ export function cardLineOf(cardLines, p) {
   try { const line = cardLines.lineOf(p); return line !== null && typeof line === 'object' ? { line } : {}; } catch { return {}; }
 }
 
-// The chat status (§2.6): online, waiting on you, offline or slow, and since when.
-export function chatState({ socket, store, now, approvals = null, cardLines = null }) {
+// The chat status (§2.6): online, waiting on you, offline or slow, and since when. `turn` is a turn
+// of the lead's own (lib/lead-turn.mjs): a flag, two times and a count, picked by name here so that
+// nothing more can go out. Not there without one, and `state` is the same either way.
+export function chatState({ socket, store, now, approvals = null, cardLines = null, turn = null }) {
   const open = store.openPermissions();
   const lastJarvis = store.lastJarvisAt();
   const lastJeff = store.lastJeffAt();
@@ -186,6 +188,7 @@ export function chatState({ socket, store, now, approvals = null, cardLines = nu
   const lines = store.refusedLines?.() ?? [], older = store.refusedOlder?.() ?? null;
   return {
     ...(Number.isFinite(store.cardLimit) ? { cardLimit: store.cardLimit } : {}), ...(Number.isFinite(store.awayLimit) ? { nightCard: { limitMs: store.awayLimit, from: NIGHT_FROM_HOUR, until: NIGHT_UNTIL_HOUR } } : {}), ...(lines.length > 0 ? { refused: lines } : {}), ...(older !== null ? { refusedOlder: older } : {}),
+    ...(turn ? { turn: { running: turn.running === true, since: turn.since ?? null, lastStepAt: turn.lastStepAt ?? null, steps: turn.steps ?? 0 } } : {}),
     state, since: since ?? null, channelConnected: socket.channelConnected, lastHeartbeatAt: socket.lastHeartbeatAt, lastJarvisMessageAt: lastJarvis,
     openPermission: open.length > 0 ? pub(open[0]) : null, openPermissions: open.length,
     approvals: approvals ? approvals.status(now) : { mode: 'off', denyOnlyUntil: null }
@@ -226,10 +229,11 @@ export function notificationOrigin(raw, allowedHosts) {
 // (lib/plain-words.mjs, `plain`).
 // `choices` is the buttons under the lead's newest message (lib/chat-choices.mjs): their route, and
 // in every status whether there are any, the tap that waits and the last one that did not go.
+// `turn` says whether a turn of the lead's own runs (lib/lead-turn.mjs): in every status.
 // `taps` hears of each verdict of a paired device that was refused, after it was (lib/taps-refused.mjs).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null, choices = null, taps = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null, choices = null, taps = null, turn = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -340,7 +344,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false }), ...cardLineOf(cardLines, p) });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines, turn: turn ? turn.view(now()) : null }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null });
   // A status to one open page. Each stream keeps the approvals part of the last status it
   // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
   // permissionView), so the Deny-only line below can say what each page shows.
@@ -349,6 +353,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   machineAsks?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
   // So does a tap on a choice under the lead's message, as it starts to wait, is undone, goes or is dropped.
   choices?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
+  // So does the lead's own turn, as it opens or ends (never a step of it).
+  turn?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
   // So does a line about a card that refused itself.
   store.subscribe?.(event => { if (event.type === 'refused-cards') { const s = state(); for (const entry of streams) sendStatus(entry, s); } });
   // Every time a card goes out Deny only on a page, the log says on which and why, in

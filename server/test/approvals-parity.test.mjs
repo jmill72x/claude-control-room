@@ -511,7 +511,8 @@ test('every test file a comment in server.mjs names is there', async () => {
 
 test('server.mjs: the ingest socket\'s handler gets onMoved, the close counts only the lead\'s session by name, and the gate gets config\'s rules and hidden values', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
-  assert.match(src, /\nlet answeredElsewhere = null;\nconst onMoved = value => answeredElsewhere\?\.note\(value\) \?\? 0;\n/);
+  assert.match(src, /\nlet answeredElsewhere = null;\n/);
+  assert.match(src, /\nconst onMoved = value => \{\n  try \{ leadTurn\.note\(value\); \} catch \(err\) \{ console\.error\([^\n]*\); \}\n  return answeredElsewhere\?\.note\(value\) \?\? 0;\n\};\n/);
   // Declared before the sessions pass, which calls its pass (no temporal dead zone).
   assert.ok(src.indexOf('let answeredElsewhere = null;') < src.indexOf("registry.register('sessions'"));
   // The ingest socket's handler is the only one since the TCP route went (board 4f457fe5).

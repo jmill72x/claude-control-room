@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newClientId, mergeMessages, applyEdit, applyState, lastSeq, oldestId, tickFor, TICK_MARKS, bannerFor,
+  newClientId, mergeMessages, applyEdit, applyState, lastSeq, oldestId, tickFor, TICK_MARKS, bannerFor, duringWords, DURING_WORDS, TURN_QUIET_MS,
   fileKind, transferFiles, dragHasFiles, intake, MAX_FILES, FILE_MAX_BYTES, ACCEPT, permissionView, upsertPermission, changedCard, redrawChanged, withStatus, cardFields, exactRows, spacesMark, spacesLabel, SPACES_SHOWN, markerSegments, hasMarker, shownInput, sha256Hex, cardWords, sentLine, phaseFor, afterStreamRefusal, effectiveStatus, resizeTarget, fileSize, dayLabel, threadRows, quoted, quoteLine, PERMISSION_TTL_MS,
   isPhotoType, fileWord, viaWords, keyLine, keyRows, keyGone, pairedSince, codeState, KEY_IDLE_DAYS
 } from '../src/lib/orbit/chat.js';
@@ -109,6 +109,56 @@ test('the banner says what the status means, in local time', () => {
   assert.equal(bannerFor({ state: 'slow', since: now - 1000 }, now).text, 'Delivered 1 m ago, no answer yet', 'never 0 m');
   assert.equal(bannerFor({ state: 'slow' }, now).text, 'Delivered a while ago, no answer yet');
   assert.equal(bannerFor({ state: 'waiting on you' }, now).tone, 'waiting');
+});
+
+test('the banner says he is working while a turn of his own runs, and for how long', () => {
+  const now = T0, MIN = 60e3;
+  const turn = (over = {}) => ({ running: true, since: now - 6 * MIN - 5000, lastStepAt: now - 2000, steps: 9, ...over });
+  assert.deepEqual(bannerFor({ state: 'online', turn: turn() }, now), { tone: 'working', text: 'Jarvis is working, 6 min so far' });
+  const say = over => bannerFor({ state: 'online', turn: turn(over) }, now).text;
+  assert.equal(say({ since: now - 59e3 }), 'Jarvis is working', 'no minutes before the first is over');
+  assert.equal(say({ since: now - MIN }), 'Jarvis is working, 1 min so far');
+  assert.equal(say({ since: now - 59 * MIN }), 'Jarvis is working, 59 min so far');
+  assert.equal(say({ since: now - 125 * MIN }), 'Jarvis is working, 2 h 5 min so far');
+  assert.equal(say({ since: null }), 'Jarvis is working', 'a start nobody saw is not made up');
+  assert.equal(say({ since: now + 3 * MIN, lastStepAt: null }), 'Jarvis is working', 'this device runs behind the server');
+  // His own turn, so ten minutes without an answer offer no way to bring him back.
+  const slow = { state: 'slow', since: now - 12 * MIN };
+  assert.deepEqual(bannerFor({ ...slow, turn: turn() }, now), { tone: 'working', text: 'Jarvis is working, 6 min so far' });
+  // ... until ten minutes without a step, also by a status this page has had no newer one after.
+  const last = { ...slow, turn: turn({ since: now - 30 * MIN, lastStepAt: now - TURN_QUIET_MS }) };
+  assert.equal(bannerFor(last, now).tone, 'slow');
+  assert.equal(bannerFor(last, now).runbook, 'quiet');
+  assert.equal(bannerFor(last, now - 1).tone, 'working');
+  // What wins as it did: gone, an open card, a message his channel does not take.
+  assert.equal(bannerFor({ state: 'offline', turn: turn() }, now).tone, 'offline');
+  assert.equal(bannerFor({ state: 'waiting on you', turn: turn() }, now).tone, 'waiting');
+  const queued = msg(1, 'jeff', 'a', { at: now - 5 * MIN });
+  const stuck = bannerFor({ state: 'online', channelConnected: true, turn: turn() }, now, [queued], new Map([[queued.id, now - 3 * MIN]]));
+  assert.deepEqual([stuck.tone, stuck.runbook], ['stuck', 'loud']);
+  // An older server's status, a turn that is over, and odd ones: what it says today.
+  for (const t of [undefined, null, {}, 7, 'yes', { running: false, since: null, lastStepAt: null, steps: 0 }, { running: 'yes', since: now }, { running: true }, { running: true, since: 'x', lastStepAt: 'y' }]) {
+    assert.deepEqual(bannerFor({ state: 'online', turn: t }, now), { tone: 'online', text: 'Jarvis is online' });
+    assert.equal(bannerFor({ ...slow, turn: t }, now).tone, 'slow');
+  }
+});
+
+test('a message of his that came in the middle of a turn says so until it is answered or the turn ends', () => {
+  const now = T0 + 60e3;
+  const status = { state: 'online', turn: { running: true, since: T0, lastStepAt: now, steps: 3 } };
+  const mine = msg(5, 'jeff', 'hello', { state: 'delivered' });
+  const words = (m = mine, s = status, list = [m], at = now) => duringWords(m, tickFor(m, list), s, at);
+  assert.equal(words(), DURING_WORDS);
+  assert.equal(words({ ...mine, at: T0 }), null, 'the message that began the turn');
+  assert.equal(words({ ...mine, state: 'queued' }), null, 'not delivered yet');
+  assert.equal(words({ ...mine, failed: true }), null);
+  assert.equal(words(mine, status, [mine, msg(6, 'jarvis', 'yes')]), null, 'answered');
+  assert.equal(words(msg(5, 'jarvis', 'his own')), null);
+  assert.equal(words(mine, { ...status, turn: { ...status.turn, running: false } }), null);
+  assert.equal(words(mine, { ...status, turn: { ...status.turn, since: null } }), null, 'a start nobody saw');
+  assert.equal(words(mine, { ...status, state: 'offline' }), null);
+  for (const s of [null, { state: 'online' }]) assert.equal(words(mine, s), null);
+  assert.equal(words(mine, status, [mine], now + TURN_QUIET_MS), null, 'nothing heard for ten minutes');
 });
 
 test('the open cards decide "waiting on you" between status pings, both ways', () => {

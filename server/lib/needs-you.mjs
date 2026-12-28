@@ -162,7 +162,10 @@ export function checkNeedsYou(body) {
   // falls back to clearing as before. Any non-empty agent id is hashed whatever its form;
   // a tool name is kept when it is a name (long MCP names included).
   const value = { event, sessionId: body.session_id, kind, at };
+  // A null one is kept as null: the hook sends the key, and this is the session's own thread. With no key
+  // (a hook entry of before) nobody can tell, and `agent` is left out (lib/lead-turn.mjs reads the two apart).
   if (typeof body.agent_id === 'string' && body.agent_id !== '') value.agent = agentKey(body.agent_id);
+  else if (body.agent_id === null) value.agent = null;
   if (typeof body.tool_name === 'string' && MATCH_TOOL_NAME.test(body.tool_name)) value.tool = body.tool_name;
   if (Number.isSafeInteger(body.duration_ms) && body.duration_ms >= 0) value.ms = body.duration_ms;
   return pass(value);

@@ -207,13 +207,13 @@ const post = (extra = {}) => checkNeedsYou({ hook_event_name: 'PostToolUse', ses
 const ask = (extra = {}) => checkNeedsYou({ hook_event_name: 'PermissionRequest', session_id: SID, notification_type: null, agent_id: null, tool_name: 'Bash', duration_ms: null, at: NOW, ...extra }).value;
 const prompt = (at = NOW + 6000) => checkNeedsYou({ hook_event_name: 'Notification', session_id: SID, notification_type: 'permission_prompt', agent_id: null, tool_name: null, duration_ms: null, at }).value;
 
-test('the newer entry\'s fields: agent_id kept only as a hash, tool_name and duration_ms; nulls are absent; bad ones say what is wrong', () => {
+test('the newer entry\'s fields: agent_id kept only as a hash, tool_name and duration_ms; nulls are absent, but for agent_id\'s, which says the session\'s own thread; bad ones say what is wrong', () => {
   const v = post({ agent_id: AGENT, tool_input: { command: 'secret' }, tool_response: 'secret', tool_use_id: 'toolu_x' });
   assert.deepEqual(v, { event: 'PostToolUse', sessionId: SID, kind: null, at: NOW, agent: agentKey(AGENT), tool: 'Bash', ms: 50 });
   assert.match(v.agent, /^[0-9a-f]{16}$/);
   assert.ok(!JSON.stringify(v).includes(AGENT) && !JSON.stringify(v).includes('secret'));
-  assert.deepEqual(post(), { event: 'PostToolUse', sessionId: SID, kind: null, at: NOW, tool: 'Bash', ms: 50 }, 'the session\'s own thread: no agent');
-  assert.deepEqual(prompt(NOW), { event: 'Notification', sessionId: SID, kind: 'permission', at: NOW }, 'jq\'s nulls are no fields');
+  assert.deepEqual(post(), { event: 'PostToolUse', sessionId: SID, kind: null, at: NOW, agent: null, tool: 'Bash', ms: 50 }, 'the session\'s own thread');
+  assert.deepEqual(prompt(NOW), { event: 'Notification', sessionId: SID, kind: 'permission', at: NOW, agent: null }, 'jq\'s other nulls are no fields');
   assert.equal(checkNeedsYou({ hook_event_name: 'PostToolUseFailure', session_id: SID, tool_name: 'Read', duration_ms: 0 }).value.ms, 0);
   // An odd value is read as absent, never a 400 (Ultron's L2): the post still counts, and
   // without the field it falls back to clearing as before.
@@ -584,7 +584,7 @@ test('the README\'s hook entry: every command sends `at`, ends in `|| true`, and
   const checked = checkNeedsYou(out);
   assert.equal(checked.ok, true, checked.error);
   assert.ok(checked.value.at >= before - 1000 && checked.value.at <= Date.now() + 1000, 'milliseconds, not seconds');
-  assert.deepEqual(Object.keys(checked.value).sort(), ['at', 'event', 'kind', 'sessionId'], 'jq\'s nulls are no fields');
+  assert.deepEqual(Object.keys(checked.value).sort(), ['agent', 'at', 'event', 'kind', 'sessionId'], 'jq\'s nulls are no fields, but for the agent\'s');
   // A subagent's PostToolUse as Claude Code 2.1.330 sends it (invented values): its
   // thread, tool and run time get through; its input, response and id don't.
   const sent = { session_id: SID, transcript_path: '/private/somewhere/x.jsonl', cwd: '/private/somewhere', permission_mode: 'auto', agent_id: AGENT, agent_type: 'general-purpose', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'secret stuff' }, tool_response: { stdout: 'secret out' }, tool_use_id: 'toolu_invented', duration_ms: 1650 };
