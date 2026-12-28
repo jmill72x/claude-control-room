@@ -367,10 +367,10 @@ test('the kill file refuses every post at once, a duplicate too, and is read on 
 
 // ---- no other sender may use the routines' ids ----
 
-test('a client id under the routines\' prefix is refused on every other way in: the page, a Shortcut key, the channel\'s reply', async () => {
+test('a client id under the routines\' prefix, or that of a tap on a choice, is refused on every other way in: the page, a Shortcut key, the channel\'s reply', async () => {
   assert.equal(ROUTINE_ID_PREFIX, 'routine:');
-  for (const id of ['routine:brief:2026-11-17', 'routine:digest:x', 'routine:', 'routine:x']) assert.equal(isClientId(id), false, id);
-  for (const id of ['routines:brief', 'Routine:brief:x', 'a.routine:brief:x', 'page-1', 'r:1']) assert.equal(isClientId(id), true, id);
+  for (const id of ['routine:brief:2026-11-17', 'routine:digest:x', 'routine:', 'routine:x', 'choice:m_question1', 'choice:']) assert.equal(isClientId(id), false, id);
+  for (const id of ['choices:x', 'my-choice:x', 'routines:brief', 'Routine:brief:x', 'a.routine:brief:x', 'page-1', 'r:1']) assert.equal(isClientId(id), true, id);
   // A Shortcut key's send.
   assert.match(checkSend({ text: 'hi', clientId: 'routine:brief:2026-11-17' }).error, /^clientId must be/);
   assert.equal(checkSend({ text: 'hi', clientId: 'send-1' }).ok, true);

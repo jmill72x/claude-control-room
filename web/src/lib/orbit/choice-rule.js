@@ -8,11 +8,12 @@
 // - one choice, more than six, or one out of its turn;
 // - a choice in a code block or in a quoted line is no choice, and a code block among them ends it;
 // - a choice with no words, or with a character that shows as nothing or is not of our letters;
-// - a choice that is only a yes, a no or a go-ahead, which says nothing by itself;
-// - a choice, or a question about them with the sentence in front of it, that names a step which needs his own words
-//   (a commit, a landing, a restart, a release, a deletion, a post, an email, money, access).
-// The last one goes by a list of words, which misses some. It is there to help, and it is not what keeps such a step safe: that is the line in
-// front of every tap (choice-note.mjs), which says that the tap is no OK for any of them.
+// - a bare yes, no or go-ahead as a choice, or a C&P anywhere in one, however it is spelled: he could take
+//   the tap for the OK itself.
+// A question about a step which needs his own words (a commit, a landing, a restart, a release, a deletion, a
+// post, an email, money, access) has its buttons like any other (the owner, 2026-12-27). `namesStep` finds one by a
+// list of words, which misses some, and the page then draws a line that a tap is no OK. Neither is what
+// keeps such a step safe: choice-note.mjs is, whose line goes to the lead with each tap and says that it is no OK for any of them.
 
 export const LETTERS = 'abcdef';
 export const LABEL_MAX = 60;
@@ -40,7 +41,9 @@ const STEPS = [
   CNP
 ];
 const STEP = new RegExp(`(?<![a-z])(?:(?:un|re|de|auto|pre)-?)?(?:${STEPS.join('|')})`);
-const BARE = new RegExp(`^(?:(?:${OKS})(?![a-z])|(?:no|nope|go|don't|do not)$)`);
+const BARE = new RegExp(`^(?:(?:please|jarvis)[ ,]+)?(?:(?:${OKS})(?![a-z])|(?:no|nope|go|don't|do not|(?:i )?(?:allow(?:ed)?|den(?:y|ied)|confirm(?:ed)?|proceed|agreed?|approve)(?: (?:it|this|that|them|both|all))?)$)`);
+// A C&P anywhere in a choice, looser than CNP: with dots, dashes or a slash in it, and in full words.
+const CNP_SAID = /(?<![a-z])(?:c[ .,'"/-]{0,3}(?:(?:&(?:amp;)?|\+|and|n)[ .,'"/-]{0,3})?p|commit[a-z]{0,4}[ ,]{0,2}(?:(?:it|this|that|them|both|all)[ ,]{0,2})?(?:&(?:amp;)?|\+|and|n|then)[ ,]{0,2}(?:then )?push[a-z]{0,3})(?![a-z])/;
 
 // Small letters without accents and without Markdown's marks, one space between words.
 const folded = s => s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
@@ -67,9 +70,15 @@ const sentences = lines => lines.flatMap(line => line.split(/(?<=[.!?:]) +/)).fi
 const ASKS = /[?:]["')*_ ]*$/;
 const asked = list => list.filter((s, i) => ASKS.test(s) || (i + 1 < list.length && ASKS.test(list[i + 1])));
 
+const NONE = Object.freeze({ choices: Object.freeze([]), step: false });
 // The message's choices, [{ letter, label }], or none.
-export function choicesOf(text) {
-  if (typeof text !== 'string') return [];
+export const choicesOf = text => [...read(text).choices];
+// Whether one of its choices, or what asks about them, names a step that needs the owner's own words.
+// False for a message with no choices.
+export const namesStep = text => read(text).step;
+
+function read(text) {
+  if (typeof text !== 'string') return NONE;
   const lines = text.split(/\r\n|[\r\n]/);
   const marks = [];
   const before = [];
@@ -83,18 +92,18 @@ export function choicesOf(text) {
     }
     const open = FENCE.exec(line);
     if (open !== null && !(open[1][0] === '`' && open[2].includes('`'))) {
-      if (marks.length > 0) return [];
+      if (marks.length > 0) return NONE;
       fence = open[1];
       continue;
     }
     if (QUOTED.test(line)) continue;
     // Code in a line that runs on into the next one.
-    if (line.split('`').length % 2 === 0) return [];
+    if (line.split('`').length % 2 === 0) return NONE;
     const mark = MARK.exec(line);
     if (mark !== null) marks.push({ letter: mark[1].toLowerCase(), at: i, from: mark[0].length });
     else if (marks.length === 0) before.push(line);
   }
-  if (fence !== null || marks.length < 2 || marks.length > LETTERS.length || marks.some((m, n) => m.letter !== LETTERS[n])) return [];
+  if (fence !== null || marks.length < 2 || marks.length > LETTERS.length || marks.some((m, n) => m.letter !== LETTERS[n])) return NONE;
 
   // Up to the next choice; the last one's words end with its paragraph.
   const last = marks.at(-1).at;
@@ -102,7 +111,7 @@ export function choicesOf(text) {
   while (end < lines.length && lines[end].trim() !== '') end += 1;
   const lead = sentences(before);
   const asks = [...asked(lead), ...lead.slice(-1), ...asked(sentences(lines.slice(end).filter(line => !QUOTED.test(line))))];
-  if (asks.some(s => STEP.test(folded(s)))) return [];
+  let step = asks.some(s => STEP.test(folded(s)));
   // One more choice inside a line, which would have no button.
   const next = new RegExp(`(?:^|\\s)\\(${'abcdefg'[marks.length]}\\)`, 'i');
   const out = [];
@@ -110,10 +119,12 @@ export function choicesOf(text) {
     const { letter, at, from } = marks[n];
     const words = [lines[at].slice(from), ...lines.slice(at + 1, marks[n + 1]?.at ?? end)].join('\n');
     const label = labelOf(lines[at].slice(from));
-    const low = folded(words);
-    if (label === '' || HIDDEN.test(words.replace(/[\n\t]/g, ' ')) || OTHER_LETTER.test(words) || next.test(words)) return [];
-    if (STEP.test(low) || BARE.test(folded(label).replace(/[.!]+$/, ''))) return [];
+    if (label === '' || HIDDEN.test(words.replace(/[\n\t]/g, ' ')) || OTHER_LETTER.test(words) || next.test(words)) return NONE;
+    // As it reads on the page: without a link's address, and for BARE without the marks around it.
+    const low = folded(plain(words));
+    if (CNP_SAID.test(low) || BARE.test(folded(label).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))) return NONE;
+    step ||= STEP.test(low);
     out.push({ letter, label });
   }
-  return out;
+  return { choices: out, step };
 }

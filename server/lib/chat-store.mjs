@@ -95,8 +95,11 @@ const ATTACHMENT_ID = /^[a-f0-9]{32}$/;
 
 export const isMessageId = v => typeof v === 'string' && MESSAGE_ID.test(v);
 // What a sender may name (the page, a Shortcut key, the channel's reply): never an id
-// under the routines' prefix, which only lib/routine-chat.mjs writes.
-export const isClientId = v => typeof v === 'string' && CLIENT_ID.test(v) && !v.startsWith(ROUTINE_ID_PREFIX);
+// under the routines' prefix, which only lib/routine-chat.mjs writes, nor one under the prefix of a
+// tap on a choice, which only lib/chat-choices.mjs writes: a message stored under it first would
+// take the tap's place.
+export const CHOICE_ID_PREFIX = 'choice:';
+export const isClientId = v => typeof v === 'string' && CLIENT_ID.test(v) && ![ROUTINE_ID_PREFIX, CHOICE_ID_PREFIX].some(p => v.startsWith(p));
 export const isRequestId = v => typeof v === 'string' && REQUEST_ID.test(v);
 export const isAttachmentId = v => typeof v === 'string' && ATTACHMENT_ID.test(v);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -242,7 +245,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   function dropUnsaid(m, named) {
     const first = m.clientId ? byClientId.get(m.clientId) : undefined;
     const body = ({ seq: _seq, id: _id, at: _at, meta, ...rest }) => JSON.stringify([rest, meta && { ...meta, composedAt: undefined }]);
-    if (!first || named.has(first.id) || (!m.clientId.startsWith('choice:') && body(first) !== body(m))) return;
+    if (!first || named.has(first.id) || (!m.clientId.startsWith(CHOICE_ID_PREFIX) && body(first) !== body(m))) return;
     messages.splice(messages.indexOf(first), 1);
     byId.delete(first.id);
   }

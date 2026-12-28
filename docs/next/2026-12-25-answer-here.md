@@ -9,7 +9,7 @@ When Jarvis's newest Chat message lists choices as (a), (b), (c), they are butto
 - **Everything he sees wait can be lost only with a line that says so,** over the message box: "Your (b) was not sent. Jarvis has written since. Read it again."
 - **Jeff's own typed message ends the wait too.** He said something else, so the letter does not follow it.
 - **An approval card that opens during the wait stops nothing.** There are no buttons while a card is open, but the tap was made before it and goes to the chat, never to a card.
-- **Left-out words count in the question too.** With "Which one shall I push?" the choices themselves can look harmless. The list is wide on purpose (`STEPS` in `choice-rule.mjs`): a wrong hit costs him the typing he has today. So the plan's own example, "(a) Land it now · (b) Wait for the morning", gives no buttons.
+- **Left-out words: changed on 12-28.** A question or a choice that named a step (`STEPS` in `choice-rule.mjs`) got no buttons at first. It has them now, with a line under them: [buttons under every question](2026-12-28-buttons-under-every-question.md).
 - **A lone yes, no, OK or go-ahead as a choice gives none either.** It says nothing by itself on the record, and the plan has no Yes and No.
 - **The letter is all the lead gets of the choice,** inside the server's line. The words are his own, in his own message. The hash of the text he saw is kept with the answer.
 - **The rule is one file kept twice,** `choice-rule.mjs` and `choice-rule.js`, held equal by a test. Needs you's questions keep their own rule (`askChoices`): those are cards on the board, with other limits.

@@ -10,20 +10,21 @@ const KEY = 'jos-reloaded-for';
 const EVERY_MS = 60_000;
 const WAIT_MS = 5_000;
 
-const holds = new Set();
+const holds = new Map(); // key -> whether what holds is something unsent
 let timer = null;
 let started = false;
 
 // Parts of the page with something unsent say so here (the composer, the chat's
-// sending messages); a reload waits until every hold is let go.
-export function holdReload(key, on) {
-  if (on) holds.add(key);
+// sending messages); a reload waits until every hold is let go. `unsent: false` is for one that only
+// tells him something.
+export function holdReload(key, on, { unsent = true } = {}) {
+  if (on) holds.set(key, unsent);
   else holds.delete(key);
 }
 
-// Whether anything but `own` holds a reload back, or a field is being typed in: something here
-// is unsent (the device check starts only when nothing is, orbit/deviceCheck.js).
-export const somethingUnsent = own => [...holds].some(k => k !== own) || isTyping(document.activeElement);
+// Whether anything unsent but `own` holds a reload back, or a field is being typed in (the device
+// check starts only when nothing is, orbit/deviceCheck.js).
+export const somethingUnsent = own => [...holds].some(([k, unsent]) => unsent && k !== own) || isTyping(document.activeElement);
 // This page's own build, or null in the dev server.
 export const pageBuild = MINE;
 

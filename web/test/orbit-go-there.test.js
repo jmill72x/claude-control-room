@@ -90,7 +90,7 @@ test('only in what the lead himself wrote in the chat', () => {
 
 test('not in a message he decides from by its choices, with answer buttons or without', () => {
   const buttons = 'Which day suits?\n\n(a) Monday\n(b) Tuesday\n\nopen:day';
-  const none = 'Shall I land it?\n\n(a) Land it now\n(b) Wait\n\nopen:day';
+  const none = 'Shall I land it?\n\n(a) Yes\n(b) Wait\n\nopen:day';
   assert.equal(choicesOf(buttons).length, 2);
   assert.equal(choicesOf(none).length, 0);
   for (const s of [buttons, none, buttons.replaceAll('\n', '\r'), '- **(A)** the shed\nopen:day', '  (a) only one\nopen:day']) assert.equal(placesStand(lead(s)), false, s);

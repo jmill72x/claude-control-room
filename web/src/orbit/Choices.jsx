@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { choiceDesk, useScrolled } from './chatChoices.js';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
-import { HOLD_MS, sendingWords, UNDO_BUTTON } from '../lib/orbit/chat-choices.js';
+import { HOLD_MS, PICKS, sendingWords, UNDO_BUTTON } from '../lib/orbit/chat-choices.js';
 import './choices.css';
 
 // `view` is choicesUnder's. `onGrow` hears that the message got longer, so the thread keeps its end
@@ -29,7 +29,7 @@ export function Choices({ view, onGrow }) {
   }, [shape]);
   const tap = act => () => { if (off || scroll.now() || !place.free()) return; tapped.current = true; act(); };
   return (
-    <div ref={box} className="o-choices" role="group" aria-label="Answer Jarvis" tabIndex={-1}>
+    <div ref={box} className="o-choices" role="group" aria-label="Answer Jarvis" aria-describedby={view.step ? 'o-choices-step' : undefined} tabIndex={-1}>
       {view.mode === 'ask'
         ? (
           <div key="ask" ref={place.row} className="o-choices-list">
@@ -38,6 +38,7 @@ export function Choices({ view, onGrow }) {
                 <span className="o-choice-letter">({c.letter})</span> <bdi className="o-choice-words">{c.label}</bdi>
               </button>
             ))}
+            {view.step && <p id="o-choices-step" className="o-choices-step">{PICKS}</p>}
           </div>
         )
         : (

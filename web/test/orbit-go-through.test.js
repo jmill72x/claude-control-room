@@ -286,7 +286,7 @@ test('a commit, a push, a release, a restart, a deletion or spending is never a 
     assert.deepEqual(Object.keys(went).length, 7, 'they are all in the run, with their own buttons');
     for (const n of [1, 2, 3, 4, 6, 7]) assert.equal(went[ID(n)], null, `${step}: "${s}" in ${['the pick', 'the question', 'the title', 'the words after', '', 'why it matters', 'the words behind a dash'][n - 1]}`);
     assert.notEqual(went[ID(5)], null, 'and one that names none has it');
-    // Nor does the rule for the answer buttons in Chat take such a list.
+    // Nor has a Yes to it a button in Chat.
     assert.equal(choicesOf(`Shall Jarvis ${s.replace(/\*/g, '')}?\n\n(a) Yes\n(b) No`).length, 0, `the choice rule: ${s}`);
   }
 });

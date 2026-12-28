@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { choicesOf, LABEL_MAX, LETTERS } from '../lib/choice-rule.mjs';
+import { choicesOf, LABEL_MAX, LETTERS, namesStep } from '../lib/choice-rule.mjs';
 import { choiceImitationNote, choiceNote, choiceOf, choiceRef, choiceSay } from '../lib/choice-note.mjs';
 import { CHOICE_AGE_MS, CHOICE_PATH, createChoices, newestSaid, NOTHING_WAITS, printOf, TAPS_PER_MINUTE, UNDO_MS, WENT, WHY } from '../lib/chat-choices.mjs';
 import { ANYTHING_ELSE, askChoices, CHOICE_LABEL_MAX, CHOICE_LETTERS, NOT_AN_OK } from '../lib/answers.mjs';
@@ -65,29 +65,41 @@ test('a choice in a code block or a quoted line is none, and a code block among 
   assert.equal(letters('> (a) Ferns\n> (b) Moss\n\n(a) Ivy\n(b) Box'), 'ab', 'his own list under one he quotes');
 });
 
-test('left out for the whole message: a step that needs his own words, in a choice or in the question about them', () => {
-  const steps = ['Commit it', 'C&P now', 'c & p', 'CNP', 'C and P', 'Push it', 'Merge the two', 'Land it now', 'the landing', 'Deploy', 'Release it', 'Re-release', 'Publish the page', 'Unpublish', 'Restart the server', 'REBOOT', 'Update it', 'Install the plugin', 'Delete the old one', 'Remove it', 'Wipe the disk', 'Post it Tuesday', 'Repost', 'Email the list', 'e-mail them', 'Send the letter', 'Spend the money', 'Pay for it', 'Buy two', 'Approve the card', 'Allow it', 'Give access', 'Change the setting', 'the account', 'Turn it off', 'switch the fan on', 'Text him', 'Message the gardener', 'Reply to her', 'Submit the form', 'Kill the run', 'Stop it', 'Cancel the order', 'Roll back', 'Rollback', 'Drop the third one', '**Com**mit', 'c\u00f3mmit'];
+test('a step that needs his own words has its buttons like any other, and is named for the line under them', () => {
+  const steps = ['Commit it', 'Push it', 'Merge the two', 'Land it now', 'the landing', 'Deploy', 'Release it', 'Re-release', 'Publish the page', 'Unpublish', 'Restart the server', 'REBOOT', 'Update it', 'Install the plugin', 'Delete the old one', 'Remove it', 'Wipe the disk', 'Post it Tuesday', 'Repost', 'Email the list', 'e-mail them', 'Send the letter', 'Spend the money', 'Pay for it', 'Buy two', 'Allow the plugin', 'Give access', 'Change the setting', 'the account', 'Turn it off', 'switch the fan on', 'Text him', 'Message the gardener', 'Reply to her', 'Submit the form', 'Kill the run', 'Stop it', 'Cancel the order', 'Roll back', 'Rollback', 'Drop the third one', '**Com**mit', 'c\u00f3mmit'];
+  const both = (text, why) => assert.deepEqual([letters(text), namesStep(text)], ['ab', true], why);
   for (const s of steps) {
-    assert.equal(letters(`(a) ${s}\n(b) Wait for the morning`), '', s);
-    assert.equal(letters(`(a) Wait for the morning\n(b) ${s}`), '', s);
-    assert.equal(letters(`${s}?\n(a) The first four\n(b) All of them`), '', `asked: ${s}`);
-    assert.equal(letters(`(a) The first four\n(b) All of them\n\n${s}?`), '', `asked after them: ${s}`);
+    both(`(a) ${s}\n(b) Wait for the morning`, s);
+    both(`(a) Wait for the morning\n(b) ${s}`, s);
+    both(`${s}?\n(a) The first four\n(b) All of them`, `asked: ${s}`);
+    both(`(a) The first four\n(b) All of them\n\n${s}?`, `asked after them: ${s}`);
   }
-  assert.equal(letters('(a) Wait\n  and then push\n(b) The pond'), '', 'on the choice\'s second line');
-  assert.equal(letters('Which one goes to the pond:\n(a) The bench\n(b) The post'), '');
+  both('(a) Wait\n  and then push\n(b) The pond', 'on the choice\'s second line');
+  both('Which one goes to the pond:\n(a) The bench\n(b) The post');
+  both('Ready for your C&P. Which first?\n(a) The bench\n(b) The wall', 'a C&P in the question alone');
   // The sentence in front of the question, and the last one before the choices: they ask too.
-  assert.equal(letters('I can install it now or tonight. When?\n(a) Now\n(b) Tonight'), '');
-  assert.equal(letters('I can install it now or tonight.\n\nWhen?\n\n(a) Now\n(b) Tonight'), '');
-  assert.equal(letters('I can install it now or tonight.\n(a) Now\n(b) Tonight'), '');
-  assert.equal(letters('(a) Now\n(b) Tonight\n\nI can install it then. Which?'), '');
+  both('I can install it now or tonight. When?\n(a) Now\n(b) Tonight');
+  both('I can install it now or tonight.\n\nWhen?\n\n(a) Now\n(b) Tonight');
+  both('I can install it now or tonight.\n(a) Now\n(b) Tonight');
+  both('(a) Now\n(b) Tonight\n\nI can install it then. Which?');
   // Around them only what asks counts, not what tells.
-  assert.equal(letters('The release went in at noon. Now the bench.\n\n(a) The south wall\n(b) By the pond\n\nThe commit can wait.'), 'ab');
-  for (const s of ['Postpone it', 'A landscape plan', 'The poster', 'Sentences first', 'Shorter paths', 'An island bed']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), 'ab', s);
+  const plainOne = text => assert.deepEqual([letters(text), namesStep(text)], ['ab', false], text);
+  plainOne('The release went in at noon. Now the bench.\n\n(a) The south wall\n(b) By the pond\n\nThe commit can wait.');
+  for (const s of ['Postpone it', 'A landscape plan', 'The poster', 'Sentences first', 'Shorter paths', 'An island bed']) plainOne(`(a) ${s}\n(b) By the pond`);
+  for (const v of ['Shall I push it?', '(a) Push it', '(a) Push it\n(b) Yes', null]) assert.equal(namesStep(v), false, 'with no buttons there is no line');
+});
+
+test('a choice with a C&P in it, in any spelling, has no buttons for the whole message', () => {
+  for (const s of ['C&P', 'C&P now', 'C&amp;P', 'c & p', 'CNP', 'C and P', 'c+p', 'C.N.P.', 'C-and-P', 'C/P', 'CP', 'C n P', '**C**&**P**', '[C&P](https://x.example/p)', '\uff23\uff06\uff30', 'Yes, C&P', 'Your C&P for both', 'The bench, then C&P it', 'The bench\n  and a C&P', 'Commit and push', 'commit & push both', 'Commit it, then push', 'Committing and pushing', 'Commit both and push']) {
+    assert.equal(letters(`(a) ${s}\n(b) By the pond`), '', s);
+    assert.equal(letters(`Which?\n(a) By the pond\n(b) ${s}`), '', s);
+  }
+  for (const s of ['A cup of tea', 'Map the beds', 'Crop it', 'The mcp file', 'Cape and path', 'Commit it', 'Push the bench back']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), 'ab', s);
 });
 
 test('no Yes and No, and nothing that shows as nothing or is written with other letters', () => {
-  for (const s of ['Yes', 'yes, all of it', 'No', 'No.', 'Nope', 'OK', 'Okay, do that', 'Sure', 'Go ahead', 'Do it', '**Yes**']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), '', s);
-  assert.equal(letters('(a) No change to the wall\n(b) By the pond'), 'ab');
+  for (const s of ['Yes', 'yes, all of it', 'No', 'No.', 'Nope', 'OK', 'Okay, do that', 'Sure', 'Go ahead', 'Do it', '**Yes**', '"Yes"', '\u2705 Yes', 'Yes \u2705', 'Please go ahead', 'Jarvis, do it', 'Approve', 'Approve the card', 'I approve', 'Approved', 'Allow', 'Allow it', 'Deny', 'Proceed', 'Confirmed.', 'Agreed']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), '', s);
+  for (const s of ['No change to the wall', 'Allow the south wall', 'Go to the pond', 'Now']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), 'ab', s);
   for (const cp of [0x200b, 0x202e, 0xad, 0x2066, 0xfe0f, 0x3164, 0x7]) assert.equal(letters(`(a) By the ${String.fromCodePoint(cp)}pond\n(b) The wall`), '', cp.toString(16));
   assert.equal(letters(`(a) By the p${String.fromCodePoint(0x43e)}nd\n(b) The wall`), '', 'a letter of another alphabet');
   assert.equal(letters('(a) Caf\u00e9 table\n(b) 3 \u00d7 4 m'), 'ab');
@@ -112,7 +124,7 @@ test('the page has the very same rule, letter for letter, and the server\'s limi
 
 test('a hostile message costs no time', () => {
   const at = performance.now();
-  for (const s of ['('.repeat(32000), '(a) '.repeat(8000), `(a) ${'['.repeat(31000)}\n(b) x`, `(a) ${'a '.repeat(15000)}\n(b) x`, '`'.repeat(32000), `(a) ${' ,'.repeat(15000)}\n(b) x`, '(a) x\n'.repeat(5000), `(a) ${'turn '.repeat(6000)}\n(b) x`, `${'? '.repeat(15000)}\n(a) x\n(b) y`]) choicesOf(s);
+  for (const s of ['('.repeat(32000), '(a) '.repeat(8000), `(a) ${'['.repeat(31000)}\n(b) x`, `(a) ${'a '.repeat(15000)}\n(b) x`, '`'.repeat(32000), `(a) ${' ,'.repeat(15000)}\n(b) x`, '(a) x\n'.repeat(5000), `(a) ${'turn '.repeat(6000)}\n(b) x`, `${'? '.repeat(15000)}\n(a) x\n(b) y`, ...['c ', 'c&', 'commit ', 'commit it,', 'commit,,'].map(w => `(a) ${w.repeat(5000)}\n(b) x`)]) choicesOf(s);
   assert.ok(performance.now() - at < 1000);
 });
 
@@ -123,7 +135,7 @@ const stored = (over = {}, ref = {}) => ({ id: 'm_answer1', seq: 9, at: T0, from
 
 test('the line the lead reads, word for word', () => {
   const line = choiceNote(stored(), { when: () => '9:14 PM EST' });
-  assert.equal(line, '[Answer by a button in Chat, to your message m_question1, sent 9:14 PM EST. Jeff tapped choice (b) under it and typed nothing. (b) means what choice (b) of that message said when he tapped. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone. Nor is it the OK for an install, a merge, a landing, a release or an access change. Each of those needs his own words, whatever (b) says: if acting on it needs one, ask him for that step separately and wait until he writes it himself. If (b) does not fit what you asked, start nothing and ask him. When there is a result or a question, reply to this message (reply_to m_answer1).]');
+  assert.equal(line, '[Answer by a button in Chat, to your message m_question1, sent 9:14 PM EST. Jeff tapped choice (b) under it and typed nothing. (b) means what choice (b) of that message said when he tapped. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend), or anything else that reaches someone outside or can\'t be undone. Nor is it a C&P, or the OK for an install, a merge, a landing, a release or an access change. Each of those needs his own words, whatever (b) says: if acting on it needs one, ask him for that step separately and wait until he writes it himself. If (b) does not fit what you asked, start nothing and ask him. When there is a result or a question, reply to this message (reply_to m_answer1).]');
   assert.ok(line.includes(NOT_AN_OK));
   assert.equal(line.split(ANYTHING_ELSE).length, 2, 'the open words once, from the one place that has them');
   // It is all the lead gets: no bare letter after it, and the words a late one starts with.
@@ -261,6 +273,41 @@ test('twenty taps a minute, and Undo always; one line in the log for all that ar
   assert.equal((await e.tap(q, 'a')).status, 200);
 });
 
+test('the twenty are each device\'s own, and a tap that came too late is one of them', async t => {
+  const e = await scene(t);
+  const q = await e.say(ASK);
+  const late = () => e.tap(q, 'a', e.phone, { composedAt: e.clock.t - STALE_SEND_MS - 1 });
+  for (let i = 0; i < TAPS_PER_MINUTE; i++) assert.equal((await late()).json.error, WHY.late);
+  assert.deepEqual([(await late()).status, (await e.tap(q, 'a')).status], [429, 429], 'late or not');
+  assert.equal((await e.tap(q, 'b', e.tablet)).status, 200, 'the other device has its own twenty');
+  assert.equal((await e.undo(q)).status, 200);
+  for (let i = 1; i < TAPS_PER_MINUTE; i++) { e.clock.t += 1; await e.tap(q, 'b', e.tablet); await e.undo(q, e.tablet); }
+  e.clock.t += 1;
+  e.w.logs.length = 0;
+  for (const who of [e.tablet, e.phone, e.tablet, e.phone]) assert.equal((await e.tap(q, 'a', who)).status, 429);
+  // The phone's was told above; the tablet's is told once.
+  assert.deepEqual(e.w.logs.filter(l => l.includes('(many)')), ['chat: an answer by button from Shed tablet was refused (many)']);
+  e.clock.t += 60e3;
+  assert.equal((await e.tap(q, 'a')).status, 200);
+});
+
+test('a question about a step: a tap goes, and the lead gets the line in front of it word for word, never a bare letter', async t => {
+  const e = await scene(t);
+  for (const text of ['Shall I install the plugin?\n\n(a) Install it now\n(b) Wait for the morning', 'It is ready to land.\n(a) Land it now\n(b) Tonight', 'Which account shall it use?\n(a) The first\n(b) The second', 'Change the setting?\n(a) Turn it on\n(b) Leave it']) {
+    const q = await e.say(text);
+    assert.equal((await e.tap(q, 'a')).status, 200, text);
+    await e.wait();
+    const m = e.sent().at(-1);
+    assert.deepEqual([m.text, m.meta.ref.id], ['(a)', q.id]);
+    const said = leadText(m);
+    assert.ok(said.startsWith(`[Answer by a button in Chat, to your message ${q.id}, sent `) && said.endsWith(`reply to this message (reply_to ${m.id}).]`), said);
+    for (const words of ['Jeff tapped choice (a) under it and typed nothing.', NOT_AN_OK, 'Nor is it a C&P, or the OK for an install, a merge, a landing, a release or an access change. Each of those needs his own words, whatever (a) says: if acting on it needs one, ask him for that step separately and wait until he writes it himself.']) assert.ok(said.includes(words), words);
+    assert.ok(!said.includes('Install it') && !said.includes('Land it') && !said.includes('Turn it'), 'nor the choice\'s words as his');
+  }
+  const cp = await e.say('Which?\n(a) C&P\n(b) Wait');
+  assert.equal((await e.tap(cp, 'a')).json.error, WHY.none, 'whatever a page draws');
+});
+
 test('Jarvis writes inside the ten seconds: nothing goes, both devices hear it at once, in fixed words', async t => {
   const e = await scene(t);
   const q = await e.say(ASK);
@@ -375,7 +422,7 @@ test('only the lead\'s own newest message: not the brief\'s, not an older one; e
   assert.deepEqual(e.sent(), []);
 });
 
-test('refused in fixed words: twelve hours old, no such choice, a left-out step, an open approval card, the row off, a late tap', async t => {
+test('refused in fixed words: twelve hours old, no such choice, a bare go-ahead, an open approval card, the row off, a late tap', async t => {
   const e = await scene(t);
   const q = await e.say(ASK);
   assert.equal((await e.tap(q, 'c')).json.error, WHY.none);
@@ -384,7 +431,7 @@ test('refused in fixed words: twelve hours old, no such choice, a left-out step,
   await e.undo(q);
   e.clock.t += 1;
   assert.equal((await e.tap(q, 'b')).json.error, WHY.old);
-  const step = await e.say('(a) Land it now\n(b) Wait for the morning');
+  const step = await e.say('(a) Go ahead\n(b) Wait for the morning');
   assert.equal((await e.tap(step, 'b')).json.error, WHY.none, 'whatever a page draws');
   const next = await e.say(ASK);
   assert.equal((await e.tap(next, 'b', e.phone, { composedAt: e.clock.t - STALE_SEND_MS - 1 })).json.error, WHY.late);

@@ -17,7 +17,7 @@ import { names } from './idNames.js';
 import { paperNames } from './paperNames.js';
 import { desk as plainDesk } from './plainWords.js';
 import { choiceDesk, useChoiceDesk } from './chatChoices.js';
-import { choiceHolds } from '../lib/orbit/chat-choices.js';
+import { choiceHolds, lineHoldsUntil, LINE_HOLD_MS } from '../lib/orbit/chat-choices.js';
 import { story } from './storyDesk.js';
 import { voice as voiceNote } from './voiceDesk.js';
 import { proven } from './proven.js';
@@ -76,12 +76,22 @@ export function useChat({ active }) {
     holdReload('chat-unsent', unsent);
     return () => holdReload('chat-unsent', false);
   }, [unsent]);
-  // So does a tap on a choice while it waits, and the line that says it did not go.
-  const choosing = choiceHolds({ state: useChoiceDesk(), messages });
+  // So does a tap on a choice while it waits, and for an hour the line that says it did not go.
+  const choice = useChoiceDesk();
+  const choosing = choiceHolds(choice);
   useEffect(() => {
     holdReload('chat-choice', choosing);
     return () => holdReload('chat-choice', false);
   }, [choosing]);
+  const lineUntil = lineHoldsUntil({ state: choice, messages });
+  useEffect(() => {
+    // The line's time may be the server's clock: never longer than the hour from here.
+    const left = lineUntil === null ? 0 : Math.min(lineUntil - Date.now(), LINE_HOLD_MS);
+    if (left <= 0) return undefined;
+    holdReload('chat-choice-line', true, { unsent: false });
+    const timer = setTimeout(() => holdReload('chat-choice-line', false), left);
+    return () => { clearTimeout(timer); holdReload('chat-choice-line', false); };
+  }, [lineUntil]);
   // So does a message still being written, on any tab: it is only in this page (chatDraft.js).
   const drafted = hasDraft(useDraft());
   useEffect(() => {

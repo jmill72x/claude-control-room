@@ -7,7 +7,7 @@
 // What goes with a tap is the message's id, the letter and the hash of the text as this page drew it,
 // never the choice's words. A tap with no network is not kept for later: the page says that nothing
 // was sent. The page never sends one by itself.
-import { choicesOf, LETTERS } from './choice-rule.js';
+import { choicesOf, LETTERS, namesStep } from './choice-rule.js';
 import { writtenAt } from './chat.js';
 
 // The server's own limits (a server test holds each to it).
@@ -16,6 +16,8 @@ export const CHOICE_AGE_MS = 12 * 3600e3;
 export const HOLD_MS = 700;
 // How long a wait that ended with a stop of the server is looked for in the thread before it is said.
 export const LOOK_MS = 3000;
+// How long a line that nobody closes holds back a new build's reload.
+export const LINE_HOLD_MS = 3600e3;
 
 const MESSAGE_ID = /^m_[a-z0-9]{6,24}$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -49,8 +51,9 @@ export function choiceMark(m) {
 }
 const answered = (list, message) => list.some(m => choiceOn(m)?.message === message);
 
-// What stands under a message, or null: { message, mode: 'ask', text, choices } or
-// { message, mode: 'wait', letter, undo }. `cardsUp`: something waits for him above the message box.
+// What stands under a message, or null: { message, mode: 'ask', text, choices, step } or
+// { message, mode: 'wait', letter, undo }. `step`: it names a step that may need his own words, so
+// PICKS stands under the buttons. `cardsUp`: something waits for him above the message box.
 // It stays while that is so for a tap that waits, whose Undo is still his.
 export function choicesUnder({ state, messages, now, cardsUp = false }) {
   const { choice, busy } = state;
@@ -61,9 +64,10 @@ export function choicesUnder({ state, messages, now, cardsUp = false }) {
   const m = newestSaid(messages);
   if (m === null || m.from !== 'jarvis' || (m.meta?.routine ?? null) !== null || !(now - m.at <= CHOICE_AGE_MS)) return null;
   const choices = choicesOf(m.text);
-  return choices.length === 0 ? null : { message: m.id, mode: 'ask', text: m.text, choices };
+  return choices.length === 0 ? null : { message: m.id, mode: 'ask', text: m.text, choices, step: namesStep(m.text) };
 }
 
+export const PICKS = 'A tap picks. It is not your go-ahead.';
 export const sendingWords = letter => `Sending (${letter})…`;
 export const UNDO_BUTTON = 'Undo';
 export const notSent = (letter, why) => `Your (${letter}) was not sent. ${why}`;
@@ -73,24 +77,35 @@ export const STOPPED ='JarvisOS restarted while it waited. Tap again.';
 export const maybeSent = letter => `JarvisOS did not answer, so your (${letter}) may not have gone. If it did, it shows here.`;
 export const maybeUndone = letter => `JarvisOS did not answer the Undo, so your (${letter}) may still go.`;
 
-// The one line over the message box, { key, text }, or null: what became of a tap that did not go.
-// One he has closed does not come back.
-export function choiceNote({ state, messages, now }) {
+// The lines about taps that did not go, { key, text, at }, without those he has closed.
+function linesOf({ state, messages, now }) {
   const { choice, note, saw, closed } = state;
   const lines = [];
-  if (note !== null && !(note.unsure && (choice?.tap?.message === note.message || answered(messages, note.message)))) lines.push({ key: `note:${note.at}`, text: note.text });
-  if (choice?.lost) lines.push({ key: `lost:${choice.lost.at}`, text: notSent(choice.lost.letter, choice.lost.say) });
+  if (note !== null && !(note.unsure && (choice?.tap?.message === note.message || answered(messages, note.message)))) lines.push({ key: `note:${note.at}`, text: note.text, at: note.at });
+  if (choice?.lost) lines.push({ key: `lost:${choice.lost.at}`, text: notSent(choice.lost.letter, choice.lost.say), at: choice.lost.at });
   // It waited on a server that has stopped since, and never came into the thread.
-  if (saw !== null && saw.endedAt !== null && now - saw.endedAt >= LOOK_MS && !answered(messages, saw.message)) lines.push({ key: `stopped:${saw.endedAt}`, text: notSent(saw.letter, STOPPED) });
-  return lines.find(l => !closed.includes(l.key)) ?? null;
+  if (saw !== null && saw.endedAt !== null && now - saw.endedAt >= LOOK_MS && !answered(messages, saw.message)) lines.push({ key: `stopped:${saw.endedAt}`, text: notSent(saw.letter, STOPPED), at: saw.endedAt });
+  return lines.filter(l => !closed.includes(l.key));
+}
+
+// The one line over the message box, { key, text }, or null: what became of a tap that did not go.
+// One he has closed does not come back.
+export function choiceNote(at) {
+  const line = linesOf(at)[0];
+  return line === undefined ? null : { key: line.key, text: line.text };
 }
 
 // `choice` the server's word (cleanChoice); `busy` a tap or an Undo on its way, { what, message,
 // letter }; `note` what became of the last one made here; `saw` the last tap this page saw wait, and
 // when the server it waited on turned out to have stopped; `closed` the lines he has closed.
-// Whether a new build's reload has to wait (orbit/buildWatch.js): a tap is on its way or waits, or a
-// line about one is there or about to come. All that is in this page only.
-export const choiceHolds = ({ state, messages }) => state.busy !== null || (state.choice?.tap ?? null) !== null || choiceNote({ state, messages, now: Infinity }) !== null;
+// Whether a new build's reload has to wait (orbit/buildWatch.js) for a tap that is on its way or waits.
+export const choiceHolds = state => state.busy !== null || (state.choice?.tap ?? null) !== null;
+// And until when for a line about one that is there or about to come: a time, or null for no line. It
+// is in this page only, but nothing in it is unsent, so one that nobody closes ends its hold by itself.
+export function lineHoldsUntil({ state, messages }) {
+  const lines = linesOf({ state, messages, now: Infinity });
+  return lines.length === 0 ? null : Math.max(...lines.map(l => l.at)) + LINE_HOLD_MS;
+}
 
 export const NO_CHOICE = Object.freeze({ choice: null, busy: null, note: null, saw: null, closed: Object.freeze([]) });
 

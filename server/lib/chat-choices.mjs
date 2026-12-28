@@ -22,6 +22,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { json, readBody, guardWrite, HttpError } from '../routes.mjs';
 import { badTime, composedAtOf, sendMeta, staleSend } from './chat-late.mjs';
+import { CHOICE_ID_PREFIX } from './chat-store.mjs';
 import { choiceOf, choiceRef, choiceSay, isLetter, isPrint } from './choice-note.mjs';
 import { choicesOf } from './choice-rule.mjs';
 import { isMessageId } from './finding-note.mjs';
@@ -75,8 +76,7 @@ export function newestSaid(store) {
 export function createChoices({ store, on = () => true, paired = () => true, now = () => Date.now(), log = console.log, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let tap = null;  // { message, sentAt, letter, shown, goesAt, tappedAt, composedAt, device, deviceId, writing, timer }
   let lost = null; // { message, letter, why, at }
-  let taps = [];   // when each tap of the last minute came
-  let toldMany = false;
+  const taps = new Map(); // each device's: { came, told }, when its taps of the last minute came, and whether the log has it as too many
   const over = new Set();
   const run = randomBytes(8).toString('hex');
   let n = 0;
@@ -120,7 +120,7 @@ export function createChoices({ store, on = () => true, paired = () => true, now
     let m = null;
     try {
       m = await store.append({
-        from: 'jeff', kind: 'chat', text: choiceSay(t.letter), device: t.device, clientId: `choice:${t.message}`, state: 'queued',
+        from: 'jeff', kind: 'chat', text: choiceSay(t.letter), device: t.device, clientId: `${CHOICE_ID_PREFIX}${t.message}`, state: 'queued',
         meta: { ...sendMeta(t.tappedAt, now()), ref: choiceRef(t) },
         // Asked in the store's queue, right before the line is written: from then on Undo is too late.
         when: () => { if (tap !== t || judgeTap(t) !== null) return false; t.writing = true; return true; }
@@ -158,14 +158,23 @@ export function createChoices({ store, on = () => true, paired = () => true, now
     };
   }
 
-  // `composedAt` is the time as the device sent it, which a copy of the same request has too.
-  function take({ message, letter, shown, tappedAt, composedAt = tappedAt, device, deviceId }) {
-    if (tap !== null && tap.message === message && tap.letter === letter) return { ok: true, same: true };
-    const came = now();
-    taps = taps.filter(t => t <= came && came - t < 60e3);
-    if (taps.length >= TAPS_PER_MINUTE) { const same = toldMany; toldMany = true; return { ok: false, why: 'many', same }; }
-    taps.push(came);
-    toldMany = false;
+  // One more tap of this device's: null, or the refusal when it has had its twenty. `same`: the log has it already.
+  function count(deviceId) {
+    const at = now();
+    for (const [id, had] of taps) { had.came = had.came.filter(t => t <= at && at - t < 60e3); if (had.came.length === 0) taps.delete(id); }
+    const mine = taps.get(deviceId) ?? { came: [], told: false };
+    if (mine.came.length >= TAPS_PER_MINUTE) { const same = mine.told; mine.told = true; return { ok: false, why: 'many', same }; }
+    taps.set(deviceId, { came: [...mine.came, at], told: false });
+    return null;
+  }
+
+  // `composedAt` is the time as the device sent it, which a copy of the same request has too. `late`: it took too
+  // long to get here; it is refused, and counts as a tap all the same.
+  function take({ message, letter, shown, tappedAt, composedAt = tappedAt, device, deviceId, late = false }) {
+    if (!late && tap !== null && tap.message === message && tap.letter === letter) return { ok: true, same: true };
+    const many = count(deviceId);
+    if (many !== null) return many;
+    if (late) return { ok: false, why: 'late' };
     const why = judge({ message, letter, shown }, { cards: true }) ?? (over.has(keyOf({ message, letter, composedAt })) ? 'over' : tap !== null ? 'busy' : null);
     if (why !== null) return { ok: false, why };
     const at = now();
@@ -200,7 +209,7 @@ export function createChoices({ store, on = () => true, paired = () => true, now
     const at = now();
     const tappedAt = badTime(body) ? null : composedAtOf(body, at);
     if (tappedAt === null) throw new HttpError(400, 'composedAt must be a time in ms, from 2020 on');
-    const r = staleSend({ composedAt: tappedAt }, at) ? { ok: false, why: 'late' } : take({ message: body.message, letter: body.letter, shown: body.shown, tappedAt, composedAt: body.composedAt, device: device.name, deviceId: device.id });
+    const r = take({ message: body.message, letter: body.letter, shown: body.shown, tappedAt, composedAt: body.composedAt, device: device.name, deviceId: device.id, late: staleSend({ composedAt: tappedAt }, at) });
     if (!r.same) log(r.ok ? `chat: an answer by button was tapped on ${device.name}` : `chat: an answer by button from ${device.name} was refused (${r.why})`);
     return json(res, r.ok ? 200 : r.why === 'many' ? 429 : 409, { ...(r.ok ? { ok: true } : { error: WHY[r.why] }), choice: view() }, NO_STORE);
   }

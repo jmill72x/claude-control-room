@@ -3,6 +3,8 @@
    bubble, with room between them and to the row of small things above. */
 .o-choices { display: flex; flex-direction: column; min-width: min(264px, 100%); margin-top: 4px; padding: 10px 0 4px; border-top: 1px solid var(--c-rule); }
 .o-choices:focus { outline: none; }
+/* Under the buttons of a question that names a step: a tap is no OK for it. */
+.o-choices .o-choices-step { margin: 0; font-size: 0.8em; line-height: 1.35; color: var(--c-sub); }
 .o-choices-list { display: flex; flex-direction: column; gap: 10px; }
 .o-choices .o-choice {
   display: flex; align-items: baseline; justify-content: flex-start; gap: 8px; width: 100%; min-height: 48px; padding: 12px 14px;

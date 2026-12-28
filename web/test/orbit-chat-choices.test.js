@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { choiceHolds, choiceMark, choiceNote, choiceOn, choicesUnder, cleanChoice, CHOICE_AGE_MS, createChoiceDesk, HOLD_MS, LOOK_MS, maybeSent, maybeUndone, newestSaid, NO_CHOICE, NO_HASH, notSent, OFFLINE, sendingWords, STOPPED, UNDO_BUTTON } from '../src/lib/orbit/chat-choices.js';
+import { choiceHolds, choiceMark, choiceNote, choiceOn, choicesUnder, cleanChoice, CHOICE_AGE_MS, createChoiceDesk, HOLD_MS, LINE_HOLD_MS, lineHoldsUntil, LOOK_MS, maybeSent, maybeUndone, newestSaid, NO_CHOICE, NO_HASH, notSent, OFFLINE, PICKS, sendingWords, STOPPED, UNDO_BUTTON } from '../src/lib/orbit/chat-choices.js';
+import { holdReload, somethingUnsent } from '../src/orbit/buildWatch.js';
 import { choiceLabel, CHOICES_ABOUT, CHOICES_ROW, switchesView } from '../src/lib/orbit/switches.js';
 
 const NOW = new Date(2026, 5, 9, 21, 15).getTime(), MIN = 60e3, HOUR = 60 * MIN;
@@ -22,7 +23,7 @@ const under = (messages, over = {}) => choicesUnder({ state: state(), messages, 
 const src = p => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
 
 test('the choices stand under Jarvis\'s newest message, with their letters and words', () => {
-  assert.deepEqual(under([mine(), ask()]), { message: Q, mode: 'ask', text: ASK, choices: [{ letter: 'a', label: 'The south wall' }, { letter: 'b', label: 'By the pond' }] });
+  assert.deepEqual(under([mine(), ask()]), { message: Q, mode: 'ask', text: ASK, choices: [{ letter: 'a', label: 'The south wall' }, { letter: 'b', label: 'By the pond' }], step: false });
   assert.equal(under([msg()]), null, 'none listed');
   assert.equal(under([]), null);
 });
@@ -198,22 +199,52 @@ test('an older word of the same server changes nothing, and an answer after the 
   assert.deepEqual(late.d.get(), NO_CHOICE);
 });
 
-test('a new build\'s reload waits while a tap is on its way or waits, and until its line is gone', async () => {
+test('a new build\'s reload waits while a tap is on its way or waits, and for its line until he closes it, an hour at most', async () => {
   const w = desk();
-  const holds = (messages = [ask()]) => choiceHolds({ state: w.d.get(), messages });
-  assert.equal(choiceHolds({ state: NO_CHOICE, messages: [] }), false);
-  assert.equal(holds(), false);
+  const holds = () => choiceHolds(w.d.get());
+  const until = (messages = [ask()]) => lineHoldsUntil({ state: w.d.get(), messages });
+  assert.equal(choiceHolds(NO_CHOICE), false);
+  assert.deepEqual([holds(), until()], [false, null]);
   const going = w.d.tap(TAP);
   assert.equal(holds(), true, 'on its way');
   await going;
-  assert.equal(holds(), true, 'it waits');
+  assert.deepEqual([holds(), until()], [true, null], 'it waits');
+  const ended = w.now;
   w.d.heard(word({ run: 'r2', n: 0 }));
-  assert.deepEqual([w.note(), holds()], [null, true], 'the server came back: its line is about to come');
-  assert.equal(holds([ask(), tapped()]), false, 'it had gone');
+  assert.deepEqual([w.note(), holds(), until()], [null, false, ended + HOUR], 'the server came back: its line is about to come');
+  assert.equal(until([ask(), tapped()]), null, 'it had gone');
   w.now += LOOK_MS;
-  assert.deepEqual([w.note(), holds()], [notSent('b', STOPPED), true]);
+  assert.deepEqual([w.note(), until()], [notSent('b', STOPPED), ended + HOUR], 'an hour from the line, however long it stands');
   w.d.close(choiceNote({ state: w.d.get(), messages: [ask()], now: w.now }).key);
-  assert.equal(holds(), false);
+  assert.equal(until(), null);
+  w.d.heard(word({ run: 'r2', n: 1, lost: { message: Q, letter: 'a', at: NOW + 7, say: 'x' } }));
+  assert.deepEqual([until(), LINE_HOLD_MS], [NOW + 7 + HOUR, HOUR]);
+});
+
+test('that line holds the reload back, but is nothing unsent: the device check starts beside it', t => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  globalThis.document = { activeElement: null };
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document; });
+  holdReload('chat-choice-line', true, { unsent: false });
+  assert.equal(somethingUnsent('device-check'), false);
+  holdReload('chat-choice', true);
+  assert.deepEqual([somethingUnsent('device-check'), somethingUnsent('chat-choice')], [true, false], 'a tap that waits is');
+  holdReload('chat-choice', false);
+  holdReload('chat-choice-line', false);
+  assert.equal(somethingUnsent('device-check'), false);
+  // A reload goes by every hold, of either kind.
+  assert.match(src('orbit/buildWatch.js'), /const busy = holds\.size > 0 \|\| isTyping\(document\.activeElement\);/);
+});
+
+test('a question about a step has the line that a tap only picks, under its buttons; any other has none', () => {
+  const step = text => under([ask({ text })])?.step;
+  assert.equal(step(ASK), false);
+  for (const text of ['Which account?\n(a) The first\n(b) The second', 'I can install it. When?\n(a) Now\n(b) Tonight', '(a) Land it now\n(b) Wait', '(a) Leave the setting\n(b) Wait']) assert.equal(step(text), true, text);
+  assert.equal(under([ask({ text: 'Install it?\n(a) Yes\n(b) No' })]), null);
+  assert.equal(PICKS, 'A tap picks. It is not your go-ahead.');
+  const s = src('orbit/Choices.jsx');
+  assert.match(s, /\{view\.step && <p id="o-choices-step" className="o-choices-step">\{PICKS\}<\/p>\}/);
+  assert.match(s, /aria-describedby=\{view\.step \? 'o-choices-step' : undefined\}/);
 });
 
 // ---- how it is drawn and wired ----
@@ -238,7 +269,8 @@ test('the buttons: held for 700 ms after they came, moved or scrolled, asked aga
 test('the wiring: each status, the pairing\'s end, one message\'s row, no confirmed re-send', () => {
   const chat = src('orbit/Chat.jsx'), hook = src('orbit/useChat.js');
   assert.match(hook, /setStatus\(s\);\s*choiceDesk\.heard\(s\?\.choice\);/);
-  assert.match(hook, /const choosing = choiceHolds\(\{ state: useChoiceDesk\(\), messages \}\);\s*useEffect\(\(\) => \{\s*holdReload\('chat-choice', choosing\);\s*return \(\) => holdReload\('chat-choice', false\);\s*\}, \[choosing\]\);/);
+  assert.match(hook, /const lineUntil = lineHoldsUntil\(\{ state: choice, messages \}\);\s*useEffect\(\(\) => \{\s*const left = lineUntil === null \? 0 : Math\.min\(lineUntil - Date\.now\(\), LINE_HOLD_MS\);\s*if \(left <= 0\) return undefined;\s*holdReload\('chat-choice-line', true, \{ unsent: false \}\);\s*const timer = setTimeout\(\(\) => holdReload\('chat-choice-line', false\), left\);\s*return \(\) => \{ clearTimeout\(timer\); holdReload\('chat-choice-line', false\); \};\s*\}, \[lineUntil\]\);/);
+  assert.match(hook, /const choice = useChoiceDesk\(\);\s*const choosing = choiceHolds\(choice\);\s*useEffect\(\(\) => \{\s*holdReload\('chat-choice', choosing\);\s*return \(\) => holdReload\('chat-choice', false\);\s*\}, \[choosing\]\);/);
   assert.match(hook, /choiceDesk\.clear\(\);\s*names\.clear\(\);/);
   assert.match(chat, /const choices = tried\('choices', \(\) => choicesUnder\(\{ state: choiceState, messages, now, cardsUp \}\), null\);/);
   assert.match(chat, /choices=\{choices !== null && choices\.message === row\.message\.id \? choices : null\}/);
