@@ -31,6 +31,8 @@ import { wordsToday } from '../lib/orbit/morning.js';
 import { headsUpView } from '../lib/orbit/headsup.js';
 import { youEvents } from '../lib/orbit/waiting.js';
 import { useFold } from './useFold.js';
+import { Unopened } from './Unopened.jsx';
+import { bringOut, useUnopened } from './useUnopened.js';
 import { RunbookFoot } from './Runbook.jsx';
 
 const DAY = 24 * 3600 * 1000;
@@ -292,25 +294,34 @@ function HeatMap({ payload }) {
 // Recent (the latest runs); and Loops, only while a loop is open. On an iPad
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
-// screens short, and each fold remembers its state per viewer.
+// screens short, and each fold remembers its state per viewer. Since 2026-12-29 a panel he
+// has not tapped in two weeks folds too, under one line at the end (lib/orbit/unopened.js).
 export function Overview({ needs, payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone, tries = null, onTry, onSettings }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   // "Try it once": Listen's row only while its button is on the page.
   const trying = tries && tryView({ ...tries, here: { morning: morning !== null && wordsToday(morningWords, now) !== null }, now });
-  const parts = {
+  // The panels he has not opened in two weeks stand under one line at the end (Unopened.jsx).
+  const fold = useUnopened(['schedule', 'agents', ...(trying ? ['tryonce'] : [])]);
+  const own = key => (fold.keys.includes(key) ? null : panels[key]);
+  const panels = {
     tryonce: trying && <TryOnce key="tryonce" view={trying} desk={tries} onShow={onTry} />,
+    schedule: <Schedule key="schedule" payload={payload} now={now} roster={roster} items={board.todos} />,
+    agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} board={board} answer={headsUp} onOpenItem={onOpenLinked} />
+  };
+  const parts = {
+    tryonce: own('tryonce'),
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
     waiting: <Waiting key="waiting" needs={needs} board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} reminders={reminders} reminderGone={reminderGone} onReminderGone={onReminderGone} findings={findings} answers={answers} home={home} />,
     morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} cardCount={payload?.cardCount} />,
-    agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} board={board} answer={headsUp} onOpenItem={onOpenLinked} />,
+    agents: own('agents'),
     // Until Discord is off, how far that is (Retire.jsx), under all that waits on him.
     usage: (
       <Fragment key="usage">
         <Retire now={now} onSettings={onSettings} />
         <div className="o-row">
           <Usage payload={payload} now={now} />
-          <Schedule payload={payload} now={now} roster={roster} items={board.todos} />
+          {own('schedule')}
         </div>
       </Fragment>
     ),
@@ -339,9 +350,10 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       {/* Updates by themselves by day: on, with its way off; and once something stopped it, Back on. */}
       <DayLine day={payload?.loops?.day ?? null} night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
       {/* Keep building until the reset: on, with its way off; at 98% what still runs; and why it ended. */}
-      <KeepLine now={now} readingAt={payload?.usage?.fetchedAt ?? null} onShowRunning={() => { setAgentsTab?.('now'); document.getElementById('o-agents')?.scrollIntoView({ block: 'start' }); }} />
+      <KeepLine now={now} readingAt={payload?.usage?.fetchedAt ?? null} onShowRunning={() => { bringOut('agents'); setAgentsTab?.('now'); requestAnimationFrame(() => document.getElementById('o-agents')?.scrollIntoView({ block: 'start' })); }} />
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
       {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).flatMap(k => (k === 'waiting' ? [parts[k], desks, week, owes, without] : [parts[k]]))}
+      <Unopened fold={fold} panels={panels} see={{ trying, payload, now, roster, board, answer: headsUp }} />
       <RunbookFoot />
     </main>
   );

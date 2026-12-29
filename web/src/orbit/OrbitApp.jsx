@@ -66,6 +66,7 @@ import { answersEnding, dueReminders, itemOfRef } from '../lib/orbit/reminders.j
 import { useFindings } from './useFindings.js';
 import { useTried } from './useTried.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
+import { bringOut } from './useUnopened.js';
 import { useFind } from './useFind.js';
 import { Find, FindButton } from './Find.jsx';
 import { navStuck } from '../lib/orbit/nav.js';
@@ -294,7 +295,7 @@ export function OrbitApp() {
     if (to === 'settings') { setChatSettings(true); go({ tab: 'chat' }); return; }
     if (to === 'board') { go({ tab: 'board' }); return; }
     if (to === 'stand') { window.location.hash = '#stand'; return; }
-    if (to === 'now') setAgentsTab('now');
+    if (to === 'now') { setAgentsTab('now'); bringOut('agents'); }
     setTryAt(to);
     go({ tab: 'overview' });
   };
@@ -357,6 +358,7 @@ export function OrbitApp() {
   // A part of the strip opens the place that shows it:set as it needs to be, then in sight.
   const goSince = to => {
     if (to === 'runs') setAgentsTab('recent');
+    if (to === 'runs') bringOut('agents');
     if (to === 'alerts' || to === 'asks') setWaiting(s => ({ ...s, start: null, filter: to === 'alerts' ? 'alerts' : null, open: null, all: to === 'asks', run: closeRun(s.run), picks: pausePicks(s.picks) }));
     const id = { runs: 'o-agents', live: 'o-whatslive', alerts: 'o-wait', asks: 'o-wait', usage: 'o-limits' }[to];
     requestAnimationFrame(() => showPlace(document.getElementById(id), 'start'));
@@ -381,6 +383,7 @@ export function OrbitApp() {
     if (place === 'needs') { goSince('asks'); return; }
     if (place === 'session') { goSince('usage'); return; }
     if (place === 'now') setAgentsTab('now');
+    bringOut({ now: 'agents', next: 'schedule' }[place]);
     requestAnimationFrame(() => showPlace(document.getElementById({ now: 'o-agents', next: 'o-schedule' }[place] ?? 'o-stand-open'), place === 'page' ? 'nearest' : 'start'));
   };
   useEffect(() => {
@@ -449,7 +452,7 @@ export function OrbitApp() {
               <NowChip chip={nowChip} open={chip === 'now'} detailId="o-now-detail" onToggle={() => setChip(open => (open === 'now' ? null : 'now'))} />
             </div>
           )}
-          {chip === 'now' && nowChip && <NowDetail chip={nowChip} now={now} id="o-now-detail" />}
+          {chip === 'now' && nowChip && <NowDetail chip={nowChip} now={now} id="o-now-detail" onRuns={() => { setChip(null); goTry('now'); }} />}
           {nowChip && <WhatsLive payload={payload} roster={roster} fresh={fresh} now={now} />}
           </Net>
           <ReleaseLine />

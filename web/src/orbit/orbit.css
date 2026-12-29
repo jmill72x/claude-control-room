@@ -175,6 +175,7 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   background: transparent; color: var(--paper); font-size: 11.5px; font-weight: 600;
 }
 .o-unack:disabled { opacity: 0.6; }
+.o-unack.o-now-go { align-self: flex-start; margin: 8px 0 0; padding: 0 16px; font-size: 13px; }
 
 .o-eyebrow-night { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--night-sub); }
 .o-sub-night { font-size: 13px; color: var(--night-sub); }

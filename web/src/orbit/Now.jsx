@@ -35,7 +35,8 @@ export function WhatsLive({ payload, roster, fresh, now }) {
   );
 }
 
-export function NowDetail({ chip, now, id }) {
+// `onRuns`: to the Agents panel, where a run has its Stop, wherever that panel stands.
+export function NowDetail({ chip, now, id, onRuns }) {
   const d = nowDetail(chip, now);
   if (!d) return null;
   return (
@@ -51,6 +52,7 @@ export function NowDetail({ chip, now, id }) {
           <span className="o-mono o-health-state">{r.state}</span>
         </div>
       ))}
+      <button type="button" className="o-unack o-now-go" onClick={onRuns}>Show what is running</button>
     </section>
   );
 }

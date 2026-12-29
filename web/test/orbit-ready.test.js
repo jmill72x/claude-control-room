@@ -274,17 +274,19 @@ test('the words: what a yes is, beside the button, and the same names as the ser
 test('the page: the note stands by every yes, Undo where the buttons were, each tap held for a second, and nothing drawn starts anything', () => {
   const part = src('orbit/Ready.jsx');
   assert.match(part, /const held = useHeld\(`\$\{v\?\.shape \?\? ''\} \$\{all\}`, SETTLE_MS\);/);
-  assert.match(part, /const tap = act => \(\) => \{ if \(!held && !state\.busy\) act\(\); \};/);
-  assert.equal(part.split('onClick={tap(').length - 1, 5, 'yes, no, two Undos and the plan: each through the hold');
-  assert.match(part, /\{\(r\.yes \|\| r\.no\) && \(\s*<>\s*<div className="o-ready-btns">\s*\{r\.yes && <button [^\n]*<\/button>\}\s*\{r\.no && <button [^\n]*<\/button>\}\s*<\/div>\s*\{r\.yes && <p className="o-ready-note">\{YES_NOTE\}<\/p>\}\s*<\/>\s*\)\}/, 'the note is drawn with the yes button, never apart, and Not now can stand without them');
+  assert.match(part, /const hold = \{ held, busy: state\.busy \};/);
+  assert.equal(part.split('<Act ').length - 1, 5, 'yes, no, two Undos and the plan: each through the hold');
+  // Moved by something above the list (a panel that came out by itself), it takes no tap for that long either.
+  assert.match(part, /function Act\(\{ kind, held, busy, act, children \}\) \{\s*const place = usePlace\(SETTLE_MS\);\s*return <button type="button" ref=\{place\.row\} className=\{`o-btn \$\{kind\}`\} disabled=\{busy\} aria-disabled=\{held \|\| place\.held \|\| undefined\} onClick=\{\(\) => \{ if \(!held && !busy && place\.free\(\)\) act\(\); \}\}>\{children\}<\/button>;/);
+  assert.match(part, /\{\(r\.yes \|\| r\.no\) && \(\s*<>\s*<div className="o-ready-btns">\s*\{r\.yes && <Act [^\n]*<\/Act>\}\s*\{r\.no && <Act [^\n]*<\/Act>\}\s*<\/div>\s*\{r\.yes && <p className="o-ready-note">\{YES_NOTE\}<\/p>\}\s*<\/>\s*\)\}/, 'the note is drawn with the yes button, never apart, and Not now can stand without them');
   assert.equal(part.split('{YES_NOTE}').length - 1, 1);
   assert.match(part, /\{v\.plan\.button && \(\s*<>[\s\S]*?<p className="o-ready-note">\{PLAN_NOTE\}<\/p>/);
   // Each button does its own thing, and is drawn only where the view says so.
-  assert.match(part, /\{r\.yes && <button type="button" className="o-btn o-btn-solid o-ready-yes" disabled=\{state\.busy\} aria-disabled=\{held \|\| undefined\} onClick=\{tap\(\(\) => yes\(r\.key\)\)\}>\{YES_BUTTON\}<\/button>\}/);
-  assert.match(part, /\{r\.no && <button type="button" className="o-btn o-btn-quiet o-ready-no" disabled=\{state\.busy\} aria-disabled=\{held \|\| undefined\} onClick=\{tap\(\(\) => no\(r\.key\)\)\}>\{NO_BUTTON\}<\/button>\}/);
-  assert.match(part, /\{r\.pending\.undo && <button type="button" className="o-btn o-btn-quiet o-ready-undo" disabled=\{state\.busy\} aria-disabled=\{held \|\| undefined\} onClick=\{tap\(\(\) => undo\(r\.key\)\)\}>\{UNDO_BUTTON\}<\/button>\}/);
-  assert.match(part, /o-ready-planbtn" disabled=\{state\.busy\} aria-disabled=\{held \|\| undefined\} onClick=\{tap\(plan\)\}>\{PLAN_BUTTON\}<\/button>/);
-  assert.match(part, /\{v\.plan\.undo && <button type="button" className="o-btn o-btn-quiet o-ready-undo" disabled=\{state\.busy\} aria-disabled=\{held \|\| undefined\} onClick=\{tap\(undoPlan\)\}>\{UNDO_BUTTON\}<\/button>\}/);
+  assert.match(part, /\{r\.yes && <Act kind="o-btn-solid o-ready-yes" \{\.\.\.hold\} act=\{\(\) => yes\(r\.key\)\}>\{YES_BUTTON\}<\/Act>\}/);
+  assert.match(part, /\{r\.no && <Act kind="o-btn-quiet o-ready-no" \{\.\.\.hold\} act=\{\(\) => no\(r\.key\)\}>\{NO_BUTTON\}<\/Act>\}/);
+  assert.match(part, /\{r\.pending\.undo && <Act kind="o-btn-quiet o-ready-undo" \{\.\.\.hold\} act=\{\(\) => undo\(r\.key\)\}>\{UNDO_BUTTON\}<\/Act>\}/);
+  assert.match(part, /<Act kind="o-btn-quiet o-ready-planbtn" \{\.\.\.hold\} act=\{plan\}>\{PLAN_BUTTON\}<\/Act>/);
+  assert.match(part, /\{v\.plan\.undo && <Act kind="o-btn-quiet o-ready-undo" \{\.\.\.hold\} act=\{undoPlan\}>\{UNDO_BUTTON\}<\/Act>\}/);
   assert.match(part, /const rows = all \? v\.rows : v\.rows\.filter\(r => !r\.folded\);/);
   assert.match(part, /\{v\.offline && <p className="o-ready-note">\{v\.offline\}<\/p>\}\s*\{state\.problem !== null && <p className="o-ready-bad" role="alert">\{state\.problem\}<\/p>\}/);
   assert.match(part, /if \(v === null\) return state\.problem === null \? null : /);

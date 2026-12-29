@@ -22,7 +22,7 @@ from OpenTelemetry, off by default); **Usage**, the limits
 up front with Burn and the week's heat map behind a fold, beside **Today's schedule**,
 Today's routines over Next 24 hours with the loops' line at its foot; and **Loops**, only
 while a loop is open. Nothing folds by width any more (the phone's "More" disclosure is
-gone). Each panel below keeps its own content and rules inside its new place.
+gone); by use, a panel he has not tapped in two weeks does ([A shorter Overview](a-shorter-overview.md)). Each panel below keeps its own content and rules inside its new place.
 
 **Dark mode** (board e0ad4cfe, 2026-11-24): the whole page follows the device's light or
 dark setting through `prefers-color-scheme`, with no toggle. There is one dark palette,
@@ -91,7 +91,8 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   server before 2026-12-22), how long its session has been up, who is
   working now (an agent with a request in the last 5 minutes, with how long ago), and the
   next calendar job. Tapping it opens the working agents' task lines and tokens, the
-  lead's last request, and the next job. A server from before 1b sends no `model` or
+  lead's last request, and the next job, with **Show what is running** under them: the
+  way to the Agents panel, where a run has its Stop. A server from before 1b sends no `model` or
   `leadModel`, and the chip leaves the model out. **Builds and reviews (board 4a8037e0,
   NEXT §129):** when each live run carries the server's `kind` (board 1defcada, NEXT
   §128), the chip says what is running right after the lead ("2 builds, 1 review", "no

@@ -19,6 +19,8 @@ export const SHOWN = 5;               // entries drawn before "Show all"; one th
 export const AFTER_TAP_MS = 700;      // how long after a tap's wait the page looks again
 
 export const YES_BUTTON = 'Yes, build it';
+// Fewer than this could start: the list ran low (server/lib/ready.mjs, LOW_UNDER; a test holds them together).
+export const READY_LOW = 2;
 export const NO_BUTTON = 'Not now';
 export const UNDO_BUTTON = 'Undo';
 export const PLAN_BUTTON = 'Plan the next five';

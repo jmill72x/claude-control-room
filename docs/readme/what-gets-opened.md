@@ -31,7 +31,7 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
 - **The server** takes a send only whole: every name on the list, every number a whole one from 1 to 500, from a paired device with the owner's login, the page's own origin and no
   Shortcut key (`server/lib/used-routes.mjs`). The device is checked and then forgotten. Counts go under the Mac mini's own day as they arrive. 60 days are kept.
 - **One line a day in the log,** for a day that is over, at the next day's first count: `used: 2026-05-19: overview 12, chat 9, needs 4`.
-- **Reading it:** `GET /api/used` gives a paired device every day kept. Nothing on the page shows it yet; build 40 (fold what was not opened in two weeks) is its first reader. Not in `/api/dashboard`.
+- **Reading it:** `GET /api/used` gives a paired device every day kept. The page reads it for one thing: [a shorter Overview](a-shorter-overview.md) folds the panels with no tap in fourteen days. Not in `/api/dashboard`.
 - **The file** is `server/data/used.json` (0600, gitignored), at most 128 KB; the fullest one is under half of that. One that can't be read as written is set aside as `used.json.damaged` and the count starts again.
   A name in it that this server does not know, from a newer one, is skipped, and leaves the file with the next count; the rest stays. A server from before 2026-12-25's names
   sets the whole file aside instead: copy it before going back to one.
