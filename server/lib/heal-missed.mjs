@@ -353,6 +353,12 @@ export function createMissedRunLoops({
 
       if (action === ACK) {
         const cron = lastCrons.get(p.label) ?? null;
+        // Running now after a failed run (lib/health.mjs, held): its log's time is the new run's, so an
+        // ack by it would cover that run if it fails too. The card ends by itself with the run.
+        if (cron?.held === true) {
+          back();
+          return { status: 409, error: 'it is running now, so there is nothing to acknowledge yet', name };
+        }
         // Without the job's instance and next run, "until its next run" means nothing (L2).
         if (!Number.isFinite(failedSince(cron)) || !Number.isFinite(cron?.nextRunAt)) {
           back();

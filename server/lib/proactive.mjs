@@ -217,7 +217,8 @@ export function boardHits({ todos, seen = new Map(), now, skipDue = () => false,
 // `jobs` is a Map of label hash to { failing, lastRun, runs } from the last pass. A failed
 // run is a row with ok false and no heal hold ahead, counted once per run time (two
 // within SAME_RUN_MS are one), or, with no run time, once per turn from not failing to
-// failing. A job missing from the panel keeps its record until its runs age out. A job
+// failing. A run that is only still going after two hours (`stillRunning`) is no failed run yet:
+// it counts when it ends as one. A job missing from the panel keeps its record until its runs age out. A job
 // whose alert key (`cron:launchd:<label>`) is in config's `events.excludeKeys` is not
 // counted at all and its record goes, as the events module skips it (Ultron's L3, 11-18).
 export function jobHits({ crons, jobs = new Map(), now, jobNames = {}, excludeKeys = new Set() }) {
@@ -233,7 +234,7 @@ export function jobHits({ crons, jobs = new Map(), now, jobNames = {}, excludeKe
     named.set(h, c.label);
     const st = next.get(h) ?? { failing: false, lastRun: null, runs: [] };
     const held = finite(c.holdUntil) && c.holdUntil > now;
-    if (c.ok === false && !held) {
+    if (c.ok === false && !held && c.stillRunning !== true) {
       const run = finite(failedSince(c)) ? failedSince(c) : null;
       let fresh;
       if (run === null) fresh = !st.failing;

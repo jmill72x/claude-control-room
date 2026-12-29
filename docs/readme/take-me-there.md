@@ -16,6 +16,7 @@ The lead writes a short word where the button should stand, best on the last lin
 | `open:front` | Tell the device in my hand first |
 | `open:release` | Start a release from here |
 | `open:waited` | Tell me when something has waited a day |
+| `open:builds` | The ready list |
 | `open:ready` | Tell me when few builds are ready |
 | `open:choices` | Answer buttons in Chat |
 | `open:day` | Updates go in by themselves, 7 AM to 11 PM |

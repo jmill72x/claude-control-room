@@ -23,15 +23,15 @@ export const NOT_APPROVER = 'This device may not approve, so it can\'t say Yes, 
 const WORDS = Object.freeze({ yes: 'Yes, build it', no: 'Not now', undo: 'Undo', plan: 'Plan the next five', 'undo-plan': 'Undo of Plan the next five' });
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// `ready` is createReady's, or null while the list is off in config: every call is then a 404, as
-// on a server from before this.
+// `ready` is createReady's, or null while config turns the list off. With none, and while its row in
+// Switches is off, every call is a 404, as on a server from before this.
 export function createReadyRoutes({ ready = null, devices = null, login = null, now = () => Date.now(), log = line => console.log(line) }) {
   const requireOwner = deviceReadGuard({ devices, login });
 
   async function handler(req, res) {
     try {
       const device = requireOwner(req);
-      if (ready === null) throw new HttpError(404, 'the ready list is off on this server');
+      if (ready === null || !ready.isOn()) throw new HttpError(404, 'the ready list is off on this server');
       if (req.method === 'GET') return json(res, 200, { ready: await ready.view() }, NO_STORE);
       if (req.method !== 'POST') throw new HttpError(405, 'the list is read with a GET, and a tap is a POST');
       guardWrite(req);

@@ -22,10 +22,10 @@ const lead = (text, more = {}) => ({ id: 'm_abc123', seq: 4, from: 'jarvis', kin
 // The parts of the settings; the other places are runs over his open questions (orbit-go-through.test.js).
 const PARTS = PLACES.filter(p => p.run === undefined);
 
-test('the list: every row of Switches, five parts of the settings and four runs, twenty-two words, each with the page\'s own name', () => {
+test('the list: every row of Switches, five parts of the settings and four runs, twenty-three words, each with the page\'s own name', () => {
   assert.equal(GO_ON, true);
   assert.equal(THROUGH_ON, true);
-  assert.deepEqual(PLACES.map(p => p.word), ['night', 'repush', 'story', 'keep', 'discord', 'coming', 'front', 'release', 'waited', 'ready', 'choices', 'day', 'start', 'drill', 'backup', 'count', 'check', 'calendar', 'questions', 'mini', 'web', 'pi'],
+  assert.deepEqual(PLACES.map(p => p.word), ['night', 'repush', 'story', 'keep', 'discord', 'coming', 'front', 'release', 'waited', 'builds', 'ready', 'choices', 'day', 'start', 'drill', 'backup', 'count', 'check', 'calendar', 'questions', 'mini', 'web', 'pi'],
     'a new row of Switches has a word by itself: add it here and to the table in docs/readme/take-me-there.md, which the lead writes from');
   for (const r of [...SWITCH_VIEW, START_VIEW]) assert.deepEqual(placeOf(`open:${r.id}`), { word: r.id, name: r.name, part: `o-switch-${r.id}`, near: 'o-switches-title' });
   for (const p of PLACES) {
@@ -37,8 +37,8 @@ test('the list: every row of Switches, five parts of the settings and four runs,
     assert.equal(goLabel(p, 'iPad'), `Open: ${{ check: 'Check this iPad', count: 'The iPhone that counts' }[p.word] ?? p.name}`);
     assert.ok(readme.includes(`| \`open:${p.word}\` | ${p.word === 'check' ? 'Check this iPhone' : p.name} |`), `the table in the README has ${p.word}`);
   }
-  assert.equal(new Set(PLACES.map(p => p.word)).size, 22);
-  assert.equal(readme.match(/^\| `open:/gm).length, 22, 'and no word the page does not know');
+  assert.equal(new Set(PLACES.map(p => p.word)).size, 23);
+  assert.equal(readme.match(/^\| `open:/gm).length, 23, 'and no word the page does not know');
   assert.ok(Object.isFrozen(PLACES) && PLACES.every(Object.isFrozen));
 });
 

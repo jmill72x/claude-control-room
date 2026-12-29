@@ -13,7 +13,8 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 | Tell the device in my hand first | off, on | off (it has no setting in config) | each approval card's push, and each mark a page sends (next section) |
 | Start a release from here | off, on | config's `release.enabled` | the release card, its routes and its pass ("Release from the phone") |
 | Tell me when something has waited a day | on, off | on (it has no setting in config) | each look of "Nothing waits a day unseen", every 5 minutes |
-| Tell me when few builds are ready | on, off | on (it has no setting in config) | the one notification of "Always something ready", at each look of its list (every 15 seconds); the list itself stays |
+| The ready list | off, on | off, whatever config says | each of the list's doors: the call that keeps it, the page's part, the names in the idle wake-up, and each look of its own (every 15 seconds) ("Always something ready") |
+| Tell me when few builds are ready | on, off | on (it has no setting in config) | the one notification of "Always something ready", at each look of its list (every 15 seconds); the list itself stays. None while the list is off |
 | Answer buttons in Chat | on, off | on (it has no setting in config) | the chat's status, each tap on such a button, and the tap once more as it goes ("Answer here") |
 | Start Jarvis without Discord | off, on | the file his start reads; no file is off | his next start, and not at once ([its own section](start-without-discord.md)) |
 
@@ -57,6 +58,8 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 3. Ask `switches.get('<id>')` where the feature acts, each time it acts. Never keep the answer.
 4. If it can't work in some run (a missing list, push off), say so through `available`.
 5. A setting that names a path, a host, a user, an approval rule or a limit stays in config, and is the Mac mini's alone.
+6. A folder the feature reads is a default in the code under the home folder, and config may name another at the Mac mini.
+   So with rule 1 a built feature never waits for a line of config.
 
 `GET /api/switches`, `POST /api/switches/challenge` and `POST /api/switches/set` (`server/lib/switches-routes.mjs`), never in
 `/api/dashboard`. Code: `server/lib/switches.mjs`, `web/src/orbit/Switches.jsx`, `switchesApi.js`.

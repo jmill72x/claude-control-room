@@ -33,6 +33,8 @@ test('while the server looks: one line, only by an answer that is not old, and n
   const both = releaseView(s({ card: null, checking: true, ended: ended() }));
   assert.deepEqual([both.checking, both.ended.title], [CHECKING, 'In place, and its test start passed.'], 'under what the last one left');
   assert.deepEqual([null, s({ on: false, card: null, checking: true }), s({ card: null })].map(x => releaseChecking(x, true)), [false, false, false]);
+  assert.equal(releaseView(s({ card: null, checking: true, cut: true })), null, 'nothing is said while only a cut-off release is worked out');
+  assert.equal(paceOf(s({ card: null, checking: true, cut: true }), true), POLL_MS.busy);
   assert.equal(paceOf(s({ card: null, checking: true }), true), POLL_MS.busy, 'and the page asks every few seconds until then');
 });
 

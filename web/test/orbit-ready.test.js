@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AFTER_TAP_MS, createReadyDesk, headWords, NO_BUTTON, NOT_SENT, OFFLINE_NOTE, OLD_MS, PLAN_BUTTON, PLAN_NOTE, readReady, readyView, REST_MS, SHOWN, UNDO_BUTTON, YES_BUTTON, YES_NOTE } from '../src/lib/orbit/ready.js';
-import { choiceLabel, READY_ABOUT, READY_ROW, switchesView } from '../src/lib/orbit/switches.js';
+import { choiceLabel, LIST_ABOUT, LIST_ROW, READY_ABOUT, READY_ROW, switchesView } from '../src/lib/orbit/switches.js';
 import * as serverNote from '../../server/lib/ready-note.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
@@ -302,5 +302,34 @@ test('its row in Switches: on until he turns it off, and what it does in one lin
   const on = switchesView(status('on')).rows[0], off = switchesView(status('off')).rows[0];
   assert.deepEqual([on.id, on.name, on.state, on.source, on.choices.map(c => choiceLabel(on, c))], [READY_ROW, 'Tell me when few builds are ready', 'on', READY_ABOUT, ['Turn it off']]);
   assert.deepEqual([off.state, off.choices.map(c => choiceLabel(off, c))], ['off', ['Turn it on']]);
-  assert.equal(READY_ABOUT, 'On until you turn it off here. One notification when fewer than two builds are ready to start, three a day at most and none at night. The list under Up next says it either way.');
+  assert.equal(READY_ABOUT, 'On until you turn it off here. One notification when fewer than two builds are ready to start, three a day at most and none at night. It comes only while the ready list is on.');
+});
+
+test('the list\'s own row: off until he turns it on, and what the list does for him stands under it on or off', () => {
+  const row = over => switchesView({ approver: true, passkey: true, rows: [{ id: LIST_ROW, value: 'off', from: 'config', at: null, by: null, can: true, ...over }] }).rows[0];
+  const off = row();
+  assert.deepEqual([off.name, off.state, off.source, off.choices.map(c => choiceLabel(off, c))], ['The ready list', 'off', `${LIST_ABOUT} Off until you turn it on here.`, ['Turn it on']]);
+  assert.equal(LIST_ABOUT, 'Shows the builds Jarvis could start next, on the Overview. One that needs your yes has a button for it.');
+  const on = row({ value: 'on', from: 'store', at: at(14, 5), by: 'Kitchen iPhone' });
+  assert.ok(on.source.startsWith(`${LIST_ABOUT} Changed with Face ID on Kitchen iPhone, `), on.source);
+  assert.deepEqual(on.choices.map(c => choiceLabel(on, c)), ['Turn it off']);
+  assert.equal(row({ value: 'on', from: 'store' }).source, `${LIST_ABOUT} Set at the Mac mini, not from here.`);
+  assert.deepEqual(row({ can: false }).choices, [], 'turned off on the Mac mini');
+});
+
+test('its switch is felt at once: asked again though the server had refused, and gone with the next refusal', async () => {
+  let t = NOW, on = false, asked = 0;
+  const desk = createReadyDesk({ api: { read: async () => { asked++; if (!on) throw Object.assign(new Error('x'), { status: 404 }); return body([entry(1)]); } }, onState: () => {}, now: () => t, setTimer: () => {} });
+  await desk.load();
+  t += MIN;
+  await desk.load();
+  assert.equal(asked, 1, 'a refusal is not asked about again each minute');
+  on = true;
+  await desk.again();
+  assert.equal(readyView(desk.get(), BOARD, t).rows.length, 1);
+  on = false;
+  await desk.again();
+  assert.deepEqual([asked, readyView(desk.get(), BOARD, t)], [3, null]);
+  assert.match(src('orbit/Switches.jsx'), /finally \{[^}]*if \(row\.id === LIST_ROW\) askReadyAgain\(\);/);
+  assert.match(src('orbit/useReady.js'), /export const askReadyAgain = \(\) => desk\.again\(\);/);
 });

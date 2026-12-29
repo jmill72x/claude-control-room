@@ -182,8 +182,9 @@ function runPart(r) {
   };
 }
 
-// Whether that look is under way, by an answer that is not old: an old one can't say "now".
-export const releaseChecking = (s, fresh) => fresh === true && isObject(s) && s.on === true && !isObject(s.run) && !isObject(s.card) && s.checking === true;
+// Whether that look is under way, by an answer that is not old: an old one can't say "now". Not while
+// the server only works out how a cut-off release ended (`cut`): that is no look at this one.
+export const releaseChecking = (s, fresh) => fresh === true && isObject(s) && s.on === true && !isObject(s.run) && !isObject(s.card) && s.checking === true && s.cut !== true;
 
 // Everything the card draws, or null for nothing. `s` is the server's last answer and `fresh`
 // whether the last request was answered: an old answer is said to be one, and has no button.

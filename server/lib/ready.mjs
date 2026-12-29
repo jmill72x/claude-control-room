@@ -44,6 +44,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import { lstat as fsLstat, open as fsOpen } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createLineCap } from './line-cap.mjs';
 import { DESIGN_NAME, READY_MAX, WORKTREE_NAME, PLAN_SAY, isDesign, isItem, isRepo, isWorktree, noRef, noSay, planRef, yesRef, yesSay } from './ready-note.mjs';
@@ -95,17 +96,21 @@ const dayOf = at => { const d = new Date(at); return `${d.getFullYear()}-${pad(d
 const errorOf = err => err?.code ?? err?.name ?? 'error';
 const newKey = () => randomBytes(8).toString('hex');
 
-// The block in config.json (gitignored: the real folders live there):
+// The two folders the names of a call are looked up in: these, under the home folder, unless config.json
+// (gitignored) names others:
 //
 //   "ready": { "worktrees": "/absolute/path/to/worktrees", "designs": "/absolute/path/to/designs" }
 //
-// The two folders the names of a call are looked up in. Without the block, with `"enabled": false`
-// in it, or with a folder that is no absolute path, the list is off: its route on the ingest socket
-// answers 503, the page shows nothing of it and the wake-up names nothing.
-export function readReadyConfig(config) {
+// They are never on the page and nothing from it names one. With `"enabled": false` in the block, or
+// with a folder in it that is no absolute path, the list can't be turned on. With neither, it is on
+// only while its row in Switches is (ROW, asked at each use; it starts off): else its route on the
+// ingest socket answers 503, the page shows nothing of it and the wake-up names nothing.
+export const ROW = 'builds';
+export const defaultFolders = (home = homedir()) => ({ worktrees: join(home, 'Projects', '.worktrees'), designs: join(home, '.local', 'state', 'jarvis', 'designs') });
+export function readReadyConfig(config, home = homedir()) {
   const raw = config?.ready;
   const off = (state, problems = []) => ({ on: false, state, worktrees: null, designs: null, problems });
-  if (raw === undefined) return off('unset');
+  if (raw === undefined) return { on: true, state: 'default', ...defaultFolders(home), problems: [] };
   if (!isObject(raw)) return off('bad', ['ready is not an object; the ready list is off']);
   if (raw.enabled === false) return off('off');
   const problems = ['worktrees', 'designs'].filter(k => !(typeof raw[k] === 'string' && isAbsolute(raw[k]))).map(k => `ready.${k} must be an absolute path; the ready list is off`);
@@ -196,13 +201,15 @@ export const PLAN_ASKED = 'You asked for a plan less than an hour ago, so nothin
 
 // `store` is createReminderFile's (lib/reminders.mjs). `repos()` gives the repo names this server
 // lists; `board()` resolves to the board's items and throws when it can't be read; `worktrees` and
-// `designs` are the two folders the names are looked up in (absolute paths, config's own). `on()`
-// is the notification's row in Switches and `quiet` the events module's isQuiet. The rest comes
+// `designs` are the two folders the names are looked up in (absolute paths). `listOn()` is the list's own
+// row in Switches: while it isn't true the list names nothing for the wake-up, sends nothing and drops a
+// tap that waits, and its two routes ask it too (`isOn`). What was listed stays on file. `on()` is the
+// notification's row and `quiet` the events module's isQuiet. The rest comes
 // with `begin`, once the chat is set up: `say({ clientId, text, device, meta })` stores a message of
 // his, `push({ tag, n })` is the push service's ready, `targets()` the devices it would go to and
 // `online()` whether the lead's channel is connected. `maxBytes` is the file's cap: twenty entries
 // of the longest names are well under it, so only a test meets it.
-export function createReady({ store, repos = () => [], board, worktrees, designs, on = () => true, quiet = () => false, maxBytes = READY_FILE_MAX_BYTES, designMax = DESIGN_MAX_BYTES, now = Date.now, log = console.log, lstat = fsLstat, open = fsOpen, setTimer = (fn, ms) => { setTimeout(fn, ms).unref?.(); } }) {
+export function createReady({ store, repos = () => [], board, worktrees, designs, listOn = () => false, on = () => true, quiet = () => false, maxBytes = READY_FILE_MAX_BYTES, designMax = DESIGN_MAX_BYTES, now = Date.now, log = console.log, lstat = fsLstat, open = fsOpen, setTimer = (fn, ms) => { setTimeout(fn, ms).unref?.(); } }) {
   const callLine = createLineCap({ log, max: LOG_MAX, clock: () => now(), summary: heldLine });
   let state = NOTHING;
   const undone = new Map(); // an entry's key → when a tap on it was last undone (this process only)
@@ -508,6 +515,7 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
   // behind it is only a caller's word. `waited` is true for one the list made ready after it had
   // waited on his yes. Read for each wake-up, with the board and each design file read at that moment.
   const forEvent = () => serial(async () => {
+    if (!isOn()) return [];
     const rows = await listed(true);
     const out = [];
     for (const { e, c } of rows) {
@@ -520,6 +528,7 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
   });
 
   const isQuietNow = () => { try { return quiet(now()) !== false; } catch { return true; } };
+  const isOn = () => { try { return listOn() === true; } catch { return false; } };
   const switchedOn = () => { try { return on() === true; } catch { return false; } };
 
   // A tap whose wait is over: his message, then the note on the entry. Returns the state after it.
@@ -602,12 +611,22 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
     return { tag: `jos-bell-${newKey()}`, n };
   }
 
+  // Switched off: a tap inside its wait is dropped, since no Undo of it is on the page any more, and the
+  // ten minutes before a notification begin again. Nothing else changes, and nothing is sent.
+  async function rest() {
+    const taps = state.entries.filter(e => e.tap !== null).length + (state.plan.tap === null ? 0 : 1);
+    if (taps === 0 && state.low.since === null) return;
+    await note({ ...state, entries: state.entries.map(e => (e.tap === null ? e : { ...e, tap: null })), plan: { ...state.plan, tap: null }, low: { ...state.low, since: null } });
+    if (taps > 0) log(`ready: the list was switched off while ${taps} ${taps === 1 ? 'tap' : 'taps'} waited, so ${taps === 1 ? 'it is' : 'they are'} dropped; nothing was sent`);
+  }
+
   // One look, every PASS_MS from FIRST_LOOK_MS after the start, and just after a tap's wait.
   async function pass() {
     if (passing) return;
     passing = true;
     try {
       const body = await serial(async () => {
+        if (!isOn()) { await rest(); return null; }
         const at = now();
         await sendTaps(at);
         await sweep(at);
@@ -619,7 +638,7 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
 
   // Whether a tap here is inside its wait, where Undo still takes it back (lib/heal-restart.mjs, dayHoldOf).
   const undoRuns = () => { const at = now(); return [state.plan.tap, ...state.entries.map(e => e.tap)].some(t => t !== null && at < t.goesAt); };
-  return { load, post, view, tap, undo, plan, undoPlan, undoRuns, forEvent, pass, begin: p => { parts = p; }, idle: () => queue };
+  return { load, isOn, post, view, tap, undo, plan, undoPlan, undoRuns, forEvent, pass, begin: p => { parts = p; }, idle: () => queue };
 }
 
 export { DESIGN_NAME, WORKTREE_NAME };

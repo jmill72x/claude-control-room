@@ -291,12 +291,14 @@ function waitWords(waits) {
 function brokenWords(now, panels, jobNames) {
   if (!Array.isArray(now?.alerts)) return [];
   const of = (list, ...kinds) => listIn(list).filter(a => kinds.includes(a?.kind));
+  // Running now, and the run before it failed: nothing is known to be wrong, and no all-clear either.
+  const held = listIn(panels?.crons?.data).filter(c => c?.held === true).length;
   const jobs = of(now.alerts, 'cron').map(a => jobName(a, jobNames)), down = of(now.alerts, 'service').map(serviceName);
   const others = listIn(now.alerts).filter(a => isObject(a) && !['cron', 'service', 'needs-you'].includes(a.kind)).length;
   const seen = listIn(now.acked).length;
   const out = [];
   if (jobs.length > 0) out.push(`${plural(jobs.length, 'job has', 'jobs have')} failed: ${joinedJobs(jobs, BROKEN_MAX)}.`);
-  else if (okPanel(panels?.crons) && !cloudOld(panels)) out.push(of(now.acked, 'cron').length > 0 ? 'No new job has failed.' : 'No job is failing.');
+  else if (okPanel(panels?.crons) && !cloudOld(panels)) out.push(held > 0 ? `${plural(held, 'job is', 'jobs are')} running now after a failed run.` : of(now.acked, 'cron').length > 0 ? 'No new job has failed.' : 'No job is failing.');
   if (down.length > 0) out.push(`${plural(down.length, 'service is', 'services are')} not running: ${joined(down, BROKEN_MAX)}.`);
   if (others > 0) out.push(jobs.length + down.length > 0 ? `And ${plural(others, 'more alert is', 'more alerts are')} on the page.` : `${plural(others, 'alert is', 'alerts are')} on the page.`);
   if (seen > 0) out.push(`${plural(seen, 'alert', 'alerts')} you’ve already acknowledged ${seen === 1 ? 'is' : 'are'} still there.`);

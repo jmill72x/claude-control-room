@@ -111,6 +111,7 @@ import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from 
 import { backText, hereWords } from './here.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
+import { STILL_RUNNING_MS } from './health.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
 import { checkDrill, drillText } from './drill-text.mjs';
 import { checkRelease, releaseText } from './release-text.mjs';
@@ -364,7 +365,10 @@ export function jobName(label, { jobNames = {} } = {}) {
   return isObject(entry) && Object.hasOwn(entry, 'name') ? safeName(entry.name) : null;
 }
 
-const jobPart = c => `${c.subject ?? 'a launchd job'}${Number.isInteger(c.exit) ? ` (exit ${c.exit})` : ''} at ${clockTime(c.since)}`;
+// A job whose run has gone on past the watch's two hours (lib/health.mjs, STILL_RUNNING_MS) didn't
+// fail: its exit code is the run before's, so it is not said.
+const LONG_RUN = `still running after ${STILL_RUNNING_MS / HOUR} h`;
+const jobPart = c => `${c.subject ?? 'a launchd job'}${c.stillRunning === true ? ` (${LONG_RUN})` : Number.isInteger(c.exit) ? ` (exit ${c.exit})` : ''} at ${clockTime(c.since)}`;
 const servicePart = c => `${c.subject ?? 'a service'} since ${clockTime(c.since)}`;
 const presencePart = c => `${PRESENCE_EVENTS[c.what] ?? 'a report'} at ${clockTime(c.since)} (from ${c.subject ? `the Shortcut key ${c.subject}` : 'a Shortcut key'})`;
 
@@ -380,9 +384,10 @@ export function eventText(source, items, { title = null } = {}) {
   if (source === 'launchd') {
     if (n === 1) {
       const c = items[0];
+      if (c.stillRunning === true) return `Job ${c.subject ?? 'a launchd job'} is ${LONG_RUN}, at ${clockTime(c.since)}`;
       return `Job ${c.subject ?? 'a launchd job'} failed${Number.isInteger(c.exit) ? ` (exit ${c.exit})` : ''} at ${clockTime(c.since)}`;
     }
-    return `${n} jobs failed: ${listed(items, jobPart)}`;
+    return `${n} jobs ${items.some(c => c.stillRunning === true) ? 'failed or are still running' : 'failed'}: ${listed(items, jobPart)}`;
   }
   if (source === 'service') {
     if (n === 1) return `Service ${items[0].subject ?? 'a service'} is down since ${clockTime(items[0].since)}`;
@@ -556,7 +561,7 @@ export function candidatesFromAlerts(alerts, { jobNames = {}, serviceNames = new
     const began = Number.isFinite(a.since) ? a.since : null;
     if (a.kind === 'cron' && key.startsWith('cron:launchd:')) {
       const label = key.slice('cron:launchd:'.length);
-      out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, ...(Number.isSafeInteger(a.failedRun) ? { failedRun: a.failedRun } : {}), since, began });
+      out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, ...(Number.isSafeInteger(a.failedRun) ? { failedRun: a.failedRun } : {}), ...(a.stillRunning === true ? { stillRunning: true } : {}), since, began });
     } else if (a.kind === 'service' && key.startsWith('service:') && !key.startsWith('service:session:')) {
       // `service:<kind>:<name>` (lib/health.mjs): the name only when config lists it.
       const name = key.split(':').slice(2).join(':');

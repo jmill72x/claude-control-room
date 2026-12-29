@@ -67,6 +67,7 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'front', name: 'Tell the device in my hand first', values: { off: 'off', on: 'on' } },
   { id: 'release', name: 'Start a release from here', values: { off: 'off', on: 'on' } },
   { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } },
+  { id: 'builds', name: 'The ready list', values: { off: 'off', on: 'on' } },
   { id: 'ready', name: 'Tell me when few builds are ready', values: { on: 'on', off: 'off' } },
   { id: 'choices', name: 'Answer buttons in Chat', values: { on: 'on', off: 'off' } },
   { id: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', values: { off: 'off', on: 'on' } },
@@ -82,8 +83,9 @@ export const DISCORD_ROW = 'discord';
 export const OWN_ROWS = Object.freeze({ day: 'off', start: 'off' });
 // Rows that start off whatever config or a caller says: only a saved tap with Face ID turns one
 // on. `keep` (lib/keep-building.mjs; NEXT §202) lets a usage card be left out, so no line of
-// config may ship it on.
-export const STARTS_OFF = Object.freeze({ keep: 'off' });
+// config may ship it on. `builds` (lib/ready.mjs) is the ready list itself: its folders may come from
+// config, never whether it is on.
+export const STARTS_OFF = Object.freeze({ keep: 'off', builds: 'off' });
 // Rows with no setting in config that are on until he turns them off here, unless a caller hands
 // in another default. `ready` (lib/ready.mjs; NEXT §207) is one notification, and nothing else.
 // `choices` (lib/chat-choices.mjs) is the buttons under a message that lists choices.

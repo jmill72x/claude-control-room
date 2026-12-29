@@ -509,7 +509,7 @@ export function createTokenOnTcpGuard({ boardAuth = null, onBoardRefusal = null,
 // `onOwes` takes a checked call to the list of what the lead owes the owner (lib/owes.mjs, post), with
 // `onReady`'s answers; without one the route answers 503.
 // `clock` and `setTimer` are the exact-command lines' hourly cap's (lib/line-cap.mjs).
-function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null, onProjectAlert = null, projectAgents = null, onComing = null, onReady = null, onOwes = null, clock, setTimer }) {
+function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null, onProjectAlert = null, projectAgents = null, onComing = null, onReady = null, readyOn = () => true, onOwes = null, clock, setTimer }) {
   const exactLine = createLineCap({ log, max: EXACT_LOG_MAX, summary: exactHeldLine, ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}) });
   // A local alert, its clear or a project alert never comes from behind a proxy, even on the
   // socket: refused unread, and the line names the header, never its value.
@@ -649,7 +649,8 @@ function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log,
         throw Object.assign(new HttpError(403, 'this never comes through a proxy'), { close: true });
       }
       guardWrite(req);
-      if (!onReady) throw new HttpError(503, 'the ready list is off on this server');
+      // Off is off: the same answer with none, and while its row in Switches is off (asked each time).
+      if (!onReady || !readyOn()) throw new HttpError(503, 'the ready list is off on this server');
       const checked = checkReady(await readBody(req, READY_BODY_MAX));
       if (!checked.ok) throw new HttpError(400, checked.error);
       const r = await onReady(checked.value);

@@ -311,7 +311,7 @@ test('the row starts off whatever config or a caller says, and only a saved chan
   try {
     const row = SWITCH_ROWS.find(r => r.id === KEEP_ROW);
     assert.deepEqual(row, { id: 'keep', name: 'Keep building until the reset', values: { off: 'off', on: 'on' } });
-    assert.deepEqual(STARTS_OFF, { keep: 'off' });
+    assert.equal(STARTS_OFF.keep, 'off');
     assert.ok(Object.isFrozen(STARTS_OFF));
     const defaults = Object.fromEntries(SWITCH_ROWS.filter(r => r.id !== 'discord').map(r => [r.id, Object.keys(r.values)[0]]));
     for (const given of [{ ...defaults, keep: 'on' }, defaults, Object.fromEntries(Object.entries(defaults).filter(([id]) => id !== 'keep'))]) {

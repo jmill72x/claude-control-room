@@ -632,7 +632,8 @@ export function createRelease({
   }
 
   // Everything the page draws. It asks for a new look when one is due and answers at once with
-  // what is known. Switched off, it is one word, except while a release runs.
+  // what is known. `cut` says that `checking` is only about a release that was cut off, which can take
+  // over an hour to tell: the page asks as often, and says nothing of it. Switched off, it is one word, except while a release runs.
   function view(at = now()) {
     const live = on();
     const run = quietly(() => runView(at), null);
@@ -646,6 +647,7 @@ export function createRelease({
     const still = held === null ? null : { commit: held.commit.slice(0, 7), outcome: standsAs(held) };
     const offer = offerNow();
     const known = offer !== null && latest !== null && latest.commit === offer.commit ? latest : null;
+    const first = offer !== null && known === null; // an offer that waits for its first card
     const c = known?.res.kind === 'card' && !known.res.card.complete ? known.res.card : null;
     const same = c !== null && ended !== null && ended.commit === c.commit.slice(0, 7);
     const card = c === null ? null : {
@@ -654,7 +656,7 @@ export function createRelease({
       testsSeconds: c.tests_seconds, lastPinHours: c.last_pin_hours, at: known.at,
       button: c.finishing ? (same && (ended.outcome === 'untested' || ended.outcome === 'failed') ? 'retest' : 'finish') : same ? 'again' : 'start'
     };
-    return { on: true, run: null, ended, still, card, holds: card === null ? [] : holds(c), checking: e?.checking === true || (offer !== null && known === null) };
+    return { on: true, run: null, ended, still, card, holds: card === null ? [] : holds(c), checking: e?.checking === true || first, ...(e?.checking === true && !first ? { cut: true } : {}) };
   }
 
   // `lookNow`: the look a page's reading would ask for, at once (the switch just went on). It asks

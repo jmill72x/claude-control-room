@@ -195,6 +195,8 @@ export function createReadyDesk({ api, onState, now = () => Date.now(), setTimer
       if (!taken(err?.body, { busy: false, problem: said })) put({ busy: false, problem: said });
     }
   }
+  // Asked at once, whatever a refusal before said (its switch just changed).
+  const again = () => { restUntil = -Infinity; return load(); };
   const on = (what, key) => { if (state.data?.entries.some(e => e.key === key)) return send({ do: what, key }); return undefined; };
-  return { load, yes: key => on('yes', key), no: key => on('no', key), undo: key => on('undo', key), plan: () => send({ do: 'plan' }), undoPlan: () => send({ do: 'undo-plan' }), get: () => state };
+  return { load, again, yes: key => on('yes', key), no: key => on('no', key), undo: key => on('undo', key), plan: () => send({ do: 'plan' }), undoPlan: () => send({ do: 'undo-plan' }), get: () => state };
 }

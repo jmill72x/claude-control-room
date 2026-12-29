@@ -15,7 +15,7 @@ both with `--card` alone, which moves nothing: a run that was cut off is asked a
 Restart Jarvis (below). A script that others can write is never run.
 
 As the switch goes on, the server asks the script at once and the page asks the server at once, then every few seconds until there
-is an answer. Until then the row in Switches and Needs you say **Checking the release**. On a page that is open on another
+is an answer. Until then the row in Switches and Needs you say **Checking the release** (and not while the server only works out how a release that was cut off ended, which can take over an hour). On a page that is open on another
 device it takes up to five minutes, or until that page comes back into view.
 
 **What the card says of the time.** How long the *last* release's tests took, by the tool's own log, and that this one's may take longer: a release

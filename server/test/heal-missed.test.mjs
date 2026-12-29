@@ -425,6 +425,16 @@ test('acked while the job runs, the ack is for the failure the alert has, not fo
   assert.equal(env.acks[0].made.since, SINCE);
 });
 
+test('a job that is running after a failed run has nothing to ack: refused, and the card stays', async t => {
+  const env = await setup();
+  t.after(env.done);
+  await env.runner.scan();
+  await env.runner.pass(crons({ state: 'quiet', held: true, lastRunAt: NOW }));
+  const r = await env.runner.approve(env.card().id, ACK, 'iPad');
+  assert.deepEqual([r.status, r.error], [409, 'it is running now, so there is nothing to acknowledge yet']);
+  assert.deepEqual([env.acks, env.card().state], [[], 'waiting']);
+});
+
 test('an ack that cannot be saved writes its line and pages', async t => {
   const env = await setup();
   t.after(env.done);

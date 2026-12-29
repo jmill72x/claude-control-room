@@ -348,6 +348,11 @@ test('its jobs with their last verdict, the failed first, and every job is on on
     ['k2', 'failed 9:00 AM', 'bad'], ['k3', 'failed 9:00 AM, acknowledged', 'idle'], ['k4', 'has not run yet', 'idle'], ['k5', 'ran 9:00 AM, its log is old', 'idle'],
     ['k6', 'no reading of it now', 'idle'], ['k7', 'not scheduled on the Mac mini now', 'idle'], ['Kite watch', 'ran OK 9:00 AM', 'ok']
   ]);
+  // One that is running now after a failed run, and one that has been going for two hours.
+  const said = over => { const [r] = jobRows({ key: 'fern', crons: [{ label: 'test.k2', lastRunAt: last, ...over }], jobs, roster: ROSTER, now: NOW }).filter(x => x.name === 'k2'); return [r.words, r.tone]; };
+  assert.deepEqual(said({ state: 'quiet', held: true }), ['running now; the run before it failed', 'idle']);
+  assert.deepEqual(said({ state: 'failed', stillRunning: true }), ['still running after 2 h; the run before it failed', 'bad']);
+  assert.deepEqual(said({ state: 'failed', stillRunning: true, ack: { until: 1 } }), ['still running after 2 h; the run before it failed, acknowledged', 'idle']);
   assert.deepEqual(jobRows({ key: 'moss', crons: [{ label: 'a', state: 'ok', lastRunAt: last }, { label: 'z', state: 'failed', lastRunAt: last }], jobs: { a: { name: 'A', owner: 'moss' }, z: { name: 'Z', owner: 'moss' } }, roster: ROSTER, now: NOW }).map(r => r.name), ['Z', 'A'], 'by its verdict before its name');
   assert.deepEqual(rows(REST).map(r => r.name), ['Left job', 'Spare job', 'thing'], 'no owner, an owner gone from the roster, and one config has no name for');
   assert.equal(desksOf(ROSTER).flatMap(d => rows(d.key)).length, Object.keys(jobs).length + 1);

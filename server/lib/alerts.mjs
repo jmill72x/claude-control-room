@@ -72,6 +72,8 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
           ...(source === 'launchd' && cron.lastExit !== undefined ? { lastExit: Number.isInteger(cron.lastExit) ? cron.lastExit : null } : {}),
           // Its last run that ended, by launchd's count (lib/health.mjs, failedRunOf), when known.
           ...(source === 'launchd' && Number.isSafeInteger(cron.failedRun) ? { failedRun: cron.failedRun } : {}),
+          // It is red because a run has gone on for two hours (lib/health.mjs, createRunWatch).
+          ...(source === 'launchd' && cron.stillRunning === true ? { stillRunning: true } : {}),
           nextRunAt: Number.isFinite(cron.nextRunAt) ? cron.nextRunAt : null,
           // A heal loop is checking this one (lib/heal-runner.mjs): the notifier holds
           // its push and event until then (collectors/notifier.mjs). launchd's only.

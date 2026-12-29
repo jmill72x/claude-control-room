@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import { mkdtemp, rm, readFile, writeFile, mkdir, readdir, symlink, open as fsOpen } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   BODY_SHAPE, CHANGED, CHAT_OFF, checkReady, counts, createReady, DAY_MAX, EVENT_MAX, FIRST_LOOK_MS, GONE_KEEP_MS, KEEP_MS, LOW_UNDER, lowWords, NO_BOARD, NOT_OPEN, PASS_MS, PLAN_ASKED, PLAN_GAP_MS,
-  READY_BODY_MAX, READY_FILE_MAX_BYTES, READY_MAX, READY_ROUTE, readReadyConfig, SETTLE_MS, STATES, TAP_KEEP_MS, UNDO_MS, WENT,
+  READY_BODY_MAX, READY_FILE_MAX_BYTES, READY_MAX, READY_ROUTE, readReadyConfig, defaultFolders, ROW, SETTLE_MS, STATES, TAP_KEEP_MS, UNDO_MS, WENT,
   DESIGN_CHANGED, DESIGN_MAX_BYTES, DESIGN_MISSING, DESIGN_UNSURE, NO_KEEP_MAX, UNDONE
 } from '../lib/ready.mjs';
 import { readmeText } from './helpers/notes.mjs';
@@ -26,7 +26,7 @@ import { refNote } from '../lib/ref-note.mjs';
 import { payloadFor, ttlFor, TOPICS } from '../lib/chat-push.mjs';
 import { BELL_TAG } from '../lib/tell-when.mjs';
 import { checkIdle, idleText, IDLE_READY_MAX } from '../lib/proactive-text.mjs';
-import { createSwitches, rowOf, STARTS_ON } from '../lib/switches.mjs';
+import { createSwitches, rowOf, STARTS_OFF, STARTS_ON } from '../lib/switches.mjs';
 import { createIngestHandler, INGEST_ROUTES, pageConfig } from '../routes.mjs';
 import * as page from '../../web/src/lib/orbit/ready.js';
 import { makeChatEnv } from './helpers/chat-env.mjs';
@@ -48,7 +48,7 @@ async function make(t, { now = T0, open = [1, 2, 3, 4, 5], trees = [1, 2, 3, 4, 
   await mkdir(worktrees); await mkdir(designs);
   for (const n of trees) await mkdir(join(worktrees, `shed-${n}`));
   for (const n of plans) await writeFile(join(designs, `plan-${n}.md`), 'x');
-  const w = { on: true, board: open.map(n => ({ id: item(n), lane: 'idea' })), boardFails: false, boardReads: 0, repos: ['garden-app', 'notes-site'], diskFails: false, online: true, said: [], sayFails: false, pushed: [], targets: [{ id: 'd1' }], timers: [] };
+  const w = { on: true, listOn: true, board: open.map(n => ({ id: item(n), lane: 'idea' })), boardFails: false, boardReads: 0, repos: ['garden-app', 'notes-site'], diskFails: false, online: true, said: [], sayFails: false, pushed: [], targets: [{ id: 'd1' }], timers: [] };
   const clock = { t: now };
   const logs = [];
   const start = async ({ begin = true, ...more } = {}) => {
@@ -56,7 +56,7 @@ async function make(t, { now = T0, open = [1, 2, 3, 4, 5], trees = [1, 2, 3, 4, 
     const store = { ...file, write: async v => { if (w.diskFails) throw Object.assign(new Error('private words'), { code: 'ENOSPC' }); w.writes = (w.writes ?? 0) + 1; return file.write(v); } };
     await store.sweep();
     const s = createReady({
-      store, repos: () => w.repos, worktrees, designs, on: () => w.on, quiet: at => isQuiet(at), now: () => clock.t, log: l => logs.push(l), setTimer: (fn, ms) => { w.timers.push({ fn, ms }); },
+      store, repos: () => w.repos, worktrees, designs, listOn: () => w.listOn, on: () => w.on, quiet: at => isQuiet(at), now: () => clock.t, log: l => logs.push(l), setTimer: (fn, ms) => { w.timers.push({ fn, ms }); },
       board: async () => { w.boardReads += 1; if (w.boardFails) throw new Error('private words'); return w.board; }, ...more
     });
     await s.load();
@@ -139,10 +139,22 @@ test('the route is the ingest socket\'s: checked there, refused through a proxy,
   const off = await call({ do: 'list' }, { h: createIngestHandler(deps) });
   assert.deepEqual([off.status, off.body.error], [503, 'the ready list is off on this server']);
   assert.equal(seen.length, 3);
+  // With the list there and its row off: the same answer, before the body is looked at; and at once with the row.
+  let row = false;
+  const h = createIngestHandler({ ...deps, onReady: async v => { seen.push(v); return { status: 200, body: { ok: true } }; }, readyOn: () => row });
+  for (const body of [{ do: 'list' }, add(1), '{']) assert.deepEqual(await call(body, { h }), off);
+  row = true;
+  assert.equal((await call({ do: 'list' }, { h })).status, 200);
+  row = false;
+  assert.deepEqual(await call({ do: 'list' }, { h }), off);
+  assert.equal(seen.length, 4);
 });
 
-test('config: off without the block, with enabled false, or with a folder that is no absolute path', () => {
-  assert.deepEqual(readReadyConfig({}), { on: false, state: 'unset', worktrees: null, designs: null, problems: [] });
+test('config: the two folders are the home folder\'s without a block, a block wins, and enabled false or a folder that is no absolute path turns the list off', () => {
+  assert.deepEqual(readReadyConfig({}, '/Users/x'), { on: true, state: 'default', worktrees: '/Users/x/Projects/.worktrees', designs: '/Users/x/.local/state/jarvis/designs', problems: [] });
+  assert.deepEqual(defaultFolders(), { worktrees: join(homedir(), 'Projects/.worktrees'), designs: join(homedir(), '.local/state/jarvis/designs') });
+  assert.deepEqual(readReadyConfig({}), readReadyConfig({}, homedir()));
+  assert.equal(readReadyConfig({ ready: { enabled: false } }).on, false);
   assert.deepEqual(readReadyConfig({ ready: { worktrees: '/srv/trees/', designs: '/srv/plans' } }), { on: true, state: 'on', worktrees: '/srv/trees', designs: '/srv/plans', problems: [] });
   assert.equal(readReadyConfig({ ready: { enabled: false, worktrees: '/srv/trees', designs: '/srv/plans' } }).state, 'off');
   for (const ready of [[], 'on', { worktrees: 'trees', designs: '/srv/plans' }, { worktrees: '/srv/trees' }, { worktrees: '/srv/trees', designs: 5 }]) {
@@ -1180,6 +1192,69 @@ test('its row in Switches: on until he turns it off, with no line of config', as
   assert.equal(createSwitches({ path: join(dir, 'switches.json'), discordPath: join(dir, 'discord'), defaults: { ...defaults, ready: 'off' }, log: () => {} }).get('ready'), 'off', 'a caller\'s default counts');
 });
 
+test('the list\'s own row: off whatever config or a caller says, on only by a saved change, and gone back to off the same way', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ready-sw-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  assert.deepEqual(rowOf(ROW), { id: 'builds', name: 'The ready list', values: { off: 'off', on: 'on' } });
+  assert.equal(STARTS_OFF[ROW], 'off');
+  const defaults = { night: 'hold', repush: 'off', story: 'on', coming: 'on', front: 'off', release: 'off', waited: 'on' };
+  const at = (more = {}) => createSwitches({ path: join(dir, 'switches.json'), discordPath: join(dir, 'discord'), defaults: { ...defaults, ...more }, log: () => {} });
+  assert.equal(at({ [ROW]: 'on' }).get(ROW), 'off');
+  assert.equal((await at().set(ROW, 'on', { from: 'off', by: 'Kitchen iPhone' })).ok, true);
+  assert.deepEqual([at().get(ROW), at().get('ready')], ['on', 'on'], 'it stands across a start');
+  assert.equal((await at().set(ROW, 'off', { from: 'on', by: 'Kitchen iPhone' })).ok, true);
+  assert.equal(at().get(ROW), 'off');
+});
+
+test('switched off: no name for the wake-up, no route, no notification, no tap that goes; what was listed is there when it is on again', async t => {
+  const m = await make(t);
+  const s = await m.start();
+  for (const n of [1, 2]) await told(s, add(n));
+  await told(s, add(3, { state: 'needs-yes' }));
+  await m.at(s, T0 + MIN); // two could start: the notification is armed
+  assert.equal(await named(s), '1');
+  assert.equal(s.isOn(), true);
+  assert.equal((await s.tap({ what: 'yes', key: await keyOf(s, 3), device: 'iPhone', tappedAt: m.clock.t })).ok, true);
+  assert.equal((await s.plan({ device: 'iPhone', tappedAt: m.clock.t })).ok, true);
+  m.w.listOn = false;
+  assert.deepEqual([s.isOn(), await s.forEvent()], [false, []], 'at once');
+  m.close(1);
+  await m.at(s, T0 + MIN + UNDO_MS + 1);
+  assert.deepEqual([m.w.said, m.w.pushed], [[], []], 'the taps don\'t go');
+  assert.ok(m.logs.some(l => /switched off while 2 taps waited, so they are dropped; nothing was sent/.test(l)), m.logs.join('\n'));
+  await m.at(s, T0 + HOUR);
+  assert.deepEqual([m.w.said, m.w.pushed, (await m.file()).entries.map(e => [e.id.slice(-1), e.tap, e.yes])], [[], [], [['1', null, null], ['2', null, null], ['3', null, null]]]);
+  assert.equal((await m.file()).plan.tap, null);
+  // Its row can't be read: off, as everything of it.
+  m.w.listOn = 'on';
+  assert.deepEqual([s.isOn(), await s.forEvent()], [false, []]);
+  // On again: the list as it was, less what is done, and the notification waits its ten minutes anew.
+  m.w.listOn = true;
+  await m.at(s, T0 + 2 * HOUR);
+  assert.deepEqual([await standsOf(s), m.w.said, m.w.pushed], [{ 2: 'start', 3: 'yes' }, [], []]);
+  await m.at(s, T0 + 2 * HOUR + SETTLE_MS + 1);
+  assert.equal(m.w.pushed.length, 1);
+  // Nothing hands one in: off.
+  const store = { read: async () => ({}), there: async () => false, write: async () => {} };
+  assert.equal(createReady({ store, board: async () => [], worktrees: '/x', designs: '/y' }).isOn(), false);
+});
+
+test('switched off inside the ten minutes before a notification: they begin again', async t => {
+  const m = await make(t);
+  const s = await m.start();
+  for (const n of [1, 2]) await told(s, add(n));
+  await m.at(s, T0 + MIN);
+  m.close(1);
+  await m.at(s, T0 + 2 * MIN); // one left: the ten minutes begin
+  m.w.listOn = false;
+  await m.at(s, T0 + 3 * MIN);
+  m.w.listOn = true;
+  await m.at(s, T0 + 30 * MIN);
+  assert.equal(m.w.pushed.length, 0);
+  await m.at(s, T0 + 41 * MIN);
+  assert.equal(m.w.pushed.length, 1);
+});
+
 // ---- the file ----
 
 test('a restart keeps the list; a file that can\'t be read whole is set aside and never stops the server', async t => {
@@ -1292,6 +1367,11 @@ test('the page\'s route: a paired device with the owner\'s login, a small body, 
   // Off in config: a 404 for a paired device, and still a 401 for anyone else.
   const off = createReadyRoutes({ ready: null, devices: env.devices, login: 'owner@example.test' });
   assert.deepEqual([(await call({ r: off })).status, (await call({ r: off, headers: { cookie: '' } })).status, (await call({ r: off, method: 'POST', body: tap })).status], [404, 401, 404]);
+  // Its row in Switches off: the same, though the list is made; and it is there again with the row on.
+  m.w.listOn = false;
+  assert.deepEqual([(await call()).status, (await call({ headers: { cookie: '' } })).status, (await call({ method: 'POST', body: { do: 'plan', composedAt: m.clock.t } })).status], [404, 401, 404]);
+  m.w.listOn = true;
+  assert.deepEqual([(await call()).status, (await s.view()).plan.tap], [200, null]);
   // A failure says nothing of what failed.
   m.w.diskFails = true;
   const failed = await call({ method: 'POST', body: { do: 'no', key: await keyOf(s, 2), composedAt: m.clock.t } });
@@ -1302,21 +1382,23 @@ test('the page\'s route: a paired device with the owner\'s login, a small body, 
 // ---- server.mjs ----
 
 // server.mjs starts `claude -p` and can't run in a test: its lines are read.
-test('server.mjs: off without config; the socket\'s route, the page\'s routes, the wake-up\'s names; and nothing here starts a run', async () => {
+test('server.mjs: made unless config says no, on only by its row; the socket\'s route, the page\'s routes, the wake-up\'s names; and nothing here starts a run', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   const at = line => { const i = src.indexOf(line); assert.ok(i >= 0, line); return i; };
   at('const readySettings = readReadyConfig(config);');
   at('let readyList = null;\nif (readySettings.on) {');
-  at("readyList = createReady({ store: readyFile, repos: () => toPushSettings.repos.map(r => r.name), board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')), worktrees: readySettings.worktrees, designs: readySettings.designs, on: () => switches.get('ready') !== 'off', quiet: at => isQuiet(at) });");
+  at("readyList = createReady({ store: readyFile, repos: () => toPushSettings.repos.map(r => r.name), board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')), worktrees: readySettings.worktrees, designs: readySettings.designs, listOn: () => switches.get(READY_LIST_ROW) === 'on', on: () => switches.get('ready') !== 'off', quiet: at => isQuiet(at) });");
   assert.ok(at('await readyList.load();') < at('handler: createIngestHandler({'), 'read before the socket listens');
-  at('onReady: readyList === null ? null : value => readyList.post(value),');
+  at('onReady: readyList === null ? null : value => readyList.post(value), readyOn: () => readyList?.isOn() === true,');
+  at('[READY_LIST_ROW]: () => readyList !== null,');
+  assert.doesNotMatch(src, /builds: '|READY_LIST_ROW\]: 'on'/, 'no default of its own: the switch list forces it');
   at("say: ({ clientId, text, device, meta }) => chatStore.append({ from: 'jeff', kind: 'chat', text, device, clientId, state: 'queued', meta }),\n      push: body => push.ready(body),");
   assert.ok(at('readyList.begin({') < at('  setTimeout(() => { readyPass(); setInterval(readyPass, READY_PASS_MS).unref(); }, READY_FIRST_LOOK_MS).unref();'));
   assert.equal(src.split('readyPass').length - 1, 3, 'and nothing else looks');
   at('const readyRoutes = createReadyRoutes({ ready: readyList, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });');
   assert.ok(at("if (readyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return readyRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));
   at('ready: () => readyList?.forEvent() ?? []');
-  assert.deepEqual(src.match(/readyList\??\.\w+/g).sort(), ['readyList.begin', 'readyList.load', 'readyList.pass', 'readyList.post', 'readyList?.forEvent', 'readyList?.undoRuns'], 'the list is used for these and nothing else (undoRuns only reads: an update by day waits for a tap inside its Undo)');
+  assert.deepEqual(src.match(/readyList\??\.\w+/g).sort(), ['readyList.begin', 'readyList.load', 'readyList.pass', 'readyList.post', 'readyList?.forEvent', 'readyList?.isOn', 'readyList?.isOn', 'readyList?.undoRuns'], 'the list is used for these and nothing else (undoRuns only reads: an update by day waits for a tap inside its Undo)');
   // The three files list, check and tell: no run, no card, no board write, no child process.
   for (const f of ['ready', 'ready-note', 'ready-routes']) {
     const lib = (await readFile(new URL(`../lib/${f}.mjs`, import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');

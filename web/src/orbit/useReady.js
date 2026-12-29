@@ -12,6 +12,8 @@ const ask = async init => {
   return body;
 };
 const heard = new Set();
+// Right after its row in Switches changed: the list comes or goes now, not at the next look.
+export const askReadyAgain = () => desk.again();
 const desk = createReadyDesk({
   api: { read: () => ask(), send: body => ask({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) },
   onState: () => { for (const fn of heard) fn(); }

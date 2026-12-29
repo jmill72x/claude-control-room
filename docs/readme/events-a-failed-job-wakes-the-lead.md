@@ -66,7 +66,9 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   waits, projections and credits still never make events. An acked alert makes none.
 - **What it says.** Fixed templates with typed fields only: `Job <name> failed (exit N) at
   HH:MM`, `Service <name> is down since HH:MM`, `N jobs failed: …` for several at once, and
-  `N more job failures held back since HH:MM (limits: …)`. A job is named only by its own
+  `N more job failures held back since HH:MM (limits: …)`. A job whose run has gone on for two hours after a
+  failed one is said as `Job <name> is still running after 2 h, at HH:MM`, and among several as `(still
+  running after 2 h)`, after `N jobs failed or are still running: …`. A job is named only by its own
   entry in config's `jobs` (a plain name; never an inherited property), else "a launchd
   job": a launchd label is a plist file name any program running as the owner can pick, so
   it never goes in. A service's name goes in only when `health.services` lists it. A limit

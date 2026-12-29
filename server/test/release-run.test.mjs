@@ -239,6 +239,18 @@ test('the look at the switch: at once and without a page, and only when a page w
   assert.deepEqual([none.asked ?? 0, none.release.view().checking], [0, false], 'nothing offered, nothing to check');
 });
 
+test('what a release that was cut off left is being worked out: the page asks as often, and is told that it is no look at a card', async () => {
+  const w = world();
+  w.state({ pid: 999, step: 'chat', moved: true, started: (T0 - 90 * DAY) / 1000 });
+  rmSync(w.places.offer, { force: true });
+  const v = w.release.view();
+  assert.deepEqual([v.checking, v.cut, v.card, v.run], [true, true, null, null]);
+  w.offer();
+  const both = w.release.view();
+  assert.deepEqual([both.checking, both.cut], [true, undefined], 'an offer that waits for its first card is said');
+  assert.equal(world().release.view().cut, undefined);
+});
+
 test('the card shows what the script worked out, asked for at most once a minute and at once for a new offer', async () => {
   const w = world();
   const first = w.release.view();

@@ -159,7 +159,7 @@ test('each end the server sees, by its request: noted once it was answered with 
   const ok = { ok: true, status: 200, body: {} }, no = { ok: false, status: 409, body: { error: 'no' } };
   mount(createRemindersRoutes({ reminders: { set: async b => (b.item === 'gone' ? no : ok), seen: async () => ok, list: async () => [], putAway: async () => ok, take: async () => ok }, devices: e.devices, log: () => {} }));
   mount(createTellWhenRoutes({ tellWhen: { set: async b => (b.ref === 'gone' ? no : ok), list: async () => ({}) }, devices: e.devices, log: () => {} }));
-  mount(createReadyRoutes({ ready: { view: async () => [], tap: async b => (b.key === 'a'.repeat(16) ? no : ok), undo: async () => ok, plan: async () => ok, undoPlan: async () => ok }, devices: e.devices, now: () => e.clock.t, log: () => {} }));
+  mount(createReadyRoutes({ ready: { isOn: () => true, view: async () => [], tap: async b => (b.key === 'a'.repeat(16) ? no : ok), undo: async () => ok, plan: async () => ok, undoPlan: async () => ok }, devices: e.devices, now: () => e.clock.t, log: () => {} }));
   mount(createPapersRoutes({ papers: { list: async () => ({ papers: [] }), get: async id => (id === 'gone' ? null : { id }) }, devices: e.devices, log: () => {} }));
   const send = (method, path, body, on = 'iphone') => e.call({ method, path, headers: from(on === 'ipad' ? tablet : phone, on), ...(method === 'GET' ? {} : { body }) });
   const chat = more => ['POST', '/api/chat/messages', { clientId: `c_${++n}`, text: 'Plant them by the fence.', composedAt: e.clock.t, ...more }];

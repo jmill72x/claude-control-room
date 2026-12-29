@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setSwitch, switchesStatus } from './switchesApi.js';
-import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, INTRO, INTRO_START, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
+import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, LIST_ROW, INTRO, INTRO_START, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
 import { START_LOOK_MS, START_ROW } from '../lib/orbit/start-switch.js';
 import { FRONT_ABOUT, handLine } from '../lib/orbit/front.js';
 import { rowDomId } from '../lib/orbit/go-there.js';
@@ -11,6 +11,7 @@ import { RecoverButton, useLastRestart, useRestarting } from './Recover.jsx';
 import { StartAsk, StartBack } from './StartAsk.jsx';
 import { ReleaseChecking } from './Release.jsx';
 import { askReleaseAgain } from './useRelease.js';
+import { askReadyAgain } from './useReady.js';
 import './switches.css';
 
 // Switches, in Chat's settings ("single pane" build 32; src/lib/orbit/switches.js has the
@@ -70,6 +71,7 @@ export function Switches() {
       setAsking(null);
       setBusy(null);
       // Also after a change whose answer was lost: it may have gone through.
+      if (row.id === LIST_ROW) askReadyAgain();
       if (row.id === 'release') askReleaseAgain();
     }
   };

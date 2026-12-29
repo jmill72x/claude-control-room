@@ -9,7 +9,7 @@ import * as healthLib from '../lib/health.mjs';
 import { readHealthConfig } from '../lib/health.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
 import { applyAcks, makeAck } from '../lib/acks.mjs';
-import { candidatesFromAlerts } from '../lib/events.mjs';
+import { candidatesFromAlerts, eventText } from '../lib/events.mjs';
 import { jobHits } from '../lib/proactive.mjs';
 import { subjectReads } from '../lib/findings.mjs';
 import { keyHash } from '../lib/events.mjs';
@@ -111,13 +111,76 @@ test('a job that hangs hides a failure for two hours at most, acknowledged for l
     await w.see(entry, from);
     assert.deepEqual((await w.see(entry, from + BOUND - 1)).alerts, [], `quiet until then (${known}, ${runs})`);
     const long = await w.see(entry, from + BOUND);
-    assert.deepEqual([long.alerts.length, long.alerts[0].since, long.job.state], [1, from, 'failed']);
+    assert.deepEqual([long.alerts.length, long.alerts[0].since, long.job.state, long.acked], [1, from + BOUND, 'failed', []]);
     assert.match(long.alerts[0].text, /Still running after 2 h · the run before failed \(1\)/);
     assert.match(long.job.reason, /last exit code 1; still running after 2 h/);
     // Acknowledged as such, it stays so however often the job writes to its log.
     w.ack(long.alerts[0], from + BOUND);
     assert.deepEqual((await w.see({ ...entry, log: from + 5 * HOUR }, from + 5 * HOUR)).alerts, []);
   }
+});
+
+test('a job that runs every two minutes and hangs: two hours later it is told, over an acknowledgement for days', async () => {
+  const w = world();
+  w.ack((await failedOnce(w)).alerts[0], LAST + 90e3, LAST + 13 * DAY);
+  const going = { state: 'running', runs: 5, log: LAST + 2 * MIN }, from = LAST + 2 * MIN + 10e3;
+  assert.deepEqual((await w.see(going, from)).alerts, []);
+  assert.deepEqual((await w.see(going, from + 2 * HOUR - MIN)).alerts, []);
+  for (const h of [2, 3, 24, 200]) {
+    const now = await w.see(going, from + h * HOUR);
+    assert.deepEqual([now.alerts.length, now.acked.length, now.alerts[0]?.since], [1, 0, from + 2 * HOUR], `${h} h`);
+  }
+});
+
+test('the event for a job that hangs says that it is still running, and not that it failed', async () => {
+  const w = world();
+  await failedOnce(w);
+  const going = { state: 'running', runs: 5, log: START };
+  const before = await w.see(going, START);
+  assert.match(eventText('launchd', before.events), /^Job .* failed \(exit 1\) at /);
+  const long = await w.see(going, START + 2 * HOUR);
+  assert.equal(long.events.length, 1);
+  assert.match(eventText('launchd', long.events), /^Job a launchd job is still running after 2 h, at \d\d:\d\d$/);
+  const other = { subject: 'b', exit: 3, since: START };
+  assert.match(eventText('launchd', [...long.events, other]), /^2 jobs failed or are still running: a launchd job \(still running after 2 h\) at \d\d:\d\d; b \(exit 3\) at \d\d:\d\d$/);
+});
+
+test('a job that hangs is no failed run until it ends as one', async () => {
+  const w = world();
+  assert.equal((await failedOnce(w)).failedRuns, 1);
+  const going = { state: 'running', runs: 5, log: START };
+  await w.see(going, START);
+  assert.equal((await w.see(going, START + 2 * HOUR)).failedRuns, 1);
+  assert.equal((await w.see(going, START + 5 * HOUR)).failedRuns, 1);
+  assert.equal((await w.see({ runs: 5, log: START + 6 * HOUR }, START + 6 * HOUR)).failedRuns, 2);
+});
+
+test('read just as launchd starts the next run, or with no run number for a look: no new failure', async () => {
+  const acked = async () => { const w = world(); w.ack((await failedOnce(w)).alerts[0], LAST + 2 * MIN, LAST + 13 * DAY); return w; };
+  const quiet = (x, why) => assert.deepEqual([x.alerts, x.events, x.acked.length, x.failedRuns], [[], [], 1, 1], why);
+  // launchd has counted run 5 and does not call it running yet.
+  const w = await acked();
+  const starting = await w.see({ state: 'xpcproxy', runs: 5, log: START }, START);
+  quiet(starting, 'starting');
+  assert.equal(starting.acked[0].failedRun, 4, 'and it is still that run');
+  quiet(await w.see({ state: 'running', runs: 5, log: START + MIN }, START + MIN), 'then going');
+  assert.equal((await w.see({ runs: 5, log: START + 2 * MIN }, START + 3 * MIN)).alerts.length, 1, 'its own failure is told');
+  // The number is missing for a look, before the run or in it.
+  for (const gap of [{ log: LAST }, { state: 'running', log: START }]) {
+    const v = await acked();
+    quiet(await v.see({ ...gap, runs: null }, START), 'no number');
+    quiet(await v.see({ state: 'running', runs: 5, log: START + MIN }, START + MIN), 'then one');
+    assert.equal((await v.see({ state: 'running', runs: 6, log: START + 9 * MIN }, START + 9 * MIN)).alerts.length, 1, 'another number is proof again');
+  }
+});
+
+test('another state hides nothing for more than one look, and nothing at all when a run more has ended', async () => {
+  const acked = async () => { const w = world(); w.ack((await failedOnce(w)).alerts[0], LAST + 2 * MIN, LAST + 13 * DAY); return w; };
+  const w = await acked();
+  assert.deepEqual((await w.see({ state: 'spawn scheduled', runs: 5, log: START }, START)).alerts, []);
+  assert.equal((await w.see({ state: 'spawn scheduled', runs: 5, log: START }, START + MIN)).alerts.length, 1);
+  const v = await acked();
+  assert.equal((await v.see({ state: 'spawn scheduled', runs: 6, log: START }, START)).alerts.length, 1);
 });
 
 test('one unread look in the middle changes nothing; a failure for more than its exit code is never held', async () => {

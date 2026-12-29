@@ -39,12 +39,12 @@ function make(opts = {}) {
   const sw = createSwitches({ path: f.path, discordPath: f.discordPath, defaults: DEFAULTS, now: () => clock.t, log: l => logs.push(l), ...opts.with });
   return { ...f, sw, logs, clock };
 }
-// Without `keep`: it starts off whatever config says, and its own tests hold it to that
-// (test/keep-building-routes.test.mjs). Nor `ready` and `choices`: they are on with no default from a
+// Without `keep` and `builds`: they start off whatever config says, and their own tests hold them to that
+// (test/keep-building-routes.test.mjs, test/ready.test.mjs). Nor `ready` and `choices`: they are on with no default from a
 // caller (STARTS_ON), and test/ready.test.mjs and test/chat-choices.test.mjs hold them to that.
 // Nor `day`: its state is its own yes, never this file or config (test/updates-day.test.mjs), and `start`
 // the same with the file his start reads (test/start-switch.test.mjs).
-const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready' && k !== 'choices' && k !== 'day' && k !== 'start').map(([k, v]) => [k, v.value]));
+const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'builds' && k !== 'ready' && k !== 'choices' && k !== 'day' && k !== 'start').map(([k, v]) => [k, v.value]));
 
 // ---- 1. a fixed list ----
 
@@ -59,6 +59,7 @@ test('the list is fixed, each with its own short list of values, and the page ha
     ['front', ['off', 'on']],
     ['release', ['off', 'on']],
     ['waited', ['on', 'off']],
+    ['builds', ['off', 'on']],
     ['ready', ['on', 'off']],
     ['choices', ['on', 'off']],
     ['day', ['off', 'on']],
@@ -341,6 +342,7 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'release', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'waited', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
+    { id: 'builds', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'ready', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'choices', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     // Its own yes says, and none is wired here: off, and not to be turned on.
@@ -674,6 +676,7 @@ test('no other module reads config\'s switched settings for itself', async () =>
 test('the README has the builders\' rule, and what a row may never be', async () => {
   const readme = readmeText().replace(/\s+/g, ' ');
   assert.ok(readme.includes('A feature that is off at first comes with a row in Switches, never with a command for the owner to paste.'));
+  assert.ok(readme.includes('6. A folder the feature reads is a default in the code under the home folder, and config may name another at the Mac mini.'));
   assert.ok(readme.includes('A row is never an approval rule, a host, a folder, a path, a user or a limit'));
 });
 

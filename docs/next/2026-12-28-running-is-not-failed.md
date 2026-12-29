@@ -1,4 +1,4 @@
-# A running job is not a failed one, and the release card comes with its switch (boards e75fda2f and 8758cada; built 2026-12-28, staged, not committed; needs a restart, then a web build)
+# A running job is not a failed one, and the release card comes with its switch (boards e75fda2f and 8758cada; built and live 2026-12-28; what its review found is in `2026-12-28-ready-list-switch.md`)
 
 **The false alarm of 12-27.** A clean run of a weekly job was told to the owner as a failure. Proven from the event's own
 words, the log and the code: the event had exit code 1 with the time of the new run, and those two go together only in a reading
@@ -17,8 +17,6 @@ Needs you say "Checking the release". Face ID, the checks and the card's words a
 - The line also shows for the seconds after a new offer or a restart of this server: it is the server's `checking`, not the page's guess.
   With no answer from the server it is not shown.
 - A held job is `quiet` on both panels, not a new state: a page from before would draw an unknown one as failed.
-- The event for a job over the two hours still says "failed (exit 1)" with the time of the first look; only the page and the push say
-  "Still running after 2 h". A word of its own needs a field in the events' store.
 
 **Left**
 - A switch turned on with another device shows here at the page's next look (up to five minutes, or on coming back to it).

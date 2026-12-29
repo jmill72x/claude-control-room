@@ -1,4 +1,4 @@
-### Always something ready: the builds that can start, under Up next (single-pane build 46; built 2026-12-24, off until config names two folders)
+### Always something ready: the builds that can start, under Up next (single-pane build 46; built 2026-12-24, off until its row in Switches is on)
 
 The lead keeps a short list of the builds that could start at once, so a free slot never waits for an idea. A program on this machine writes the list on the ingest socket. The page shows it
 under what comes next on the Overview's Now tab: "Ready to start: 4 builds. 2 wait on your yes." Each entry opens its board item and says by whose word it stands; one that waits on the owner
@@ -7,14 +7,17 @@ has **Yes, build it** and **Not now**. The idle wake-up's event names the first 
 **What a yes is.** Yes, build it says one thing: this build may start. It never approves a commit, a landing, a restart, a card or a release. Each of those is asked as ever, and the
 message the lead reads says so. The yes is recorded only from the owner's tap on a paired device that may approve. Nothing on the socket can set it: no field of a call is read as one, and a body with any other key is refused.
 
-**To turn it on,** config names the two folders the list's names are looked up in (`server/config.example.json`), and the server is restarted:
+**To turn it on:** **The ready list** in Switches, with a tap and Face ID, at once and with no restart. It starts off, and only that tap turns it on: no line of config does. While it is off the route answers 503,
+the page shows nothing of it (nor its line in Try it once), the wake-up names nothing and no notification goes. What was listed stays on file and is there when it is on again. A tap still inside its ten seconds
+when the list goes off is dropped, and nothing is sent. With it on and nothing ever added, the page still shows nothing. On another device that had the page open, the list comes within ten minutes, or when the page is loaded again.
+
+**Its two folders** are `~/Projects/.worktrees` and `~/.local/state/jarvis/designs`, fixed in the code (`defaultFolders`). Config may name two others (`server/config.example.json`; read at a start):
 
 ```json
 "ready": { "worktrees": "/absolute/path/to/worktrees", "designs": "/absolute/path/to/designs" }
 ```
 
-Without the block, with `"enabled": false` in it, or with a folder that is no absolute path, the list is off: the route answers 503, the page shows nothing of it and the wake-up names nothing.
-With it on and nothing ever added, the page still shows nothing.
+With `"enabled": false` in the block, or with a folder that is missing from it or is no absolute path, the list can't be turned on at all: its row then says "Not set up on the Mac mini yet".
 
 **The call,** for the program that keeps the list: `POST /api/ingest/ready` on the ingest socket ("What the ingest endpoints require"), never the TCP port. `Content-Type: application/json`, no proxy
 header, 512 bytes at most, and exactly one of these bodies:
@@ -30,8 +33,8 @@ header, 512 bytes at most, and exactly one of these bodies:
 | `id` | A board item's id. The item must be on the board and not done when the call comes. One entry an item |
 | `repo` | The folder name of a repo in config's `toPush.repos` |
 | `state` | `ready` (the wake-up may name it), `needs-yes` (it waits on the owner's tap) or `blocked` (listed, on hold) |
-| `worktree` | A folder's name, not a path: letters, digits, dots and dashes, 40 at most. Looked up in config's `ready.worktrees`. It may be missing: the page then says "No worktree yet" |
-| `design` | A file's name, not a path: the same letters, 60 at most. Looked up in config's `ready.designs`. An entry whose file is not there is listed and never named. The server keeps a SHA-256 of the file as it is at the add (`sha` in the entry): the entry is for that file, and no other of the same name |
+| `worktree` | A folder's name, not a path: letters, digits, dots and dashes, 40 at most. Looked up in the folder of worktrees (above). It may be missing: the page then says "No worktree yet" |
+| `design` | A file's name, not a path: the same letters, 60 at most. Looked up in the folder of designs (above). An entry whose file is not there is listed and never named. The server keeps a SHA-256 of the file as it is at the add (`sha` in the entry): the entry is for that file, and no other of the same name |
 | `after` | Another board item's id: the entry is named only once that item is done |
 
 No title and no text of anyone's: the page takes an entry's title from the board it already has.
@@ -89,6 +92,6 @@ and `stands`: `start` (it could start now), `yes` (it waits on the owner), `held
   (it waits for the morning), three a day at most, none for a list that was never fed. It sets no badge and opens the Overview. **Tell me when few builds are ready** in Switches turns it off; the list stays.
 - `GET` and `POST /api/ready` (`server/lib/ready-routes.mjs`; `{ do: "yes" | "no" | "undo", key, composedAt }` or `{ do: "plan" | "undo-plan", composedAt }`) have the bells' guards: a paired device with the owner's login, the page's own
   origin, 256 bytes, no Shortcut key. A yes takes a device that may approve (403 otherwise, in words the page shows); the rest take any paired device. The route adds, changes and drops no entry. Never in `/api/dashboard`.
-- **To turn it off whole:** `"enabled": false` in the block, and a restart. Code: `server/lib/ready.mjs`, `ready-note.mjs`, `ready-routes.mjs`, `ready` in `server/lib/chat-push.mjs`, `web/src/lib/orbit/ready.js`,
+- **To turn it off whole:** the same row in Switches. Code: `server/lib/ready.mjs`, `ready-note.mjs`, `ready-routes.mjs`, `ready` in `server/lib/chat-push.mjs`, `web/src/lib/orbit/ready.js`,
   `web/src/orbit/Ready.jsx`, `useReady.js`. Tests: `server/test/ready.test.mjs`, `proactive-idle-events.test.mjs`, `web/test/orbit-ready.test.js`.
 

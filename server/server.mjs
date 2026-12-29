@@ -183,7 +183,7 @@ import { createComing, COMING_FILE_MAX_BYTES, FIRST_LOOK_MS as COMING_FIRST_LOOK
 import { createComingRoutes } from './lib/coming-routes.mjs';
 import { createOwes, OWES_FILE_MAX_BYTES, PASS_MS as OWES_PASS_MS } from './lib/owes.mjs';
 import { createOwesRoutes } from './lib/owes-routes.mjs';
-import { createReady, readReadyConfig, READY_FILE_MAX_BYTES, FIRST_LOOK_MS as READY_FIRST_LOOK_MS, PASS_MS as READY_PASS_MS } from './lib/ready.mjs';
+import { createReady, readReadyConfig, READY_FILE_MAX_BYTES, ROW as READY_LIST_ROW, FIRST_LOOK_MS as READY_FIRST_LOOK_MS, PASS_MS as READY_PASS_MS } from './lib/ready.mjs';
 import { createReadyRoutes } from './lib/ready-routes.mjs';
 import { createRelease, readReleaseConfig, releasePlaces, runsGoing, KILL_FILE as RELEASE_KILL_FILE, LEDGER_MAX_BYTES as RELEASE_LEDGER_MAX_BYTES, PASS_MS as RELEASE_PASS_MS } from './lib/release-run.mjs';
 import { createReleaseRoutes } from './lib/release-routes.mjs';
@@ -1130,7 +1130,7 @@ await tellWhen.load();
 // Guarded by a source test (test/tried.test.mjs).
 const triedFile = createReminderFile(join(HERE, 'data', 'tried.json'), { maxBytes: TRIED_FILE_MAX_BYTES });
 await triedFile.sweep();
-const tried = createTried({ store: triedFile, live: { desks: () => Object.keys(roster.tagOwners).length > 0, ready: () => readySettings.on }, tell: async fields => (events ? events.tried(fields) : { status: 'off' }) });
+const tried = createTried({ store: triedFile, live: { desks: () => Object.keys(roster.tagOwners).length > 0, ready: () => readyList?.isOn() === true }, tell: async fields => (events ? events.tried(fields) : { status: 'off' }) });
 await tried.load();
 // The question of the day (lib/story-question.mjs; board 4ecc6e0d): made with the chat, whose store
 // keeps the answers, and only with config's `storyQuestion`; null is off. Guarded by a source test
@@ -1158,7 +1158,7 @@ const startSwitch = createStartSwitch({
   hears: () => channelLine?.().connected === true, allows: () => approvals?.status().mode === 'on',
   reads: { backup: () => retireReads.backup?.(), iphones: () => retireReads.iphones?.(), feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH), drills: () => retireReads.drills?.(), proof: () => retireReads.proof?.() }
 });
-const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row, start: startSwitch.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row, start: startSwitch.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, [READY_LIST_ROW]: () => readyList !== null, front: () => front !== null } });
 // "A tap is coming" (lib/coming.mjs; NEXT §203): what the ingest socket's route is told, one line at
 // a time. Read here, before that socket listens; the chat sets up the rest (coming.begin, below). Its
 // row in Switches turns off the notification alone. `comingHand` is a second createFront, so "is a
@@ -1169,8 +1169,9 @@ await comingFile.sweep();
 const coming = createComing({ store: comingFile, on: () => switches.get('coming') !== 'off', quiet: at => isQuiet(at) });
 await coming.load();
 // "Always something ready" (lib/ready.mjs; NEXT §207): the list of builds that are ready to start,
-// told on the ingest socket's route. It lists, checks and tells; nothing here starts a run. Off
-// without config's `ready` block: the route answers 503, the page shows nothing of it and the idle
+// told on the ingest socket's route. It lists, checks and tells; nothing here starts a run. Made at
+// every start unless config's `ready` block turns it off, and on only while its row in Switches is,
+// asked at each of its doors: else the route answers 503, the page shows nothing of it and the idle
 // wake-up names nothing. Read here, before that socket listens; the chat sets up the rest
 // (readyList.begin, below). Guarded by a source test (test/ready.test.mjs).
 const readySettings = readReadyConfig(config);
@@ -1179,7 +1180,7 @@ let readyList = null;
 if (readySettings.on) {
   const readyFile = createReminderFile(join(HERE, 'data', 'ready.json'), { maxBytes: READY_FILE_MAX_BYTES });
   await readyFile.sweep();
-  readyList = createReady({ store: readyFile, repos: () => toPushSettings.repos.map(r => r.name), board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')), worktrees: readySettings.worktrees, designs: readySettings.designs, on: () => switches.get('ready') !== 'off', quiet: at => isQuiet(at) });
+  readyList = createReady({ store: readyFile, repos: () => toPushSettings.repos.map(r => r.name), board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')), worktrees: readySettings.worktrees, designs: readySettings.designs, listOn: () => switches.get(READY_LIST_ROW) === 'on', on: () => switches.get('ready') !== 'off', quiet: at => isQuiet(at) });
   await readyList.load();
 }
 // "Jarvis owes you" (lib/owes.mjs): what the lead said he would tell the owner, written down on the
@@ -1245,7 +1246,7 @@ await chmod(stateDir, 0o700);
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
   path: ingestSocketPath,
-  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onReady: readyList === null ? null : value => readyList.post(value), onOwes: value => owes.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
+  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onReady: readyList === null ? null : value => readyList.post(value), readyOn: () => readyList?.isOn() === true, onOwes: value => owes.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {

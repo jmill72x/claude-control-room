@@ -248,11 +248,12 @@ export function jobRows({ key, crons, jobs, roster, now, feed = null }) {
     const late = cron?.state === 'ok' ? lateToday(cron, now) : null;
     const silent = key !== REST && saidNothing(feed, key, cron) ? `, ${SAID_NOTHING}` : '';
     const say = cron === null ? ['not scheduled on the Mac mini now', 'idle']
-      : cron.state === 'failed' ? (cron.ack ? [`failed${at}, acknowledged`, 'idle'] : [`failed${at}`, 'bad'])
+      : cron.state === 'failed' ? (word => (cron.ack ? [`${word}, acknowledged`, 'idle'] : [word, 'bad']))(cron.stillRunning === true ? 'still running after 2 h; the run before it failed' : `failed${at}`)
         : cron.state === 'never' ? ['has not run yet', 'idle']
-          : cron.state === 'quiet' ? [`ran${at}, its log is old`, 'idle']
-            : late !== null ? [`no run yet today, due ${clock(late)}; last ran OK${at}`, 'idle']
-              : cron.state === 'ok' ? [`ran OK${at}${silent}`, 'ok'] : ['no reading of it now', 'idle'];
+          : cron.held === true ? ['running now; the run before it failed', 'idle']
+            : cron.state === 'quiet' ? [`ran${at}, its log is old`, 'idle']
+              : late !== null ? [`no run yet today, due ${clock(late)}; last ran OK${at}`, 'idle']
+                : cron.state === 'ok' ? [`ran OK${at}${silent}`, 'ok'] : ['no reading of it now', 'idle'];
     return { key: label, name, words: say[0], tone: say[1] };
   }).sort((a, b) => ORDER[a.tone] - ORDER[b.tone] || a.name.localeCompare(b.name));
 }

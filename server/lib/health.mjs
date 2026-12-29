@@ -181,33 +181,48 @@ export function jobVerdict(entry, generatedAt) {
 //   none on record    this server started in the middle of the run, so nobody can say whether
 //                     that failure is new: `held`, no failure until the run has ended.
 // Neither lasts past STILL_RUNNING_MS from the first look that saw the run going. Then the job
-// is failed, as of that look, in words that say it is still running, so an acknowledgement of
-// the old failure doesn't cover it. In memory only: a restart of this server begins the time again.
+// is failed, as of that long after that look, in words that say it is still running. Never as of the look
+// itself: a job that runs every few minutes is seen going within the five minutes in which two times
+// count as one failure (lib/acks.mjs, SINCE_TOLERANCE_MS), so an acknowledgement of the old one
+// would cover it. In memory only: a restart of this server begins the time again.
 // A job red for its log's age, alone or as well, is never held.
+//
+// Two readings prove nothing by themselves, so neither makes a failure new:
+//   no run number        launchd gave none this time, or had none before: what is known stays;
+//   another state        neither "running" nor "not running": launchd may be starting the next run
+//                        and have counted it already. The failure known stays for that one look, unless
+//                        the number is two or more on; the same at the next look counts as it reads.
 export const STILL_RUNNING_MS = 2 * HOUR;
 export const HELD_REASON = 'running now; the run before it failed';
 const LONG_WORDS = `still running after ${STILL_RUNNING_MS / HOUR} h`;
 const NOT_FAILED = 'none';
 const EXIT_ONLY = /^last exit code -?\d+$/;
 export function createRunWatch() {
-  const seen = new Map(); // label -> { run, since, from }: `since` undefined is a failure of no known time
+  // label -> { run, since, from, between }: `since` undefined is a failure of no known time, and
+  // `between` says that the last look found another state.
+  const seen = new Map();
   function one(e, generatedAt, at) {
     if (e.ok || e.lastExit === null || e.lastExit === 0) {
       // With no state launchd said nothing this time: what was known stays.
       if (e.state !== null) seen.set(e.label, { run: NOT_FAILED, from: null });
       return e;
     }
-    const run = failedRunOf(e);
-    if (e.state !== 'running') {
+    const run = failedRunOf(e), was = seen.get(e.label);
+    if (e.state === 'not running') {
       seen.set(e.label, { run, since: writtenAt(e, generatedAt), from: null });
       return e;
     }
-    const was = seen.get(e.label);
+    if (e.state !== 'running') {
+      if (was === undefined || was.run === NOT_FAILED || was.since === undefined || was.between || (run !== null && was.run !== null && run > was.run + 1)) return e;
+      seen.set(e.label, { ...was, between: true });
+      return { ...e, runs: was.run, failedAt: was.since };
+    }
+    const another = was !== undefined && (was.run === NOT_FAILED || (run !== null && was.run !== null && was.run !== run));
     const m = was === undefined ? { run, since: undefined, from: at }
-      : was.run !== run ? { run, since: writtenAt(e, generatedAt), from: at }
-        : { ...was, from: was.from ?? at };
+      : another ? { run, since: writtenAt(e, generatedAt), from: at }
+        : { run: was.run ?? run, since: was.since, from: was.from ?? at };
     seen.set(e.label, m);
-    if (at - m.from >= STILL_RUNNING_MS) return { ...e, failedAt: m.from, long: true, reason: `${e.reason ?? 'not OK'}; ${LONG_WORDS}` };
+    if (at - m.from >= STILL_RUNNING_MS) return { ...e, failedAt: m.from + STILL_RUNNING_MS, long: true, reason: `${e.reason ?? 'not OK'}; ${LONG_WORDS}` };
     if (m.since !== undefined) return { ...e, failedAt: m.since };
     return EXIT_ONLY.test(e.reason ?? '') ? { ...e, held: true } : e;
   }
@@ -267,6 +282,10 @@ export function overlayCrons(crons, answer, now) {
     // none was loaded again, or a signal ended its newest run (lib/findings.mjs, subjectReads).
     const out = { ...c, ok: state !== 'failed', state, last, exit, lastExit: entry.lastExit, lastRunAt: v.lastRunAt, ...(run === null ? {} : { [state === 'failed' ? 'failedRun' : 'endedRun']: run }) };
     if (state === 'failed' && Object.hasOwn(entry, 'failedAt')) out.failedAt = entry.failedAt;
+    // The two ways a running job reads apart from the rest: past the two hours (the event's words,
+    // and no failed run to count), and held (the page's and the brief's words).
+    if (state === 'failed' && entry.long === true) out.stillRunning = true;
+    if (v.state === 'held') out.held = true;
     // For the heal runner (lib/heal-runner.mjs), which may find it only quiet, and for
     // how long (its quiet ceiling is 4 times this allowance: lib/heal.mjs).
     if (state === 'failed' && staleLogOnly(entry)) {

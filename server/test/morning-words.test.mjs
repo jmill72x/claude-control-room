@@ -256,6 +256,14 @@ test('the cloud jobs\' last report is old: no all-clear for jobs, and it is said
   assert.match(say({ panels: { ...panels, crons: { status: 'stale', data: [] } } }), / I couldn’t check the jobs and the cloud jobs\. That’s it\.$/);
 });
 
+test('a job that runs now after a failed run is no all-clear for jobs', () => {
+  const words = data => /Nothing on the board is waiting on you\. (.*) That’s it\.$/.exec(say({ panels: { ...PANELS, crons: okPanel(data) } }))[1];
+  const going = { label: 'com.garden.water', ok: true, state: 'quiet', held: true };
+  assert.equal(words([going]), '1 job is running now after a failed run.');
+  assert.equal(words([going, going]), '2 jobs are running now after a failed run.');
+  assert.equal(words([{ ...going, held: undefined }]), 'No job is failing.');
+});
+
 test('all is never said to be well over a card Needs you shows: each kind is named or counted, by count alone where it holds others\' words', () => {
   const SECRET = 'the words of a script';
   const local = { kind: 'local', key: 'local:x', text: SECRET, body: SECRET, severity: 'high', about: 'x', since: NOW, at: NOW };

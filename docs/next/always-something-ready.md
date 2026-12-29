@@ -22,14 +22,14 @@ Jeff asked on 12-23 for more autonomy and on 12-24 that a session with builds go
 - **The taps are his own chat messages in fixed words** (`server/lib/ready-note.mjs`), and the line in front says what each is and that it approves nothing (`readyNote`, with the other notes in `chat-late.mjs`). They never count as an unread reference (`ref-note.mjs`).
 - **The event names an entry only when** it counts as ready, its item is open and asks nothing of him on a board read at that moment, its design file is the one that was listed, its `after` is done, and he never said Not now to it. One with no worktree yet is said as "no worktree yet", without the folder's name; one the list made ready after it had waited on him has "(it had waited on the owner's yes)" after it. What may start is decided in one place (`checked` in `server/lib/ready.mjs`), so the page, the count, the notification and the event agree. When the wake-up goes is unchanged, and a list that throws names nothing.
 - **A route of its own,** not a part of the build room or of what is coming: those say what runs and what will ask; this is a list a program keeps. It is not a second Bundles either: it makes no event and claims nothing, it only adds names to the idle event.
-- **The list is off without its config block** (`"ready": { "worktrees", "designs" }`, two folders whose names the entries give), and `"enabled": false` turns it off whole. Off, the socket route answers 503 and the page draws nothing.
+- **The list is off until its row in Switches is on** (since 2026-12-28, `2026-12-28-ready-list-switch.md`; before that it needed a config block with its two folders, which are now defaults in the code). Off, the socket route answers 503 and the page draws nothing.
 - **The notification's row starts on** (`STARTS_ON` in `server/lib/switches.mjs`), fires only on a fall from two or more to under two that holds ten minutes, three a day at most, never at night, never for a list that was never fed.
 - **"Yes, build it" is the one solid button** of the part; Not now, Undo and Plan are quiet ones.
 
 **Not done, or open**
 
 - **The program that writes the list is the lead's side:** `bin/ready-build` (add, drop, list) in his repo, from the contract in his designs folder (`2026-12-24-ready-build-contract.md`). Until it exists the list is empty and the page shows nothing.
-- **Going live needs the config block** in the live `server/config.json` with the two real folders, a web build and a restart.
+- **Going live** needs a restart, a web build and the tap in Switches.
 - **No row in Try it once.** Both of its lists are at their cap of eight, so a row there means taking one out, which is Jeff's choice.
 - **Not on On the desk,** and not in the build room's counts. The plan's "touches" named `build-room.mjs`, `up-next.js`, `stand.js` and `try-once.js`; none was changed.
 - **No `available` check for the Switches row,** so the row shows on a server where the list is off. Flipping it there does nothing.
@@ -64,5 +64,5 @@ Checked: server, in two time zones, 4,468 tests, with the same 81 known sandbox 
 
 **Not checked:** a real iPhone or iPad, a real notification, the socket called from the lead's own session, a start under launchd, and the idle event with names on a real server (a scratch server has no usage readings, so no wake-up goes; the event's words are checked through the event service in tests).
 
-**To take out:** take the `ready` block out of config and restart; the file `server/data/ready.json` can stay or go. Or revert the commit, build the page and restart.
+**To take out:** turn the row off in Switches; the file `server/data/ready.json` can stay or go. Or revert the commit, build the page and restart.
 
