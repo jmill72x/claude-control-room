@@ -251,7 +251,7 @@ export function bannerFor(status, now = Date.now(), messages = [], queuedSeen = 
 
 // "Jarvis is working" (server/lib/lead-turn.mjs): the status's `turn` is { running, since, lastStepAt,
 // steps }, and is not there from an older server. The server stops calling it running after ten
-// minutes without a step; the page keeps the same bound itself, for a status it has had no newer
+// minutes without a sign of it (a step, or a new request in its transcript); the page keeps the same bound itself, for a status it has had no newer
 // one after. `since` is null when the turn's start is not known, and then no minutes are said.
 export const TURN_QUIET_MS = 10 * 60e3;
 export function turnRuns(status, now = Date.now()) {

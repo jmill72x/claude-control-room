@@ -1,6 +1,6 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { TRANSCRIPT_ROOTS, parseTranscriptFile, dropCopiedRequests } from '../lib/parse-transcript.mjs';
 import { parseCoworkSession } from '../lib/cowork.mjs';
 import { MISSED_RECENT_MS, FUTURE_MAX_MS } from '../lib/live-agents.mjs';
@@ -50,7 +50,9 @@ async function walk(dir, match, out = [], failures = [], depth = 0) {
 // on a FIFO, then checked, as the avatar route does (lib/avatars.mjs).
 const MAX_META_BYTES = 64 * 1024;
 const META_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-const isSubagentFile = file => basename(dirname(file)) === 'subagents' && basename(file).startsWith('agent-');
+// (Any depth under `subagents` counts: a helper's file in a folder of its own there must never read as
+// the session's own thread.)
+export const isSubagentFile = file => basename(file).startsWith('agent-') && dirname(file).split(sep).includes('subagents');
 const field = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
 export async function readSubagentMeta(file) {
   const path = file.replace(/\.jsonl$/, '.meta.json');

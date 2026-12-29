@@ -184,6 +184,8 @@ export function createCardCount({ store, now = Date.now, log = line => console.l
     }
     return [...all.values()];
   }
+  // The first day that has rows, or null. They began during it, so it may lack some of its own cards.
+  const rowsSince = () => [...asks.keys()].sort()[0] ?? null;
   // That the lead was told of the week up to `sunday`.
   function tell(sunday) {
     told = sunday;
@@ -191,5 +193,5 @@ export function createCardCount({ store, now = Date.now, log = line => console.l
     return queue;
   }
 
-  return { load, note, view, rows, tell, told: () => told };
+  return { load, note, view, rows, rowsSince, tell, told: () => told };
 }

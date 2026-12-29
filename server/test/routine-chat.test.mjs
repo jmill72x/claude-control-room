@@ -10,7 +10,7 @@ import { mkdtemp, mkdir, chmod, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkRoutinePost, cleanRoutineText, createRoutineChat, isRoutineMessage, routineText, ROUTINE_KEEP, ROUTINE_ID_PREFIX, ROUTINE_KINDS, ROUTINE_TEXT_MAX, ROUTINE_BODY_MAX, ROUTINE_PER_DAY, ROUTINE_WINDOW_MS } from '../lib/routine-chat.mjs';
-import { createChatStore, publicMessage, isClientId, MAX_TEXT } from '../lib/chat-store.mjs';
+import { createChatStore, publicMessage, isClientId, MAX_TEXT, SERVER_ID_PREFIXES } from '../lib/chat-store.mjs';
 import { toInbound, historyMessage, createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { stripHiddenChars, isHiddenCodePoint } from '../lib/hidden-chars.mjs';
 import { checkSend } from '../lib/shortcut-routes.mjs';
@@ -369,8 +369,14 @@ test('the kill file refuses every post at once, a duplicate too, and is read on 
 
 test('a client id under the routines\' prefix, or that of a tap on a choice, is refused on every other way in: the page, a Shortcut key, the channel\'s reply', async () => {
   assert.equal(ROUTINE_ID_PREFIX, 'routine:');
-  for (const id of ['routine:brief:2026-11-17', 'routine:digest:x', 'routine:', 'routine:x', 'choice:m_question1', 'choice:']) assert.equal(isClientId(id), false, id);
-  for (const id of ['choices:x', 'my-choice:x', 'routines:brief', 'Routine:brief:x', 'a.routine:brief:x', 'page-1', 'r:1']) assert.equal(isClientId(id), true, id);
+  for (const id of ['routine:brief:2026-11-17', 'routine:digest:x', 'routine:', 'routine:x', 'choice:m_question1', 'choice:', 'refused:abcde', 'hour:x:1', 'hour-undo:x:1', 'build-yes:k:1', 'build-no:k:1', 'plan-five:1']) assert.equal(isClientId(id), false, id);
+  // Every id the server makes for a tap of his, from the source: a new one belongs on the list too.
+  for (const [file, n] of [['coming', 2], ['ready', 2], ['chat-store', 1]]) {
+    const made = [...(await readFile(new URL(`../lib/${file}.mjs`, import.meta.url), 'utf8')).matchAll(/clientId: `([^`]*)`/g)].map(m => m[1].replace(/\$\{t\.what\}/, 'yes'));
+    assert.equal(made.length, n, file);
+    for (const id of made) assert.ok(SERVER_ID_PREFIXES.some(p => id.startsWith(p)), id);
+  }
+  for (const id of ['hours:x', 'build:x', 'p_x1_abcdef', 'c_x', 'sc.k.build-yes:1','choices:x', 'my-choice:x', 'routines:brief', 'Routine:brief:x', 'a.routine:brief:x', 'page-1', 'r:1']) assert.equal(isClientId(id), true, id);
   // A Shortcut key's send.
   assert.match(checkSend({ text: 'hi', clientId: 'routine:brief:2026-11-17' }).error, /^clientId must be/);
   assert.equal(checkSend({ text: 'hi', clientId: 'send-1' }).ok, true);

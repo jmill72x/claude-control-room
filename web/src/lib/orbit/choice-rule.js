@@ -8,8 +8,9 @@
 // - one choice, more than six, or one out of its turn;
 // - a choice in a code block or in a quoted line is no choice, and a code block among them ends it;
 // - a choice with no words, or with a character that shows as nothing or is not of our letters;
-// - a bare yes, no or go-ahead as a choice, or a C&P anywhere in one, however it is spelled: he could take
-//   the tap for the OK itself.
+// - a choice that is only a no or a go-ahead ("Do it", not "Do it Tuesday"), or that starts with a yes, or has
+//   no letter and no digit, or a C&P in it in one of its usual spellings (CNP_SAID): he could take the tap for
+//   the OK itself. Both go by lists, so an odd wording gets its button.
 // A question about a step which needs his own words (a commit, a landing, a restart, a release, a deletion, a
 // post, an email, money, access) has its buttons like any other (the owner, 2026-12-27). `namesStep` finds one by a
 // list of words, which misses some, and the page then draws a line that a tap is no OK. Neither is what
@@ -26,7 +27,9 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]
 const OTHER_LETTER = /[^\P{L}\p{Script=Latin}]/u;
 // The words by which the owner says go ahead: C&P as it is typed and dictated, and the rest.
 const CNP = 'c ?(?:&|\\+|and|n) ?p(?![a-z])';
-const OKS = 'yes|yep|yeah|ok|okay|sure|go ahead|go for it|do it|please do|approved?';
+const YES = 'yes|yep|yup|yeah|ok|okay|sure(?!-)';
+const GO = 'go[ -]?ahead|go for it|do it|please do|approved?';
+const OKS = `${YES}|${GO}`;
 // The beginnings of words, but where the end is written out.
 const STEPS = [
   'commit', 'push', 'merg', 'land(?!scap|mark|lord)', 'deploy', 'releas', 'ship', 'publish', 'go(?:es|ing)? live', 'roll(?:s|ed|ing)?[ -]?(?:out|back)',
@@ -38,15 +41,25 @@ const STEPS = [
   'spen[dt]', 'pay(?!load)', 'paid', 'buy', 'bought', 'purchas', 'subscri',
   'approv', 'allow', 'grant', 'permi(?:t|ssion)', 'revok', 'access', 'account', 'setting', 'passw', 'passkey', 'credential', 'token', 'secret', 'log[ -]?in(?![a-z])', 'sign[ -]?in(?![a-z])', 'shar(?:e|ing)',
   'enabl', 'disabl', '(?:turn|switch)(?:s|es|ed|ing)?(?: [a-z]+){0,3} o(?:n|ff)(?![a-z])',
+  // Softer words for go ahead: a wrong hit costs only the line under the buttons.
+  `(?:${GO}|go now|let'?s go|do both|(?:sounds|looks) good|lgtm|my ok(?:ay)?)(?![a-z])`,
   CNP
 ];
 const STEP = new RegExp(`(?<![a-z])(?:(?:un|re|de|auto|pre)-?)?(?:${STEPS.join('|')})`);
-const BARE = new RegExp(`^(?:(?:please|jarvis)[ ,]+)?(?:(?:${OKS})(?![a-z])|(?:no|nope|go|don't|do not|(?:i )?(?:allow(?:ed)?|den(?:y|ied)|confirm(?:ed)?|proceed|agreed?|approve)(?: (?:it|this|that|them|both|all))?)$)`);
-// A C&P anywhere in a choice, looser than CNP: with dots, dashes or a slash in it, and in full words.
-const CNP_SAID = /(?<![a-z])(?:c[ .,'"/-]{0,3}(?:(?:&(?:amp;)?|\+|and|n)[ .,'"/-]{0,3})?p|commit[a-z]{0,4}[ ,]{0,2}(?:(?:it|this|that|them|both|all)[ ,]{0,2})?(?:&(?:amp;)?|\+|and|n|then)[ ,]{0,2}(?:then )?push[a-z]{0,3})(?![a-z])/;
+// A go-ahead as a whole choice, or in front of a comma or a full stop, small words after it or not. A yes says yes whatever follows it.
+const BARE = new RegExp(`^(?:(?:please|jarvis)[ ,]+)?(?:(?:${YES})(?![a-z])|(?:(?:i )?(?:${GO})(?: (?:now|please|jarvis|thanks|thank you|it|this|that|them|both|all|the cards?))*(?:$|[,.;:!?])|(?:no|nope|go|don't|do not|(?:i )?(?:allow(?:ed)?|den(?:y|ied)|confirm(?:ed)?|proceed|agreed?)(?: (?:it|this|that|them|both|all))?)$))`);
+// A C&P anywhere in a choice, looser than CNP: with dots, dashes or a slash in it, and in full words, either one first.
+const AND = '(?:&(?:amp;)?|\\+|and|n|then)', EACH = '(?: (?:it|this|that|them|both|all))?';
+const CNP_SAID = new RegExp(`(?<![a-z])(?:${[
+  'c[ .,\'"/-]{0,3}(?:&(?:amp;)?|\\+|and|n)[ .,\'"/-]{0,3}ps?',
+  'c[ .\'"/-]{0,3}p(?![0-9])', // with nothing between them; not "Plan C, P2"
+  `commit[a-z]{0,4}${EACH}[ ,/-]{1,3}(?:${AND}[ ,-]{0,2}){0,2}push[a-z]{0,3}`,
+  `commit[a-z]{0,4}${EACH}(?:&(?:amp;)?|\\+)push[a-z]{0,3}`,
+  `push[a-z]{0,3}${EACH}(?: ?[,/&+-] ?(?:${AND}[ ,-]{1,2})?| ${AND}[ ,-]{1,2})commit[a-z]{0,4}`
+].join('|')})(?![a-z])`);
 
-// Small letters without accents and without Markdown's marks, one space between words.
-const folded = s => s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
+// Small letters without accents and without Markdown's marks, one space between words, any dash a "-".
+const folded = s => s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
 
 // Whether a whole text is a go-ahead and nothing else: "C&P", "Yes, go ahead.", "c and p 1a2b3c4".
 // Any word more, and it is not. The page asks before it sends one as the owner's story.
@@ -122,7 +135,8 @@ function read(text) {
     if (label === '' || HIDDEN.test(words.replace(/[\n\t]/g, ' ')) || OTHER_LETTER.test(words) || next.test(words)) return NONE;
     // As it reads on the page: without a link's address, and for BARE without the marks around it.
     const low = folded(plain(words));
-    if (CNP_SAID.test(low) || BARE.test(folded(label).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))) return NONE;
+    const said = folded(label).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (said === '' || CNP_SAID.test(low) || BARE.test(said)) return NONE;
     step ||= STEP.test(low);
     out.push({ letter, label });
   }

@@ -431,6 +431,23 @@ test("a subagent's meta file comes with its transcript, and a top-level transcri
   assert.deepEqual(out.unreadablePaths, []);
 });
 
+test("a helper's transcript further down under subagents is a helper's too, never the session's own thread", async () => {
+  const root = freshDir();
+  const { project, subagents } = await sessionWithSubagents(root);
+  const deep = join(subagents, 'group-1', 'more');
+  await mkdir(deep, { recursive: true });
+  await writeFile(join(deep, 'agent-a3.jsonl'), JSON.stringify({ type: 'agent-name', agentName: 'Helper', sessionId: 'sess-m' }) + '\n' + metaLine('C', 'sess-m', 30));
+  await writeFile(join(deep, 'agent-a3.meta.json'), JSON.stringify({ agentType: 'builder', description: 'Further down' }));
+  // The name alone makes none: a file called so beside the sessions, and one with another name under subagents.
+  await writeFile(join(project, 'agent-top.jsonl'), metaLine('D', 'sess-t', 40));
+  await writeFile(join(deep, 'notes.jsonl'), metaLine('E', 'sess-n', 50));
+  const out = await collectSessions({ roots: [{ root, surface: 'Code' }] });
+  const byName = Object.fromEntries(out.transcripts.map(t => [t.filePath.split('/').pop(), t]));
+  assert.deepEqual([byName['agent-a3.jsonl'].subagent, byName['agent-a3.jsonl'].meta?.description], [true, 'Further down']);
+  assert.deepEqual([byName['agent-top.jsonl'].subagent, byName['notes.jsonl'].subagent], [false, false]);
+  assert.equal(out.sessionNames.get('sess-m'), 'Lead', 'and it does not name the session');
+});
+
 test('a meta file that does not parse is reported, its transcript still counts, and it is tried again next pass', async () => {
   const root = freshDir();
   const { subagents } = await sessionWithSubagents(root);

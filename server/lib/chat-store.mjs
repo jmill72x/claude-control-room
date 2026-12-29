@@ -95,11 +95,12 @@ const ATTACHMENT_ID = /^[a-f0-9]{32}$/;
 
 export const isMessageId = v => typeof v === 'string' && MESSAGE_ID.test(v);
 // What a sender may name (the page, a Shortcut key, the channel's reply): never an id
-// under the routines' prefix, which only lib/routine-chat.mjs writes, nor one under the prefix of a
-// tap on a choice, which only lib/chat-choices.mjs writes: a message stored under it first would
-// take the tap's place.
+// under the routines' prefix, which only lib/routine-chat.mjs writes, nor one under a prefix this server
+// gives a message for a tap: a choice (lib/chat-choices.mjs), Ask me again (below), Not for an hour and its
+// Undo (lib/coming.mjs), the ready list (lib/ready.mjs). A message stored under one first would take the tap's place.
 export const CHOICE_ID_PREFIX = 'choice:';
-export const isClientId = v => typeof v === 'string' && CLIENT_ID.test(v) && ![ROUTINE_ID_PREFIX, CHOICE_ID_PREFIX].some(p => v.startsWith(p));
+export const SERVER_ID_PREFIXES = Object.freeze([ROUTINE_ID_PREFIX, CHOICE_ID_PREFIX, 'refused:', 'hour:', 'hour-undo:', 'build-yes:', 'build-no:', 'plan-five:']);
+export const isClientId = v => typeof v === 'string' && CLIENT_ID.test(v) && !SERVER_ID_PREFIXES.some(p => v.startsWith(p));
 export const isRequestId = v => typeof v === 'string' && REQUEST_ID.test(v);
 export const isAttachmentId = v => typeof v === 'string' && ATTACHMENT_ID.test(v);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);

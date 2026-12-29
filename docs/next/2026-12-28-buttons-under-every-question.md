@@ -25,7 +25,7 @@ What to say to Jeff: whenever Jarvis asks with (a), (b), (c), the buttons come u
 
 **Left**
 
-- `refused:`, `hour:`, `hour-undo:`, `build-yes:`, `build-no:` and `plan-five:` are ids the server makes for its own messages too, and are not reserved. Not looked into.
+- The review's four lows are closed in [the round after](2026-12-28-button-lows.md), which also changes the lists above.
 - The lists miss words, in both directions. A miss in `STEPS` costs only the line under the buttons. A go-ahead that `BARE` misses gets a button, and what then holds is the line in front of the tap.
 
 **Checked.** Server suite: the same 81 failures in the sandbox as main, by name. Web suite: all 1,911 pass. Deliberate breakages: 21 of 21 caught. A real page over the real routes at 390 px, light and dark: buttons and the line under an account, an install, a landing and a setting, none under a yes, a go-ahead or a C&P, and a tap that went. The real `server.mjs` on scratch: a tap on an install question reached a stand-in for the channel with the whole line in front.

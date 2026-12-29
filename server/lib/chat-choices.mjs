@@ -169,9 +169,10 @@ export function createChoices({ store, on = () => true, paired = () => true, now
   }
 
   // `composedAt` is the time as the device sent it, which a copy of the same request has too. `late`: it took too
-  // long to get here; it is refused, and counts as a tap all the same.
+  // long to get here; it is refused, and counts as a tap all the same. (Not a copy of the one that waits:
+  // that one came in time and still goes, so "too late" would be untrue.)
   function take({ message, letter, shown, tappedAt, composedAt = tappedAt, device, deviceId, late = false }) {
-    if (!late && tap !== null && tap.message === message && tap.letter === letter) return { ok: true, same: true };
+    if (tap !== null && tap.message === message && tap.letter === letter) return { ok: true, same: true };
     const many = count(deviceId);
     if (many !== null) return many;
     if (late) return { ok: false, why: 'late' };

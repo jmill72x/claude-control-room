@@ -89,16 +89,20 @@ test('a step that needs his own words has its buttons like any other, and is nam
   for (const v of ['Shall I push it?', '(a) Push it', '(a) Push it\n(b) Yes', null]) assert.equal(namesStep(v), false, 'with no buttons there is no line');
 });
 
-test('a choice with a C&P in it, in any spelling, has no buttons for the whole message', () => {
-  for (const s of ['C&P', 'C&P now', 'C&amp;P', 'c & p', 'CNP', 'C and P', 'c+p', 'C.N.P.', 'C-and-P', 'C/P', 'CP', 'C n P', '**C**&**P**', '[C&P](https://x.example/p)', '\uff23\uff06\uff30', 'Yes, C&P', 'Your C&P for both', 'The bench, then C&P it', 'The bench\n  and a C&P', 'Commit and push', 'commit & push both', 'Commit it, then push', 'Committing and pushing', 'Commit both and push']) {
+test('a choice with a C&P in it, in its usual spellings, has no buttons for the whole message', () => {
+  for (const s of ['C\u2013P', 'C\u2014P', 'C\u2011and\u2011P', 'C&Ps', 'Two C&Ps', 'C P', 'C&P2', 'C, and P', 'Commit/push', 'commit, push', 'commit-and-push', 'commit&push', 'Commit and then push', 'commit \u2013 push', 'Commit push', 'Push and commit', 'Push it, and commit', 'push/commit', 'push & commit', 'C&P', 'C&P now', 'C&amp;P', 'c & p', 'CNP', 'C and P', 'c+p', 'C.N.P.', 'C-and-P', 'C/P', 'CP', 'C n P', '**C**&**P**', '[C&P](https://x.example/p)', '\uff23\uff06\uff30', 'Yes, C&P', 'Your C&P for both', 'The bench, then C&P it', 'The bench\n  and a C&P', 'Commit and push', 'commit & push both', 'Commit it, then push', 'Committing and pushing', 'Commit both and push']) {
     assert.equal(letters(`(a) ${s}\n(b) By the pond`), '', s);
     assert.equal(letters(`Which?\n(a) By the pond\n(b) ${s}`), '', s);
   }
-  for (const s of ['A cup of tea', 'Map the beds', 'Crop it', 'The mcp file', 'Cape and path', 'Commit it', 'Push the bench back']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), 'ab', s);
+  for (const s of ['A cup of tea', 'Map the beds', 'Crop it', 'The mcp file', 'Cape and path', 'Commit it', 'Push the bench back', 'Plan C, P2 later', 'Plan C P2', 'Vitamin C, P and K', 'Push commits tonight', 'Commit the push script']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), 'ab', s);
 });
 
 test('no Yes and No, and nothing that shows as nothing or is written with other letters', () => {
-  for (const s of ['Yes', 'yes, all of it', 'No', 'No.', 'Nope', 'OK', 'Okay, do that', 'Sure', 'Go ahead', 'Do it', '**Yes**', '"Yes"', '\u2705 Yes', 'Yes \u2705', 'Please go ahead', 'Jarvis, do it', 'Approve', 'Approve the card', 'I approve', 'Approved', 'Allow', 'Allow it', 'Deny', 'Proceed', 'Confirmed.', 'Agreed']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), '', s);
+  for (const s of ['Yes', 'yes, all of it', 'No', 'No.', 'Nope', 'OK', 'Okay, do that', 'Sure', 'Go ahead', 'Do it', '**Yes**', '"Yes"', '\u2705 Yes', 'Yes \u2705', 'Please go ahead', 'Jarvis, do it', 'Approve', 'Approve the card', 'I approve', 'Approved', 'Allow', 'Allow it', 'Deny', 'Proceed', 'Confirmed.', 'Agreed', 'Go-ahead', 'Go\u2011ahead', 'Goahead', 'Yup', 'Do it now', 'Do it, please', 'Do it. Both.', 'Do it, Tuesday', 'Go for it now', 'Approve it', 'Approve them all', 'Approved, thanks', 'I approved it', '\u2705', '\u2714', '\ud83d\udc4d', '...']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), '', s);
+  // One that says more than go ahead is a choice like any other. The words stay in the list for the line under the buttons.
+  assert.deepEqual(choicesOf('Which day?\n\n(a) Do it Tuesday\n(b) Do it Friday'), [{ letter: 'a', label: 'Do it Tuesday' }, { letter: 'b', label: 'Do it Friday' }]);
+  for (const s of ['Do it Tuesday', 'Do it yourself', 'Approve it later', 'Approved suppliers only', 'Go ahead Tuesday', 'Go now', 'Let\u2019s go', 'Sounds good', 'Looks good', 'Do both', 'You have my OK', 'Please do the wall first']) assert.deepEqual([letters(`(a) ${s}\n(b) By the pond`), namesStep(`(a) ${s}\n(b) By the pond`)], ['ab', true], s);
+  for (const s of ['Sure-footed boots', 'Do items one to four', 'Goats']) assert.deepEqual([letters(`(a) ${s}\n(b) By the pond`), namesStep(`(a) ${s}\n(b) By the pond`)], ['ab', false], s);
   for (const s of ['No change to the wall', 'Allow the south wall', 'Go to the pond', 'Now']) assert.equal(letters(`(a) ${s}\n(b) By the pond`), 'ab', s);
   for (const cp of [0x200b, 0x202e, 0xad, 0x2066, 0xfe0f, 0x3164, 0x7]) assert.equal(letters(`(a) By the ${String.fromCodePoint(cp)}pond\n(b) The wall`), '', cp.toString(16));
   assert.equal(letters(`(a) By the p${String.fromCodePoint(0x43e)}nd\n(b) The wall`), '', 'a letter of another alphabet');
@@ -124,7 +128,7 @@ test('the page has the very same rule, letter for letter, and the server\'s limi
 
 test('a hostile message costs no time', () => {
   const at = performance.now();
-  for (const s of ['('.repeat(32000), '(a) '.repeat(8000), `(a) ${'['.repeat(31000)}\n(b) x`, `(a) ${'a '.repeat(15000)}\n(b) x`, '`'.repeat(32000), `(a) ${' ,'.repeat(15000)}\n(b) x`, '(a) x\n'.repeat(5000), `(a) ${'turn '.repeat(6000)}\n(b) x`, `${'? '.repeat(15000)}\n(a) x\n(b) y`, ...['c ', 'c&', 'commit ', 'commit it,', 'commit,,'].map(w => `(a) ${w.repeat(5000)}\n(b) x`)]) choicesOf(s);
+  for (const s of ['('.repeat(32000), '(a) '.repeat(8000), `(a) ${'['.repeat(31000)}\n(b) x`, `(a) ${'a '.repeat(15000)}\n(b) x`, '`'.repeat(32000), `(a) ${' ,'.repeat(15000)}\n(b) x`, '(a) x\n'.repeat(5000), `(a) ${'turn '.repeat(6000)}\n(b) x`, `${'? '.repeat(15000)}\n(a) x\n(b) y`, ...['c ', 'c&', 'commit ', 'commit it,', 'commit,,', 'commit and ', 'commit-', 'push ', 'push it, ', 'push and ', 'c-', 'c.', 'do it ', 'do it now '].map(w => `(a) ${w.repeat(5000)}\n(b) x`)]) choicesOf(s);
   assert.ok(performance.now() - at < 1000);
 });
 
@@ -271,6 +275,20 @@ test('twenty taps a minute, and Undo always; one line in the log for all that ar
   assert.equal((await e.undo(q)).status, 200, 'the one that waits can be undone');
   e.clock.t += 60e3;
   assert.equal((await e.tap(q, 'a')).status, 200);
+});
+
+test('a copy of the tap that waits, come too late, is answered as that tap: it goes once', async t => {
+  const e = await scene(t);
+  const q = await e.say(ASK);
+  const composedAt = e.clock.t - STALE_SEND_MS + 2000;
+  assert.equal((await e.tap(q, 'b', e.phone, { composedAt })).status, 200);
+  e.clock.t += 7000;
+  const copy = await e.tap(q, 'b', e.phone, { composedAt });
+  assert.deepEqual([copy.status, copy.json.ok, copy.json.choice.tap.letter], [200, true, 'b']);
+  assert.equal((await e.tap(q, 'a', e.phone, { composedAt })).json.error, WHY.late, 'another letter as late is refused');
+  await e.wait(3000);
+  assert.deepEqual(e.sent().map(m => m.text), ['(b)']);
+  assert.notEqual((await e.tap(q, 'b', e.phone, { composedAt })).status, 200, 'and once it went, a copy is a tap that is late');
 });
 
 test('the twenty are each device\'s own, and a tap that came too late is one of them', async t => {

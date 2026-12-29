@@ -433,7 +433,8 @@ drops a verdict for a request that is no longer open.
 
   **Ten minutes is the real bound.** A turn that never posts its `Stop` can read as working that long after its last sign: a lead that hangs or
   was killed, a turn broken off in the terminal, and it may be the same with an API error or a sign-in that lapsed. The other way round, one step of more than ten
-  minutes reads as not working until the next request. After this server starts, nothing shows until the next prompt. To turn it off,
+  minutes reads as not working until the next request. After this server starts, nothing shows until the next prompt with
+  today's hooks, or until the turn's next step with hooks that send `agent_id`. To turn it off,
   set `TURN_ON` in `lib/lead-turn.mjs` to false: the field goes, and the page is as before.
 - **"Bring Jarvis Back", the run sheet, from the page** (board 52ee3f17, 2026-11-19). The
   run sheet for a Jarvis outage is a private claude.ai page; its address is

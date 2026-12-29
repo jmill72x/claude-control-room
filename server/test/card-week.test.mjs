@@ -40,6 +40,25 @@ test('the words, to the letter', () => {
   assert.equal(cardWeekText(FIELDS), TEXT);
   assert.match(cardWeekText({ ...FIELDS, cards: 1, unknown: 0, pairs: [{ ...FIELDS.pairs[1], cards: 1 }] }), /: 1 card in all\. .* The lead, landing: 1 card\.$/);
   assert.match(cardWeekText({ ...FIELDS, cards: 4, unknown: 4, pairs: [] }), /never one to allow\. Who asked for 4 is not known\.$/);
+  assert.equal(cardWeekText({ ...FIELDS, since: '2031-06-13' }), TEXT.replace('20 cards in all.', '20 cards counted. The count of who and what has no day before 2031-06-13, so cards from earlier may be missing.'));
+  for (const since of ['2031-06-07', '2031-06-15', 'KITE', 7]) assert.equal(cardWeekText({ ...FIELDS, since }), null, String(since));
+});
+
+test('a count that began inside the week says from which day it runs, and is whole again the week after', async t => {
+  const w = await world(t, at(10));
+  // Counted by kind alone, as before there were rows: these are in no row.
+  await w.count.note('land');
+  await w.card(13, 2, 'lead', null, 'land');
+  await w.card(14, 1, 'run', 'Builder', 'tests');
+  w.t = at(15, 18);
+  await w.week.pass();
+  assert.deepEqual([w.told[0].cards, w.told[0].from, w.told[0].since], [3, '2031-06-08', '2031-06-13']);
+  assert.match(cardWeekText(w.told[0]), /: 3 cards counted\. The count of who and what has no day before 2031-06-13,/);
+  await w.card(18, 1, 'lead', null, 'land');
+  w.t = at(22, 18);
+  await w.week.pass();
+  assert.deepEqual([w.told[1].cards, w.told[1].since], [1, null]);
+  assert.match(cardWeekText(w.told[1]), /: 1 card in all\./);
 });
 
 test('every step has its words, the ones the page uses for all of an asker\'s cards', async () => {
@@ -69,7 +88,7 @@ test('the seven whole days up to Saturday, the three pairs with the most cards, 
   assert.deepEqual(w.told, [], 'not before six');
   w.t = at(15, 18);
   await w.week.pass();
-  assert.deepEqual(w.told, [{ from: '2031-06-08', to: '2031-06-14', cards: 15, unknown: 4, pairs: [
+  assert.deepEqual(w.told, [{ from: '2031-06-08', to: '2031-06-14', cards: 15, unknown: 4, since: null, pairs: [
     { who: 'run', name: 'Builder', family: 'write', cards: 4, ranOut: 2, minutes: 32 },
     { who: 'lead', name: null, family: 'agent', cards: 3, ranOut: 0, minutes: 90 },
     { who: 'run', name: 'Reviewer', family: 'git-read', cards: 3, ranOut: 0, minutes: 3 }
