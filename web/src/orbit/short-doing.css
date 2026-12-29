@@ -1,0 +1,12 @@
+/* The Board's Doing lane, shorter (ShortDoing.js): the groups' headings and the line above the rest.
+   The page's own tokens, so all of it follows the dark page. */
+.o-doing-h { margin: 6px 4px 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--heading); }
+.o-doing-more { padding: 11px 14px; line-height: 1.45; background: var(--card); }
+.o-doing-more span { min-width: 0; }
+/* It rests by itself (ShortDoing.js). Held with the Board as well, it would count as laid bare after that
+   (usePlace.js) and rest twice as long. */
+.o-board .o-doing .o-doing-more.o-fold-toggle { pointer-events: auto; }
+/* What takes no tap for a moment looks it: the line, and an open card's buttons while its words or its question
+   moved (plain-words.css, ask-here.css). The lane's other buttons, while the Board is held: board-moved.css. */
+.o-doing .o-doing-more[aria-disabled='true'],
+.o-doing .o-card-body:is(:has(.o-here-moved), :has(> .o-plain-moved)) button { opacity: 0.6; }

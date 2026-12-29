@@ -12,3 +12,5 @@
 .o-moved-h { margin: 0; }
 /* The line came, went or changed a moment ago: a tap on its way to a card, a filter or an owner lands on nothing. */
 body:has(.o-moved-fresh) :is(.o-board, .o-boardband) :is(button, a, input, textarea, select, label, [role="button"]) { pointer-events: none; }
+/* And in the Doing lane they look it (short-doing.css). */
+body:has(.o-moved-fresh) .o-doing button:not(.o-doing-more) { opacity: 0.6; }

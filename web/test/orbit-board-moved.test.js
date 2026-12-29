@@ -396,7 +396,7 @@ test('on the page: the line above everything on the Board, the place kept, the t
   const board = src('orbit/Board.jsx'), line1 = src('orbit/BoardMoved.jsx'), hook = src('orbit/useBoardMoved.js'), css = src('orbit/board-moved.css');
   assert.match(board, /<main className="o-wrap o-main o-board">\n {6}\{board\.loaded && <BoardMoved /);
   assert.match(hook, /keepPlace\(\(\) => setDrawn\(\{ loaded: true, view: next \}\)\)/);
-  assert.match(src('orbit/idNames.js'), /export function keepPlace\(change\)/);
+  assert.match(src('orbit/idNames.js'), /export function keepPlace\(change, line = null\)/);
   assert.match(css, /body:has\(\.o-moved-fresh\) :is\(\.o-board, \.o-boardband\) :is\(button, a, input, textarea, select, label, \[role="button"\]\) \{ pointer-events: none; \}/);
   assert.equal(line1.match(/tally\.tapped\('moved'\)/g).length, 1);
   assert.match(line1, /isTrusted\) tally\.tapped\('moved'\); proven\('moved'\); onShow\(\); \}\)\}>Show them</);

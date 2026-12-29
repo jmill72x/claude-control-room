@@ -26,11 +26,15 @@ const BOXES = [
   ['.o-papersheet-text', ['.o-paper-h, .o-paper-md > *, .o-tblbox tr']],
   ['.o-idsheet-in', ['.o-here > .o-here-q ~ *', '.o-here, .o-here *', '.o-idsheet-foot', '.o-idsheet-words']]
 ];
-function markIn(root, lists, from, to) {
+// All of that kind that are in sight, the first one first: a card may go with the change (useShortDoing.js),
+// and then the next one keeps its place.
+function marksIn(root, lists, from, to) {
   const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= from && top < to; };
-  let mark;
-  for (const list of lists) mark ??= [...root.querySelectorAll(list)].find(inSight);
-  return mark;
+  for (const list of lists) {
+    const all = [...root.querySelectorAll(list)].filter(inSight);
+    if (all.length > 0) return all;
+  }
+  return [];
 }
 // A page scrolls by whole pixels or halves, so each name leaves a rest, and twenty of them moved the line by
 // several. So a line that is where the last change left it is brought back to where it was meant to be.
@@ -39,21 +43,35 @@ function placeOf({ el, mark }) {
   const { top } = mark.getBoundingClientRect(), was = places.get(el);
   return was?.mark === mark && Math.abs(was.left - top) < 0.05 ? was.meant : top;
 }
-export function keepPlace(change) { // (a file's name comes in the same way: paperNames.js)
+// Which side of `line` each mark stands on; null when there is no such line on the page.
+function sidesOf(line, marks) {
+  const at = line === null ? null : document.querySelector(line);
+  return marks.map(mark => (at === null ? null : (at.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
+}
+// `line`: the selector of a line that the change may move cards across (useShortDoing.js). One that changed sides goes
+// to its new place without the page, unless it is the card he has open: else the page would run far down after it.
+export function keepPlace(change, line = null) { // (a file's name comes in the same way: paperNames.js)
   const page = document.scrollingElement ?? document.documentElement;
-  const held = [{ el: page, mark: markIn(document, MARKS, 0, window.innerHeight) }];
+  const held = [{ el: page, all: marksIn(document, MARKS, 0, window.innerHeight) }];
   for (const [box, lists] of BOXES) {
     const el = document.querySelector(box);
     if (el === null) continue;
     const { top, bottom } = el.getBoundingClientRect();
-    held.push({ el, mark: markIn(el, lists, top, bottom) });
+    held.push({ el, all: marksIn(el, lists, top, bottom) });
   }
-  const marks = held.filter(h => h.mark !== undefined).map(h => ({ ...h, top: placeOf(h) }));
+  const marks = held.filter(h => h.all.length > 0).map(({ el, all }) => ({ el, all: all.map(mark => ({ mark, top: placeOf({ el, mark }) })) }));
   // A browser that holds the place by itself would do it a second time.
   for (const { el } of marks) el.style.overflowAnchor = 'none';
+  const sides = all => sidesOf(line, all.map(({ mark }) => mark));
+  const were = marks.map(({ all }) => sides(all));
   flushSync(change);
-  for (const { el, mark, top } of marks) {
+  for (const [n, { el, all }] of marks.entries()) {
     if (el === page && atEnd()) continue;
+    const now = sides(all);
+    const crossed = i => were[n][i] !== null && now[i] !== null && were[n][i] !== now[i];
+    const stays = all.find(({ mark }, i) => mark.isConnected && (!crossed(i) || mark.closest('.o-card-open') !== null));
+    if (stays === undefined) continue;
+    const { mark, top } = stays;
     const by = mark.getBoundingClientRect().top - top;
     if (Math.abs(by) >= 1) (el === page ? window : el).scrollBy({ top: by, behavior: 'auto' });
     places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });

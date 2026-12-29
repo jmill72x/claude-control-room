@@ -28,7 +28,7 @@ Many hands write the board between two looks at it. The first thing on the Board
 - **What it does not follow:** the due date, the area, the owner and the marker for agents; and who made a change. Hidden characters and other spaces are no change.
 - **Three things it stays quiet about:** a question put off that comes back on its day, one cleared and then asked again in the same words, and a hidden character that turns the direction of a
   text. (`asked`, the time of a question, is no help: only the kind `word` may have one, and one filled in later would be told as a new question.)
-- **Nothing moves under a finger.** The cards keep their place on the screen while the line comes, grows or goes. For 0.7 s after that nothing on the Board takes a tap, and
+- **Nothing moves under a finger.** The cards keep their place on the screen while the line comes, grows or goes. For 0.7 s after that nothing on the Board takes a tap (in the [Doing lane](a-shorter-doing.md) the buttons are dim meanwhile), and
   an open card's answer box has its own hold besides (`usePlace.js`).
 - **The switch:** `MOVED_ON` in `web/src/lib/orbit/board-moved.js`. False, and the Board is as it was.
 

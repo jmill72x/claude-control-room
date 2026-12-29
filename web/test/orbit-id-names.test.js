@@ -392,8 +392,10 @@ test('his place while names come in: the answer\'s buttons first, then the card,
   assert.ok(js.includes("'.o-wcard:not(dialog *)'"), 'never one of the run, which has its own');
   assert.match(js, /\['dialog \.o-run-body', \[/);
   assert.match(js, /\['\.o-papersheet-text', \[/);
+  // The first one in sight, or the next that is still there after the change.
+  assert.ok(js.includes('all.find(({ mark }, i) => mark.isConnected && ('));
   // What rounding leaves of one name is made good at the next, and never adds up.
-  assert.ok(js.includes('map(h => ({ ...h, top: placeOf(h) }))') && js.includes('places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });'));
+  assert.ok(js.includes('all.map(mark => ({ mark, top: placeOf({ el, mark }) }))') && js.includes('places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });'));
 });
 
 // ---- a copy with a chip in it ----

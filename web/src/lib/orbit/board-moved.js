@@ -277,6 +277,8 @@ export function movedView(base, todos, desk, now, mine = new Set()) {
   const line = `${sinceLook(base.at, now)}: ${parts.join(', ')}.`;
   return { line, items, shape: JSON.stringify([line, ...[...items].map(([id, m]) => [id, m.tags, m.from])]) };
 }
+// The ids of what moved, for the Doing lane (short-doing.js).
+export const movedIds = view => new Set(view?.items.keys() ?? []);
 // What stands there when the cards he is looking at have nothing new left on them.
 export const STILL_SHOWN = 'These are the cards that had moved.';
 

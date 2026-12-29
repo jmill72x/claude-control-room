@@ -22,6 +22,10 @@ import { AskHere } from './AskHere.jsx';
 import { BOARD_ASKS, askCard } from '../lib/orbit/ask-here.js';
 import { BoardMoved, MovedTags } from './BoardMoved.jsx';
 import { useBoardMoved } from './useBoardMoved.js';
+import { ShortDoing } from './ShortDoing.js';
+import './short-doing.css';
+import { useShortDoing } from './useShortDoing.js';
+import { keptOf } from '../lib/orbit/short-doing.js';
 import { CUT, addedIn } from '../lib/orbit/board-moved.js';
 import { EditText, LeftOver } from './EditText.jsx';
 import { useDrafts } from './useDrafts.js';
@@ -409,9 +413,9 @@ function NewItemForm({ areas, items, onAdd, onCancel }) {
 // old doneAt, so it would sit below the eight the lane shows; the box shows it instead.
 const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive', find: 'From Find', archived: 'From the archive', named: 'Linked item' };
 
-function Lane({ id, title, count, children, empty, footer }) {
+function Lane({ id, title, count, children, empty, footer, mark = '' }) {
   return (
-    <section aria-labelledby={id} className="o-lane">
+    <section aria-labelledby={id} className={`o-lane${mark}`}>
       <div className="o-lane-head">
         <h3 id={id} className="o-mono o-lane-title">{title}</h3>
         <span className="o-mono o-lane-count">{count}</span>
@@ -505,6 +509,12 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   // What both changed comes up under Save, and goes: for a moment nothing takes a tap (board-moved.css).
   const shifted = useHeld(JSON.stringify([lost.map(([id]) => id), ...[...drafts.drafts].map(([id, d]) => [id, d.clash.map(c => c.field)]).filter(([, c]) => c.length > 0)]), SETTLE_MS, { first: false });
   const movedOf = t => ({ moved: moved.view?.items.get(String(t.id)) ?? null, tagged: moved.only !== null, ...drafts.of(t.id) });
+  // The Doing lane, shorter (useShortDoing.js). A card he has open, was opened by its address, edits or has
+  // typed an answer in stays in sight.
+  const short = useShortDoing({
+    loaded: board.loaded, doing: items.filter(t => t.lane === 'doing'), whole: filters.owner !== null || filters.priority !== null || moved.only !== null, moved: moved.ids, base: moved.base,
+    kept: keptOf({ openId, focus: archived ? null : focus, edits: drafts.drafts.keys(), answers: answers?.state.drafts ?? {} })
+  });
   const card = (t, where) => (
     <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where} reminders={reminders} answers={answers} now={now} went={went[t.id] === true} {...movedOf(t)}
       open={openId === String(t.id)} onToggle={() => { if (openId !== String(t.id)) answers?.hold(t.id); setOpenId(id => (id === String(t.id) ? null : String(t.id))); }} />
@@ -519,7 +529,7 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
     <main className="o-wrap o-main o-board">
       {board.loaded && <BoardMoved view={moved.view} showing={moved.only !== null} line={moved.line} onAll={moved.showAll} onSeen={onSeen}
         onShow={() => { filters.setOwner(null); filters.setPriority(null); moved.show([...(openId === null ? [] : [openId]), ...drafts.drafts.keys()]); }} />}
-      {shifted && <span className="o-moved-fresh" hidden />}
+      {(shifted || short.shifted) && <span className="o-moved-fresh" hidden />}
       <div className="o-controls">
         <button type="button" className="o-btn o-btn-accent o-new" onClick={() => setForm(true)} disabled={!board.loaded}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
@@ -571,8 +581,8 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
 
       {board.loaded && (
         <div className="o-lanes">
-          <Lane id="o-lane-doing" title="Doing" count={view.doing.length} empty={view.doing.length === 0}>
-            {view.doing.map(t => card(t, 'doing'))}
+          <Lane id="o-lane-doing" title="Doing" count={view.doing.length} empty={view.doing.length === 0} mark=" o-doing">
+            <ShortDoing short={short} doing={view.doing} card={t => card(t, 'doing')} news={moved.view !== null} />
           </Lane>
           <Lane id="o-lane-ideas" title="Ideas" count={view.ideas.total} empty={view.ideas.total === 0}
             footer={view.ideas.more && (

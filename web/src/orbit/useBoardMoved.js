@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { run } from './deviceCheck.js';
 import { keepPlace } from './idNames.js';
 import { HERE_EVENTS } from './useSince.js';
-import { MOVED_KEY, MOVED_ON, QUICK_MS, comeTo, comparable, has, handAt, leaveWith, lookOf, markNow, markText, movedView, ownOf, ownSaved, ownStart, parseMark, withOwn, withoutOwn } from '../lib/orbit/board-moved.js';
+import { MOVED_KEY, MOVED_ON, QUICK_MS, comeTo, comparable, has, handAt, leaveWith, lookOf, markNow, markText, movedIds, movedView, ownOf, ownSaved, ownStart, parseMark, withOwn, withoutOwn } from '../lib/orbit/board-moved.js';
 
 // What moved on the Board since he last looked (lib/orbit/board-moved.js has the rules): this device's
 // mark, when a look begins and ends, and the view the line and the cards are drawn from.
@@ -206,5 +206,7 @@ export function useBoardMoved({ board, desk }) {
   if (only !== null && ids.some(id => !only.has(id))) setOnly(new Set([...only, ...ids]));
 
   // `more`: cards he has something open in, which stay in sight.
-  return { view: drawn.view, line, seen, own, bring, only, show: (more = []) => setOnly(new Set([...ids, ...more])), showAll: () => setOnly(null) };
+  // `ids`: what moved, as it is now, and `base`, when the look that counts from was: for the Doing lane (useShortDoing.js).
+  const news = useMemo(() => movedIds(next), [next]);
+  return { view: drawn.view, ids: news, base: mark?.base.at ?? null, line, seen, own, bring, only, show: (more = []) => setOnly(new Set([...ids, ...more])), showAll: () => setOnly(null) };
 }

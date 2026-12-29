@@ -314,7 +314,8 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   steps were of its own (25, 75 and 150 against a peak of 332), and that hour is ringed.
 - **The Board tab:** the open count, a priority bar and owner chips (tap one to see only
   that agent's items) in the header; then New item, a priority filter and a Priority or
-  Due sort; then Doing, Ideas (the top 8, then "Show all") and Done (the 8 finished most
+  Due sort; then Doing (what moved, asks him or has a date near, the rest
+  under one line: [a shorter Doing](a-shorter-doing.md)), Ideas (the top 8, then "Show all") and Done (the 8 finished most
   recently, then "N older done items are not shown"). A card shows its owner's avatar,
   its title, its priority and its due chip, which keeps the rules above. Opened, it has
   priority chips (P0 to P3, and None), the due date with Clear, Edit text (Title, Detail

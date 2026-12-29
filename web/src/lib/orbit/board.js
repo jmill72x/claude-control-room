@@ -309,8 +309,8 @@ function byDone(a, b) {
 // The `n` items at the top of Done, unfiltered (board-moved.js).
 export const newestDone = (items, n) => items.map((t, order) => ({ t, order, doneAt: t?.doneAt })).filter(x => x.t?.lane === 'done').sort(byDone).slice(0, n).map(x => x.t);
 
-// What each lane shows under the owner and priority filters: Doing in full,
-// Ideas' top 8 unless all are asked for, and Done's 8 finished most recently.
+// What each lane shows under the owner and priority filters: Doing in full
+// (short-doing.js says what of it stands folded), Ideas' top 8 unless all are asked for, and Done's 8 finished most recently.
 // `only`, the ids of the cards that moved (board-moved.js): those alone, and all of them.
 export function boardView(items, { owner = null, priority = null, sort = 'priority', ideasAll = false, roster = null, only = null } = {}) {
   const list = (items ?? []).map((t, order) => ({ ...t, order }));

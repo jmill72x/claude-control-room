@@ -2,4 +2,6 @@
    the panels under it stand as they do above it. */
 .o-unopened { padding: 11px 14px; line-height: 1.45; }
 .o-unopened span { min-width: 0; }
+/* It was moved a moment ago and takes no tap. */
+.o-unopened[aria-disabled='true'] { opacity: 0.6; }
 .o-unopened-panels:not([hidden]) { min-width: 0; display: flex; flex-direction: column; gap: 24px; }
