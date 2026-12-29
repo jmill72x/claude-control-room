@@ -1755,8 +1755,9 @@ if (chatSettings.on && socketsReady) {
     tell: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
     onDiscord: () => lookAtDiscordSwitch(),
     // No event for the lead yet. The keep-building row is looked at at once, so that switching
-    // it off ends a yes then and not at the next pass (Ultron's 12-24 L4).
-    event: async fields => { if (fields?.id === KEEP_ROW) keepBuilding.look(); return { status: 'off' }; },
+    // it off ends a yes then and not at the next pass (Ultron's 12-24 L4). With the release row on,
+    // the script is asked for its card at once, not when a page next asks.
+    event: async fields => { if (fields?.id === KEEP_ROW) keepBuilding.look(); if (fields?.id === 'release' && fields.value === 'on') releaseRun?.lookNow(); return { status: 'off' }; },
     log: line => console.log(oneLine(line))
   });
   // Fire drill (lib/drill.mjs; NEXT §191): on the owner's tap with Face ID this server goes

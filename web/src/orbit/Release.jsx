@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { askNow, leaveTap, startNow, useRelease } from './useRelease.js';
 import { CodeBlock } from './CodeBlock.jsx';
-import { FACE_ARM_MS, LOOK, TAP_WORDS, releaseLine, releaseView } from '../lib/orbit/release.js';
+import { CHECKING, FACE_ARM_MS, LOOK, TAP_WORDS, releaseChecking, releaseLine, releaseView } from '../lib/orbit/release.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { clock } from '../lib/orbit/page.js';
 import { usePlace } from './usePlace.js';
@@ -54,7 +54,7 @@ export function ReleaseCard() {
   const { status, readAt, fresh, tap } = useRelease();
   const v = releaseView(status, { fresh, readAt, clock });
   if (v === null) return tap.error === null ? null : <section className="o-release" aria-label="Release"><p className="o-release-bad" role="alert">{tap.error}</p><div className="o-release-buttons"><button type="button" className="o-btn o-btn-quiet" onClick={leaveTap}>OK</button></div></section>;
-  const { run, ended, still, stillLook, card } = v;
+  const { run, ended, still, stillLook, card, checking } = v;
   return (
     <section className={`o-release${still ? ' o-release-bad' : ended ? ` o-release-${ended.tone}` : ''}`} aria-label="Release">
       {run && (
@@ -93,10 +93,17 @@ export function ReleaseCard() {
           <p className="o-release-sub">Release {card.commit}.</p>
         </div>
       )}
+      {checking && <p className="o-release-line" role="status">{checking}</p>}
       {tap.error && <p className="o-release-bad" role="alert">{tap.error}</p>}
       {v.old && <p className="o-release-sub" role="status">{v.old}</p>}
     </section>
   );
+}
+
+// The same words under the row that turns releases on, where the owner stands when he does.
+export function ReleaseChecking({ className }) {
+  const { status, fresh } = useRelease();
+  return releaseChecking(status, fresh) ? <p className={className} role="status">{CHECKING}</p> : null;
 }
 
 // The line under the Now chip, on every tab, while one runs.

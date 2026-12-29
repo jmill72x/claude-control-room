@@ -14,6 +14,10 @@ commit id) that the script answers with a card. No offer, no switch: no card and
 both with `--card` alone, which moves nothing: a run that was cut off is asked about, and so is a release that still holds
 Restart Jarvis (below). A script that others can write is never run.
 
+As the switch goes on, the server asks the script at once and the page asks the server at once, then every few seconds until there
+is an answer. Until then the row in Switches and Needs you say **Checking the release**. On a page that is open on another
+device it takes up to five minutes, or until that page comes back into view.
+
 **What the card says of the time.** How long the *last* release's tests took, by the tool's own log, and that this one's may take longer: a release
 can add tests. The script ends tests that are not done after 60 minutes, and then nothing moves; the card says that too, and again while they run, until
 the run counts as stuck (75 minutes): it did not stop then. A release that is only finished runs no tests, and no time is named for it: its test start alone may take half an hour.

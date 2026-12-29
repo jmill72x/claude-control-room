@@ -21,6 +21,10 @@ export function loadRelease() {
   return loading;
 }
 
+// Right after its switch changed: a request already on its way may have been answered from before
+// that, so its answer is waited for and another one follows. The pace does the rest.
+export const askReleaseAgain = () => (loading ?? Promise.resolve()).then(loadRelease);
+
 const wordsOf = err => (err?.status ? String(err.message) : null);
 
 // The first tap: the Mac looks once more, and the challenge comes back.
@@ -63,7 +67,8 @@ export const leaveTap = () => { if (state.tap.step === 'face' || state.tap.step 
 export const useRelease = () => useSyncExternalStore(subscribe, () => state);
 
 // Once, in the app's shell: at the start, whenever the page comes back into view, every few
-// seconds while one runs, and seldom while the feature is off.
+// seconds while one runs or is being checked, and seldom while the feature is off. The switch that
+// turns it on asks by itself (Switches.jsx, askReleaseAgain).
 export function useReleaseWatch() {
   const s = useRelease();
   useEffect(() => {

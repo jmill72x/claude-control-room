@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { codeView } from '../src/lib/orbit/copy.js';
-import { BUTTONS, CODE_WORDS, FACE_MS, HOLD_WORDS, LOOK, POLL_MS, TAP_WORDS, holdWords, idleTap, paceOf, releaseLine, releaseView, reviewWords, tapNow } from '../src/lib/orbit/release.js';
+import { BUTTONS, CHECKING, CODE_WORDS, FACE_MS, HOLD_WORDS, LOOK, POLL_MS, TAP_WORDS, holdWords, idleTap, paceOf, releaseChecking, releaseLine, releaseView, reviewWords, tapNow } from '../src/lib/orbit/release.js';
 import { CODES, HOLD_WORDS as SERVER_HOLDS, OUTCOMES } from '../../server/lib/release-text.mjs';
 import { STEPS } from '../../server/lib/release-card.mjs';
 
@@ -17,10 +17,51 @@ const words = v => JSON.stringify(v);
 const src = p => readFile(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
 test('off, not read yet, or nothing to say: nothing is drawn, on any tab', () => {
-  for (const v of [null, undefined, 'x', {}, s({ on: false }), s({ card: null }), s({ card: null, checking: true })]) {
+  for (const v of [null, undefined, 'x', {}, s({ on: false }), s({ card: null })]) {
     assert.equal(releaseView(v), null, words(v));
     assert.equal(releaseLine(v), null);
   }
+});
+
+test('while the server looks: one line, only by an answer that is not old, and never beside a card or a run', () => {
+  const v = releaseView(s({ card: null, checking: true }));
+  assert.deepEqual([v.kind, v.checking, v.card, v.run, v.ended, v.still, v.old], ['card', 'Checking the release', null, null, null, null, null]);
+  assert.equal(v.checking, CHECKING);
+  assert.equal(releaseView(s({ card: null, checking: true }), { fresh: false }), null, 'an old answer does not say what goes on now');
+  assert.equal(releaseView(s({ checking: true })).checking, null, 'a card that is there is not hidden or doubted');
+  assert.equal(releaseView(s({ card: null, checking: true, run: run() })).checking, null);
+  const both = releaseView(s({ card: null, checking: true, ended: ended() }));
+  assert.deepEqual([both.checking, both.ended.title], [CHECKING, 'In place, and its test start passed.'], 'under what the last one left');
+  assert.deepEqual([null, s({ on: false, card: null, checking: true }), s({ card: null })].map(x => releaseChecking(x, true)), [false, false, false]);
+  assert.equal(paceOf(s({ card: null, checking: true }), true), POLL_MS.busy, 'and the page asks every few seconds until then');
+});
+
+test('the switch asks at once, and again after a request that was on its way already', async t => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const waiting = [];
+  globalThis.fetch = url => new Promise(ok => { waiting.push(body => ok({ ok: true, json: async () => body })); assert.equal(url, '/api/release'); });
+  const { askReleaseAgain, loadRelease } = await import('../src/orbit/useRelease.js');
+  const turn = () => new Promise(ok => setTimeout(ok, 0));
+  // Idle: asked at once.
+  const first = askReleaseAgain();
+  await turn();
+  assert.equal(waiting.length, 1);
+  waiting[0](s({ card: null, checking: true }));
+  await first;
+  // One from before the change is under way: its answer doesn't count as the new one.
+  loadRelease();
+  const again = askReleaseAgain();
+  await turn();
+  assert.equal(waiting.length, 2);
+  waiting[1](s({ on: false, card: null }));
+  await turn(); await turn();
+  assert.equal(waiting.length, 3, 'and another one follows');
+  waiting[2](s());
+  await again;
+  const sw = await src('orbit/Switches.jsx');
+  assert.match(sw, /finally \{[^}]*if \(row\.id === 'release'\) askReleaseAgain\(\);\s*\}/);
+  assert.match(sw, /row\.id === 'release' && row\.value === 'on' && <ReleaseChecking /);
 });
 
 test('the card says what is in the release, the review, how long, and what it takes away', () => {

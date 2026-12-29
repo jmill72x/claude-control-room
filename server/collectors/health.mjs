@@ -4,7 +4,7 @@ import { open, stat, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { PYTHON, pythonArgs, programEnv } from '../lib/program-check.mjs';
 import {
-  parseJobStatus, overlayCrons, buildJobs, jobVerdict, parseLaunchctlPrint, findSession,
+  parseJobStatus, overlayCrons, buildJobs, jobVerdict, createRunWatch, parseLaunchctlPrint, findSession,
   sessionView, selfView, launchdView, piView, stampDown, PI_LOG_FRESH_MS
 } from '../lib/health.mjs';
 
@@ -143,6 +143,9 @@ export function createHealth({
 }) {
   let firstDone = false;
   let answer = null;
+  // Which failure a running job's exit code is of (lib/health.mjs, createRunWatch). Every reader
+  // of `answer` gets the entries it settled, so the crons panel and the Jobs list agree.
+  const runs = createRunWatch();
   // Settled once the first collect has asked job-status, answered or not. The
   // crons collector starts beside it, and its overlay without an answer has no
   // `lastRunAt`, so an acknowledged failure (matched by that time) read as
@@ -164,7 +167,8 @@ export function createHealth({
       return null;
     }
     try {
-      answer = { ...parseJobStatus(await jobStatus(settings.jobStatus)), receivedAt: at };
+      const said = parseJobStatus(await jobStatus(settings.jobStatus));
+      answer = { ...said, jobs: runs.settle(said.jobs, said.generatedAt, at), receivedAt: at };
       note(null);
       return null;
     } catch (err) {

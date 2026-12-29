@@ -657,5 +657,7 @@ export function createRelease({
     return { on: true, run: null, ended, still, card, holds: card === null ? [] : holds(c), checking: e?.checking === true || (offer !== null && known === null) };
   }
 
-  return { load, pass, view, fresh, start, running, mayRun, restartHold, holds, on, there: hasScript, looked: () => asking ?? queue };
+  // `lookNow`: the look a page's reading would ask for, at once (the switch just went on). It asks
+  // the script for the card and nothing else, by the same rules: switched on, an offer, none running.
+  return { load, pass, view, lookNow: refresh, fresh, start, running, mayRun, restartHold, holds, on, there: hasScript, looked: () => asking ?? queue };
 }

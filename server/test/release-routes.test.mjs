@@ -262,11 +262,12 @@ test('server.mjs: the release is made with the pinned places, this server\'s own
     [/releasing: \(\) => restartHooks\.releasing\(\),/, 'and asks for it'],
     [/setInterval\(\(\) => \{ releaseRun\.pass\(\)\.catch\([^\n]*\}, RELEASE_PASS_MS\)\.unref\(\);/, 'watched'],
     [/const releaseRoutes = createReleaseRoutes\(\{ release: releaseRun, stepUp, devices: chatDevices, onEvent: chatEvents,/, 'the chat\'s Face ID and devices'],
+    [/event: async fields => \{[^\n]*if \(fields\?\.id === 'release' && fields\.value === 'on'\) releaseRun\?\.lookNow\(\);/, 'looked at as its switch goes on'],
     [/release: \(\) => releaseRun\?\.there\(\) === true/, 'the row is only there with the script'],
     [/title: 'JarvisOS', message, ntfyTitle: NTFY\.release, priority: 'high' \}\)/, 'one push, in fixed words']
   ];
   for (const [re, what] of wired) assert.match(src, re, what);
-  assert.deepEqual([...src.matchAll(/\breleaseRun\??\.(\w+)\(/g)].map(m => m[1]).filter(n => !['running', 'mayRun', 'restartHold', 'there', 'on', 'load', 'pass'].includes(n)), [], 'server.mjs starts none');
+  assert.deepEqual([...src.matchAll(/\breleaseRun\??\.(\w+)\(/g)].map(m => m[1]).filter(n => !['running', 'mayRun', 'restartHold', 'there', 'on', 'load', 'pass', 'lookNow'].includes(n)), [], 'server.mjs starts none');
   const callers = [];
   const lib = new URL('../lib/', import.meta.url);
   for (const name of await readdir(lib)) if (name.endsWith('.mjs') && /\brelease\.start\(/.test(code(await readFile(new URL(name, lib), 'utf8')))) callers.push(name);

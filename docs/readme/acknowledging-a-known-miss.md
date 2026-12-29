@@ -8,7 +8,8 @@ be "wait". The design is `docs/design/2026-11-10-jarvis-os-home.md`, section 6.
 
 An ack covers **one instance of one condition**: the alert's `key` plus `since` (a
 cron's `lastRunAt`, a service's `downSince`), both taken from the alert's own source,
-never from the caller. If the job runs again and fails again, `since` moves and the
+never from the caller. While the job runs again, its failure keeps the time it had
+([a job that is running](a-job-that-is-running.md)), so the ack holds until the run has ended. If the job runs again and fails again, `since` moves and the
 alert is red again. `ok` stays `false` and `state` stays `failed` throughout; the page
 sets the row aside in grey instead of painting it green. Only `cron`, `service` and
 `local` alerts can be acked (a local script's alert: its `since` is when it was taken, so

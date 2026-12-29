@@ -29,6 +29,7 @@ import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 import { readGate } from './usage-gate.mjs';
+import { failedSince } from './health.mjs';
 import { sessionsMayHideRun, RUN_KINDS } from './live-agents.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -233,7 +234,7 @@ export function jobHits({ crons, jobs = new Map(), now, jobNames = {}, excludeKe
     const st = next.get(h) ?? { failing: false, lastRun: null, runs: [] };
     const held = finite(c.holdUntil) && c.holdUntil > now;
     if (c.ok === false && !held) {
-      const run = finite(c.lastRunAt) ? c.lastRunAt : null;
+      const run = finite(failedSince(c)) ? failedSince(c) : null;
       let fresh;
       if (run === null) fresh = !st.failing;
       else if (st.lastRun === null) fresh = !st.failing;

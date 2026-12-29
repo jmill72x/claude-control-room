@@ -30,7 +30,7 @@ import { randomBytes } from 'node:crypto';
 import { sameSince, makeAck } from './acks.mjs';
 import { oneLine } from './chat-events.mjs';
 import { NTFY } from './ntfy-note.mjs';
-import { parseLaunchctlPrint, LAUNCHD_LABEL } from './health.mjs';
+import { parseLaunchctlPrint, failedSince, LAUNCHD_LABEL } from './health.mjs';
 import {
   CATALOG, loadCatalog, toolsFor, capStop, targetName, CLOSING, CLASS_WORDS, WHY_WORDS, t2ActsToday,
   PROPOSAL_MS, QUIET_FROM_HOUR, QUIET_UNTIL_HOUR, PER_TARGET_DAY, PER_DAY
@@ -354,11 +354,11 @@ export function createMissedRunLoops({
       if (action === ACK) {
         const cron = lastCrons.get(p.label) ?? null;
         // Without the job's instance and next run, "until its next run" means nothing (L2).
-        if (!Number.isFinite(cron?.lastRunAt) || !Number.isFinite(cron?.nextRunAt)) {
+        if (!Number.isFinite(failedSince(cron)) || !Number.isFinite(cron?.nextRunAt)) {
           back();
           return { status: 409, error: "its next run isn't known; ack it from the alert", name };
         }
-        const made = makeAck({ kind: 'cron', key: `cron:launchd:${p.label}`, since: cron?.lastRunAt, nextRunAt: cron?.nextRunAt }, { by: 'heal', note: ACK_NOTE }, at);
+        const made = makeAck({ kind: 'cron', key: `cron:launchd:${p.label}`, since: failedSince(cron), nextRunAt: cron?.nextRunAt }, { by: 'heal', note: ACK_NOTE }, at);
         if (!made.ok) { back(); return { status: 409, error: made.error, name }; }
         try {
           await ledger.append(lineOf(p, ACK, 'T2', 'acked', 'acked', at, { by, until: made.value.until }));

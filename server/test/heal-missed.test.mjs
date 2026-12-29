@@ -416,6 +416,15 @@ test('Ack until its next run acks the instance by heal until the next run plus 2
   }
 });
 
+test('acked while the job runs, the ack is for the failure the alert has, not for the time the run began', async t => {
+  const env = await setup();
+  t.after(env.done);
+  await env.runner.scan();
+  await env.runner.pass(crons({ lastRunAt: NOW, failedAt: SINCE }));
+  assert.equal((await env.runner.approve(env.card().id, ACK, 'iPad')).status, 200);
+  assert.equal(env.acks[0].made.since, SINCE);
+});
+
 test('an ack that cannot be saved writes its line and pages', async t => {
   const env = await setup();
   t.after(env.done);

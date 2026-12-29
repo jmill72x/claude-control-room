@@ -1,4 +1,5 @@
 import { needsYouAlerts } from './needs-you.mjs';
+import { failedSince } from './health.mjs';
 import { basisWords } from './pace.mjs';
 import { gateAlert, staleAlert, GATE_WORDS, NO_ALL_MODELS_KEY, NO_SESSION_KEY } from './usage-gate.mjs';
 
@@ -57,12 +58,13 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
       if (cron?.ok === false) {
         // `since` and `nextRunAt` are for an acknowledgement (lib/acks.mjs): the
         // instance of this failure, and when the job should next run. Only the
-        // job-status overlay knows `lastRunAt`; without it the instance is unknown.
+        // job-status overlay knows it (lib/health.mjs, failedSince: a running job keeps the
+        // time its failure had); without the overlay the instance is unknown.
         alerts.push({
           text: `${cron.name} cron ${cron.last ?? 'failed'}`,
           kind: 'cron',
           key: `cron:${source}:${cron.label ?? cron.name}`,
-          since: Number.isFinite(cron.lastRunAt) ? cron.lastRunAt : null,
+          since: Number.isFinite(failedSince(cron)) ? failedSince(cron) : null,
           // The exit code as a number, for the event's words (lib/events.mjs); never `last`.
           exit: Number.isInteger(cron.exit) ? cron.exit : null,
           // launchd's own last exit code, a clean 0 kept and null for a run that a signal ended,

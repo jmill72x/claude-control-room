@@ -155,14 +155,67 @@ export function failedRunOf(entry) {
 // One job's verdict. A job that is OK but has never exited and never written
 // its log hasn't had its first run, which is not a failure. `lastRunAt` is when
 // its log was last written, which is when it last ran as far as anyone can tell.
+const writtenAt = (entry, generatedAt) => (entry.logAgeHours !== null && Number.isFinite(generatedAt)
+  ? Math.round(generatedAt - entry.logAgeHours * HOUR)
+  : null);
 export function jobVerdict(entry, generatedAt) {
-  const lastRunAt = entry.logAgeHours !== null && Number.isFinite(generatedAt)
-    ? Math.round(generatedAt - entry.logAgeHours * HOUR)
-    : null;
+  const lastRunAt = writtenAt(entry, generatedAt);
+  if (entry.held === true) return { state: 'held', reason: HELD_REASON, lastRunAt };
   if (!entry.ok) return { state: 'failed', reason: entry.reason ?? 'not OK, with no reason given', lastRunAt };
   const neverRan = entry.lastExit === null && entry.logAgeHours === null;
   return { state: neverRan ? 'new' : 'ok', reason: null, lastRunAt };
 }
+
+// ---- a job that is running now ----
+//
+// launchd gives the last exit code of the run that ENDED, so while a job runs its code is the
+// run before's, but its log is already this run's. Read together in the middle of a run, an old
+// failure looked like a new one at this minute: an event went out for a job that then ended
+// clean, and the owner's acknowledgement, matched by that time, no longer held. The watch keeps
+// each job's last failure by its run number (failedRunOf) and, while the next run goes, says
+// which failure the exit code is of:
+//   the same number   that failure, from the time it had (`failedAt`): nothing new, and an
+//                     acknowledgement goes on holding;
+//   another number,   a run ended with it since the last look: a new failure, told at once,
+//   or none failed    though the next run is already going;
+//   none on record    this server started in the middle of the run, so nobody can say whether
+//                     that failure is new: `held`, no failure until the run has ended.
+// Neither lasts past STILL_RUNNING_MS from the first look that saw the run going. Then the job
+// is failed, as of that look, in words that say it is still running, so an acknowledgement of
+// the old failure doesn't cover it. In memory only: a restart of this server begins the time again.
+// A job red for its log's age, alone or as well, is never held.
+export const STILL_RUNNING_MS = 2 * HOUR;
+export const HELD_REASON = 'running now; the run before it failed';
+const LONG_WORDS = `still running after ${STILL_RUNNING_MS / HOUR} h`;
+const NOT_FAILED = 'none';
+const EXIT_ONLY = /^last exit code -?\d+$/;
+export function createRunWatch() {
+  const seen = new Map(); // label -> { run, since, from }: `since` undefined is a failure of no known time
+  function one(e, generatedAt, at) {
+    if (e.ok || e.lastExit === null || e.lastExit === 0) {
+      // With no state launchd said nothing this time: what was known stays.
+      if (e.state !== null) seen.set(e.label, { run: NOT_FAILED, from: null });
+      return e;
+    }
+    const run = failedRunOf(e);
+    if (e.state !== 'running') {
+      seen.set(e.label, { run, since: writtenAt(e, generatedAt), from: null });
+      return e;
+    }
+    const was = seen.get(e.label);
+    const m = was === undefined ? { run, since: undefined, from: at }
+      : was.run !== run ? { run, since: writtenAt(e, generatedAt), from: at }
+        : { ...was, from: was.from ?? at };
+    seen.set(e.label, m);
+    if (at - m.from >= STILL_RUNNING_MS) return { ...e, failedAt: m.from, long: true, reason: `${e.reason ?? 'not OK'}; ${LONG_WORDS}` };
+    if (m.since !== undefined) return { ...e, failedAt: m.since };
+    return EXIT_ONLY.test(e.reason ?? '') ? { ...e, held: true } : e;
+  }
+  return { settle: (jobs, generatedAt, at) => jobs.map(e => one(e, generatedAt, at)) };
+}
+// When a crons row's failure began, for whatever tells one failure from the next (the alert, an
+// acknowledgement, the count of failed runs): `lastRunAt` unless the job is running now.
+export const failedSince = c => (c !== null && typeof c === 'object' && Object.hasOwn(c, 'failedAt') ? c.failedAt : c?.lastRunAt);
 
 // job-status's log-age clause (jarvis/status.py, _job), when it is the whole reason.
 const LOG_AGE_ONLY = /^log last written \d+(?:\.\d+)? h ago, more than the \d+(?:\.\d+)? h expected$/;
@@ -180,6 +233,7 @@ export function staleLogOnly(entry) {
 // The crons panel's short word for a failed job, which the mod shows as it
 // always has.
 function failedWord(entry) {
+  if (entry.long === true) return `S${LONG_WORDS.slice(1)} · the run before failed (${entry.lastExit})`;
   if (entry.lastExit !== null && entry.lastExit !== 0) return `Failed · ${entry.lastExit}`;
   if (entry.state === 'not loaded') return 'Not loaded';
   if (entry.logAgeHours !== null && entry.maxAgeHours !== null && entry.logAgeHours > entry.maxAgeHours) {
@@ -202,8 +256,9 @@ export function overlayCrons(crons, answer, now) {
     const entry = byLabel.get(c?.label);
     if (!entry) return c;
     const v = jobVerdict(entry, answer.generatedAt);
-    const state = v.state === 'new' ? 'never' : v.state;
-    const last = state === 'failed' ? failedWord(entry) : state === 'never' ? 'Not yet run' : 'OK';
+    // `quiet` is the state every reader takes as neither failed nor known to be OK.
+    const state = v.state === 'new' ? 'never' : v.state === 'held' ? 'quiet' : v.state;
+    const last = state === 'failed' ? failedWord(entry) : state === 'never' ? 'Not yet run' : state === 'quiet' ? 'Running' : 'OK';
     const exit = state === 'failed' && Number.isInteger(entry.lastExit) && entry.lastExit !== 0 ? entry.lastExit : null;
     // The same number on both kinds of row: `failedRun` goes on to the alert, `endedRun` tells
     // "that failure is over" from a next run that has only started (board d6cc41df).
@@ -211,6 +266,7 @@ export function overlayCrons(crons, answer, now) {
     // `lastExit` is launchd's as job-status gave it, null included: a job that reads as OK with
     // none was loaded again, or a signal ended its newest run (lib/findings.mjs, subjectReads).
     const out = { ...c, ok: state !== 'failed', state, last, exit, lastExit: entry.lastExit, lastRunAt: v.lastRunAt, ...(run === null ? {} : { [state === 'failed' ? 'failedRun' : 'endedRun']: run }) };
+    if (state === 'failed' && Object.hasOwn(entry, 'failedAt')) out.failedAt = entry.failedAt;
     // For the heal runner (lib/heal-runner.mjs), which may find it only quiet, and for
     // how long (its quiet ceiling is 4 times this allowance: lib/heal.mjs).
     if (state === 'failed' && staleLogOnly(entry)) {
@@ -241,7 +297,7 @@ export function buildJobs({ settings, answer, error = null, crons = [], jobNames
     return {
       name: jobDisplayName(j.label, jobNames),
       schedule: typeof schedules.get(j.label) === 'string' ? schedules.get(j.label) : null,
-      state: quiet ? 'quiet' : v.state,
+      state: quiet || v.state === 'held' ? 'quiet' : v.state,
       reason: quiet ? QUIET_REASON : v.reason
     };
   });

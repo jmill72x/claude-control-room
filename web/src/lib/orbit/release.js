@@ -30,6 +30,8 @@ export const HOLD_WORDS = Object.freeze({
   tries: 'This release was started twice already. Ask Jarvis to look at it.',
   day: 'Three releases were started in the last day. The next can start tomorrow.'
 });
+// While the server asks the script what there is to release, and has no card to show yet.
+export const CHECKING = 'Checking the release';
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 export function holdWords(h) {
   if (h?.key === 'runs' && Number.isInteger(h.n) && h.n > 0) return h.n === 1 ? '1 agent run is going. It can start when it ends.' : `${h.n} agent runs are going. It can start when they end.`;
@@ -180,21 +182,25 @@ function runPart(r) {
   };
 }
 
+// Whether that look is under way, by an answer that is not old: an old one can't say "now".
+export const releaseChecking = (s, fresh) => fresh === true && isObject(s) && s.on === true && !isObject(s.run) && !isObject(s.card) && s.checking === true;
+
 // Everything the card draws, or null for nothing. `s` is the server's last answer and `fresh`
 // whether the last request was answered: an old answer is said to be one, and has no button.
 export function releaseView(s, { fresh = true, readAt = null, clock = () => '' } = {}) {
   if (!isObject(s)) return null;
   const old = fresh ? null : `JarvisOS can't be reached. This is from ${readAt === null ? 'before' : clock(readAt)}.`;
-  if (isObject(s.run)) return { kind: 'run', run: runPart(s.run), ended: null, still: null, stillLook: false, card: null, old };
+  if (isObject(s.run)) return { kind: 'run', run: runPart(s.run), ended: null, still: null, stillLook: false, card: null, checking: null, old };
   if (s.on !== true) return null;
   const still = stillPart(s.still), stillLook = still !== null && LOOK_FOR.includes(s.still.outcome);
   // The command stands once, beside the first of the two that asks for it.
   const part = endedPart(s.ended), ended = part !== null && stillLook ? { ...part, look: false } : part;
   const holds = Array.isArray(s.holds) ? s.holds : [];
   const card = isObject(s.card) ? cardPart(s.card, holds, { approver: s.approver === true, passkey: s.passkey === true }) : null;
-  if (card === null && ended === null && still === null) return null;
+  const checking = releaseChecking(s, fresh) ? CHECKING : null;
+  if (card === null && ended === null && still === null && checking === null) return null;
   // One that stopped with nothing moved and has no card: only the ending is left to say.
-  return { kind: 'card', run: null, ended, still, stillLook, card: card === null ? null : { ...card, can: card.can && fresh }, old };
+  return { kind: 'card', run: null, ended, still, stillLook, card: card === null ? null : { ...card, can: card.can && fresh }, checking, old };
 }
 
 // The line in the band on every tab while one runs; nothing otherwise.

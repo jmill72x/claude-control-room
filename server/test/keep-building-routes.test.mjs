@@ -418,7 +418,7 @@ test('server.mjs: one yes, its file beside the sockets, read with the chat off t
   assert.deepEqual([...src.matchAll(/\bkeepBuilding\??\.(\w+)\(/g)].map(m => m[1]).sort(), ['load', 'look', 'pass'], 'server.mjs gives none');
   // Switching its row off is looked at at once, not at the next pass (L4): the Switches routes
   // call this after each saved change of a row that is not the Discord one.
-  assert.match(src, /onDiscord: \(\) => lookAtDiscordSwitch\(\),\n(?:\s*\/\/[^\n]*\n)*\s*event: async fields => \{ if \(fields\?\.id === KEEP_ROW\) keepBuilding\.look\(\); return \{ status: 'off' \}; \},/);
+  assert.match(src, /onDiscord: \(\) => lookAtDiscordSwitch\(\),\n(?:\s*\/\/[^\n]*\n)*\s*event: async fields => \{ if \(fields\?\.id === KEEP_ROW\) keepBuilding\.look\(\); if \(fields\?\.id === 'release' && fields\.value === 'on'\) releaseRun\?\.lookNow\(\); return \{ status: 'off' \}; \},/);
   assert.match(NTFY.keepStuck, /^[A-Z][A-Za-z -]{2,40}$/);
   // The row's default is no line of server.mjs's or config's: the switch list forces it.
   assert.doesNotMatch(src, /keep:\s*'on'/);

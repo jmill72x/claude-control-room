@@ -9,6 +9,8 @@ import { deviceWord, hand, useHand } from './inHand.js';
 import { latestReads } from '../lib/orbit/latest.js';
 import { RecoverButton, useLastRestart, useRestarting } from './Recover.jsx';
 import { StartAsk, StartBack } from './StartAsk.jsx';
+import { ReleaseChecking } from './Release.jsx';
+import { askReleaseAgain } from './useRelease.js';
 import './switches.css';
 
 // Switches, in Chat's settings ("single pane" build 32; src/lib/orbit/switches.js has the
@@ -67,6 +69,8 @@ export function Switches() {
     } finally {
       setAsking(null);
       setBusy(null);
+      // Also after a change whose answer was lost: it may have gone through.
+      if (row.id === 'release') askReleaseAgain();
     }
   };
   const tap = (row, choice) => {
@@ -96,6 +100,7 @@ export function Switches() {
                 {row.source && <p className="o-chat-sub">{row.source}</p>}
                 {row.id === FRONT_ROW && handLine(row.value, said, deviceWord) && <p className="o-switches-line">{handLine(row.value, said, deviceWord)}</p>}
                 {row.lines?.map(line => <p key={line} className="o-chat-sub">{line}</p>)}
+                {row.id === 'release' && row.value === 'on' && <ReleaseChecking className="o-chat-sub" />}
                 {row.restart && <div className="o-switches-row"><RecoverButton className="o-cbtn o-cbtn-primary" /></div>}
                 {row.back && <StartBack />}
                 {row.id === START_ROW && asking === START_ROW && row.choices.some(c => c.value === 'on') ? (

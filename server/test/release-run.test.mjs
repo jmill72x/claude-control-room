@@ -217,6 +217,28 @@ test('with no offer, no script, the switch off or the kill file there: one word,
 
 // ---- the card and the tap ----
 
+test('the look at the switch: at once and without a page, and only when a page would have been given one', async () => {
+  const w = world({ on: false });
+  w.release.lookNow();
+  await w.release.looked();
+  assert.equal(w.asked ?? 0, 0, 'switched off, nothing is asked');
+  w.on = true;
+  w.release.lookNow();
+  w.release.lookNow();
+  await w.release.looked();
+  assert.deepEqual([w.asked, w.lastAsk.args.slice(-2)], [1, ['--card', NEW]], 'one look, and nothing but the card is asked for');
+  assert.deepEqual([w.release.view().card?.commit, w.calls.length], ['aaaaaaa', 0], 'the card is there for the first page, and nothing was started');
+  const slow = world();
+  slow.release.lookNow();
+  assert.equal(slow.release.view().checking, true, 'a page that asks meanwhile hears that it is being checked');
+  await slow.release.looked();
+  const none = world();
+  rmSync(none.places.offer, { force: true });
+  none.release.lookNow();
+  await none.release.looked();
+  assert.deepEqual([none.asked ?? 0, none.release.view().checking], [0, false], 'nothing offered, nothing to check');
+});
+
 test('the card shows what the script worked out, asked for at most once a minute and at once for a new offer', async () => {
   const w = world();
   const first = w.release.view();
