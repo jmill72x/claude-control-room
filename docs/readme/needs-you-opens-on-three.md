@@ -27,12 +27,21 @@ On an iPhone or iPad, Needs you opens on three cards where it had nine, and one 
 
 **What stands there is settled as he comes:** when the panel comes up, or when he comes back to a page that was away for ten minutes. For the first 1.5 seconds, until he touches the page, what arrives late (the alerts, his answers) settles it anew. After that no card goes while its question is there and none changes places: one that can't wait comes in last, and a place left free is filled at the end.
 
-**An approval that waits goes first**, as in the list this stands in for (on a phone with nothing to answer here; else it stands above, under Urgent elsewhere). There is one exception: while his finger is on a card of the list it comes in last, and stays there, because every card would move down under that finger. It is in sight either way.
+**When the last folded card goes while he is there,** the cards stay in the order they stand in and no line comes in over them; the line under them goes, or says what waits in other places (a tap then shows all there are). The start as it was comes back the next time he comes.
 
-**While cards come in,** the list and what is under it on the page take no tap for 0.7 s, and the line rests just as long after it moved. What stands over the list does not move and is not held: the open approval card's Allow and Deny are as they were, and no scroll holds a card of the list while that card is on the screen.
+**An approval that waits goes first**, as in the list this stands in for (on a phone with nothing to answer here; else it stands above, under Urgent elsewhere). There is one exception: while his finger is on a card of the list it comes in last, and stays there, because every card would move down under that finger.
+
+One that comes in first stands in a row of its own over the others, so on an iPad they keep their columns, and the page scrolls by its height: the cards under it stay where they are on the screen, and what stands over them moves up. A second one goes over the first. The page does not scroll, and the cards move down by one, when
+
+- the scroll would take the new card, or a part of it, out of sight (the list starts close under the tabs);
+- the open approval card, one that ended, the update card or an urgent card of another place is on the screen, because its buttons would move;
+- his finger is on something over the list;
+- it is the first 1.5 seconds after he came.
+
+**While cards come in,** the list and what is under it on the page take no tap for 0.7 s, and the line rests just as long after it moved. What stands over the list is held only when it moved too, by such a scroll or by a line that came in over it. The open approval card's Allow and Deny are never held by this. While that card, or another card over the list, is on the screen, the page scrolls for no card of the list: the card over it is the one that stays.
 
 - Kept in the browser: the day on which they were last shown (`ccr.orbit.needs-shown`). Which place it is stays in the page's memory, as before.
 - Counted: a tap on the line, as `needsmore` ([what gets opened](what-gets-opened.md)).
 - **To turn it off:** `SHORT_ON = false` in `web/src/lib/orbit/short-needs.js`, and build the page.
 
-Code: `web/src/lib/orbit/short-needs.js` (the rules; no React), `restLine` in `places.js`, `web/src/orbit/useShortNeeds.js` (when it is settled), `ShortNeeds.js`, `short-needs.css`. Tests: `web/test/orbit-short-needs.test.js`.
+Code: `web/src/lib/orbit/short-needs.js` (the rules; no React), `restLine` in `places.js`, `web/src/orbit/useShortNeeds.js` (when it is settled; `hold`, what stays in its place), `ShortNeeds.js`, `short-needs.css`. Tests: `web/test/orbit-short-needs.test.js`.

@@ -3,9 +3,9 @@ import { flushSync } from 'react-dom';
 import { localToday } from '../lib/due.js';
 import { QUICK_MS } from '../lib/orbit/board-moved.js';
 import { createAway } from '../lib/orbit/short-doing.js';
-import { alike, arrive, ARRIVE_MS, modeOf, readShown, SHORT_ON, shortView, step, writeShown } from '../lib/orbit/short-needs.js';
+import { alike, arrive, ARRIVE_MS, cameOver, modeOf, readShown, SHORT_ON, shortView, step, writeShown } from '../lib/orbit/short-needs.js';
 import { SETTLE_MS } from '../lib/orbit/plain-words.js';
-import { keepPlace } from './idNames.js';
+import { keepPlace, tabsEnd } from './idNames.js';
 import { useHeld } from './useLeaving.js';
 
 // Which cards Needs you opens on (lib/orbit/short-needs.js has the rules). It is settled as the panel comes
@@ -20,22 +20,48 @@ export function slotAt(mark) {
   if (card === null) return null;
   return card.matches('.o-wcard-open') ? 'open' : [...card.parentElement.children].indexOf(card);
 }
-// The change, and what he looks at stays where it is: nothing to do while the panel's top is in sight, and
-// with all of the panel above the screen it is what comes after it that stays.
-function hold(panel, change) {
-  const at = panel?.getBoundingClientRect();
-  if (!at || at.top >= 0) { change(); return; }
-  // The approval card stands over the list, so by itself it stays where it is; a scroll that holds a card
-  // of the list would move its Allow and Deny.
-  const ok = panel.querySelector('.o-wait-ok')?.getBoundingClientRect();
-  if (ok && ok.bottom > 0 && ok.top < window.innerHeight) { change(); return; }
-  if (at.bottom > 0) { keepPlace(change, slotAt); return; }
+// The cards that stand over the list: a scroll that holds a card of the list would move their buttons (Allow
+// and Deny, a repair's, an update's), so while one of them is in sight it is that one which stays.
+const OVER = '.o-wait-ok, .o-refused, .o-release, .o-wcards-else';
+const LIST = '.o-wcards:not(.o-wcards-else, .o-wcards-top)', TOP = '.o-wcards-top';
+const topOf = el => el.getBoundingClientRect().top;
+const inView = el => { const { top, bottom } = el.getBoundingClientRect(); return bottom > Math.max(top, 0) && top < window.innerHeight; };
+const isOver = (panel, finger) => finger !== null && Boolean(panel.querySelector(`${TOP}, ${LIST}`)?.compareDocumentPosition(finger) & Node.DOCUMENT_POSITION_PRECEDING);
+// The change, and then a scroll by what `by` says, before it is painted.
+function settle(change, by) {
   const page = document.scrollingElement ?? document.documentElement;
   page.style.overflowAnchor = 'none'; // a browser that holds the place by itself would do it a second time
   flushSync(change);
-  const by = panel.getBoundingClientRect().bottom - at.bottom;
-  if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: 'auto' });
+  const top = by();
+  if (Math.abs(top) >= 1) window.scrollBy({ top, behavior: 'auto' });
   requestAnimationFrame(() => requestAnimationFrame(() => { page.style.overflowAnchor = ''; }));
+}
+// The change, and what he looks at stays where it is. With all of the panel above the screen that is what comes
+// after it. With its top in sight there is nothing to do, but when so many (`came`) came in over the others.
+//   finger  what his finger is on, or null: the page never scrolls away what stands over the list from under it
+// Returns whether what stands over the list, and is in sight, has moved.
+export function hold(panel, change, { came = 0, finger = null } = {}) {
+  const at = panel?.getBoundingClientRect();
+  if (!at) { change(); return false; }
+  if (at.bottom <= 0) { settle(change, () => panel.getBoundingClientRect().bottom - at.bottom); return false; }
+  const top = at.top >= 0, over = [...panel.querySelectorAll(OVER)].filter(inView).map(el => ({ el, was: topOf(el) }));
+  if (over.length > 0 || (top && came === 0) || isOver(panel, finger)) {
+    const by = ({ el, was }) => (el.isConnected ? topOf(el) - was : 0);
+    settle(change, () => (top || over.length === 0 ? 0 : by(over[0])));
+    return over.some(o => Math.abs(by(o)) >= 1);
+  }
+  const y = window.scrollY;
+  if (came === 0) keepPlace(change, slotAt);
+  else {
+    const list = panel.querySelector(LIST), was = topOf(list), seen = was < window.innerHeight;
+    settle(change, () => {
+      const by = topOf(list) - was, tabs = tabsEnd();
+      // An approval that came in is seen at once: no scroll that would take one, or a part of it, out of sight.
+      const hides = card => { const { top: from, bottom } = card.getBoundingClientRect(); return from - by < tabs && bottom > tabs; };
+      return seen && ![...(panel.querySelector(TOP)?.children ?? [])].slice(0, came).some(hides) ? by : 0;
+    });
+  }
+  return window.scrollY !== y;
 }
 
 //   state   Needs you's; `panel` its section
@@ -44,9 +70,9 @@ function hold(panel, change) {
 export function useShortNeeds({ loaded, state, full, list, every, must, answered, panel }) {
   const [drawn, setDrawn] = useState(null);
   const [back, setBack] = useState(false);
-  const [moves, setMoves] = useState(0);
+  const [moves, setMoves] = useState({ n: 0, over: false }); // `over`: what stands over the list moved too
   const fresh = useRef(true); // he has just come, and has touched nothing yet
-  const pressed = useRef(false); // his finger is on a card of the list
+  const finger = useRef(null); // what his finger is on
   const came = useRef(null);
   const today = localToday();
   const mode = SHORT_ON && loaded ? modeOf(state) : null;
@@ -58,8 +84,8 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
     const away = createAway(QUICK_MS);
     const begin = () => { clearTimeout(came.current); fresh.current = true; came.current = setTimeout(() => { fresh.current = false; }, ARRIVE_MS); };
     const seen = () => { if (document.visibilityState !== 'visible') away.hide(); else if (away.gone()?.away) { begin(); setBack(true); } };
-    const touch = e => { fresh.current = false; if (e.type === 'pointerdown') pressed.current = onCard(e.target); };
-    const lift = () => { pressed.current = false; };
+    const touch = e => { fresh.current = false; if (e.type === 'pointerdown') finger.current = e.target; };
+    const lift = () => { finger.current = null; };
     begin();
     document.addEventListener('visibilitychange', seen);
     for (const t of TOUCHES) window.addEventListener(t, touch, { capture: true, passive: true });
@@ -74,11 +100,13 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
 
   useLayoutEffect(() => {
     if (drawn === null || drawn.mode !== mode) return undefined;
-    const next = back || fresh.current ? arrive(mode, see, shown) : step(drawn, { ...see, pressed: pressed.current });
+    const anew = back || fresh.current;
+    const next = anew ? arrive(mode, see, shown) : step(drawn, { ...see, pressed: onCard(finger.current) });
     const moved = !alike(next, drawn);
     if (!moved && !back) return undefined;
     let live = true;
-    queueMicrotask(() => { if (live) hold(panel.current, () => { setBack(false); if (moved) { setDrawn(next); setMoves(n => n + 1); } }); });
+    const change = () => { setBack(false); if (moved) { setDrawn(next); setMoves(m => ({ n: m.n + 1, over: false })); } };
+    queueMicrotask(() => { if (live && hold(panel.current, change, { came: anew ? 0 : cameOver(drawn, next), finger: finger.current })) flushSync(() => setMoves(m => ({ ...m, over: true }))); });
     return () => { live = false; };
   });
 
@@ -89,7 +117,7 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
     had.current = [...panel.current.querySelectorAll('.o-wcard-head')].map(e => e.id);
     writeShown(storage, today);
     setDrawn({ ...drawn, open: true });
-    setMoves(n => n + 1);
+    setMoves(m => ({ n: m.n + 1, over: false }));
   };
   useEffect(() => {
     if (had.current === null) return;
@@ -98,7 +126,8 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
     first?.focus({ preventScroll: true });
   });
   // Cards came in or changed places a moment ago: the list and what is under it
-  // take no tap (short-needs.css, data-list-still). What stands over it has not moved, the approval card with it.
-  const shifted = useHeld(moves, SETTLE_MS, { first: false });
-  return { view: shortView(drawn, full, list, every), show, shifted };
+  // take no tap (short-needs.css, data-list-still). What stands over it has not moved, the approval card with it;
+  // when it has (hold), that takes none either, the approval card left out (data-over-still).
+  const shifted = useHeld(moves.n, SETTLE_MS, { first: false });
+  return { view: shortView(drawn, full, list, every), show, shifted, over: shifted && moves.over };
 }

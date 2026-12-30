@@ -434,7 +434,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   );
 
   return (
-    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted ? '' : undefined}>
+    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted ? '' : undefined} data-over-still={short.over ? '' : undefined}>
       {whole && <WordLine line={line} onGo={onWord} />}
       <div className="o-wait-head">
         <div className="o-wait-count">
@@ -489,7 +489,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
               {view.start.all && <button type="button" className="o-btn o-btn-quiet" onClick={showAll}>{view.start.all}</button>}
             </div>
           )}
-          {whole && view.total > 0 && !view.start && !view.rest && (
+          {whole && view.total > 0 && !view.start && view.rest === undefined && (
             <div className="o-showing">
               <span ref={showing} tabIndex={-1}>{view.showing}</span>
               <span>Tap a card for details. Tap a tile to show only those.</span>
@@ -506,8 +506,9 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
               {(!view.rest || view.shown.length > 0) && <h3 className="o-mono o-wplace-h">{view.place.label} · {view.listed}</h3>}
             </>
           )}
+          {view.top > 0 && <div className="o-wcards o-wcards-top">{view.shown.slice(0, view.top).map(draw)}</div>}
           <div className="o-wcards">
-            {view.shown.map(draw)}
+            {view.shown.slice(view.top ?? 0).map(draw)}
             {view.empty && !refused && !releaseShown && (
               <div className="o-wempty">
                 {!view.unsure && !desk?.unread && <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>}
@@ -516,7 +517,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
             )}
           </div>
           </Question>
-          {view.rest && <RestLine words={view.rest} short={short} />}
+          {view.rest && <RestLine words={view.rest} short={view.none ? { ...short, show: showAll } : short} />}
           {(view.more > 0 || view.fewer) && (
             <button type="button" className="o-btn o-btn-quiet o-more" onClick={() => setState(s => ({ ...s, all: !s.all, open: null }))}>
               {view.fewer ? 'Show fewer' : `Show all ${view.more}${view.place ? ` ${view.place.showing}` : ''}`}

@@ -1,13 +1,18 @@
 /* The line under the cards that Needs you opens on (ShortNeeds.js), in the page's own tokens. */
 .o-needs-more { padding: 11px 14px; line-height: 1.45; background: var(--card); }
 .o-needs-more span { min-width: 0; }
+/* An approval that came in over the cards while he is there: a row of its own, so that the others keep their columns. */
+.o-wcards.o-wcards-top { grid-template-columns: minmax(0, 1fr); }
 /* Cards came in or changed places a moment ago (useShortNeeds.js): these cards and all that is under them on the
    page have moved, and take no tap. What stands over them, the approval card and the urgent ones of other
-   places included, has not, and is as it was. */
+   places included, has not, and is as it was. (When that did move, by a scroll that held a card of the list or by a line
+   that came in over it, it rests as long: data-over-still. The approval card is never held by this.) */
 .o-wait[data-list-still] > .o-wcards:not(.o-wcards-else) :is(button, a, summary, label, input, textarea, select),
 .o-wait[data-list-still] > .o-wcards:not(.o-wcards-else) ~ :is(button, a):not(.o-needs-more),
 .o-wait[data-list-still] > .o-wcards:not(.o-wcards-else) ~ * :is(button, a, summary, label, input, textarea, select),
-.o-wait[data-list-still] ~ * :is(button, a, summary, label, input, textarea, select) { pointer-events: none; }
+.o-wait[data-list-still] ~ * :is(button, a, summary, label, input, textarea, select),
+.o-wait[data-over-still] > :is(button, a),
+.o-wait[data-over-still] > :not(.o-wait-ok, .o-wcards:not(.o-wcards-else)) :is(button, a, summary, label, input, textarea, select) { pointer-events: none; }
 /* The line rests by itself. Held with the page as well (data-still, orbit.css), it would count as laid bare after
    that (usePlace.js) and rest twice as long. */
 .o-wait .o-needs-more.o-fold-toggle { pointer-events: auto; }

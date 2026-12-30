@@ -44,7 +44,7 @@ function placeOf({ el, mark }) {
   return was?.mark === mark && Math.abs(was.left - top) < 0.05 ? was.meant : top;
 }
 // How far down the pinned tabs reach: they cover what is behind them.
-const tabsEnd = () => document.querySelector('.o-tabs-stuck')?.getBoundingClientRect().bottom ?? 0;
+export const tabsEnd = () => document.querySelector('.o-tabs-stuck')?.getBoundingClientRect().bottom ?? 0;
 // The cards he has open of which any part is in sight below `from`, the one that fills the most of the screen first.
 function openInSight(from) {
   const part = mark => { const { top, height } = mark.getBoundingClientRect(); return Math.min(top + height, window.innerHeight) - Math.max(top, from); };

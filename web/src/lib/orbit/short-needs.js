@@ -12,6 +12,8 @@
 // - Which cards stand there is settled as he comes. After that none goes while its question is there and
 //   none changes places: a new one comes in after them. Only an approval that waits goes first, as in the
 //   list it stands in for, unless his finger is on a card at that moment.
+// - The start as it was comes back only as he comes: when nothing is folded any more, the cards stay in the
+//   order they stand in, and no line comes in over them.
 import { inSight } from './waiting.js';
 import { restLine, WHOLE } from './places.js';
 
@@ -48,11 +50,8 @@ export function choose(had, { list, above, must, answered, pressed = false }) {
   // (One he dropped is on no count and goes by itself, so it takes no place.)
   const more = others.filter(c => !must(c) && c.dropped !== true).slice(0, room);
   const first = pressed ? [] : forced.filter(isOk);
-  const oks = list.filter(isOk).map(c => c.key);
-  const at = there.findIndex(key => !oks.includes(key)); // after the approvals that stand first already
-  const lead = at < 0 ? there.length : at;
   const last = [...forced.filter(c => !first.includes(c)), ...more];
-  return [...there.slice(0, lead), ...first.map(c => c.key), ...there.slice(lead), ...last.map(c => c.key)];
+  return [...first.map(c => c.key), ...there, ...last.map(c => c.key)];
 }
 
 // Which card of the list may not be out of sight here, over what holds everywhere.
@@ -62,9 +61,11 @@ export const mustOf = ({ open, unsent, typed }) => c => inSight(c) || c.key === 
 // dropped is on no count, so by itself it leaves the line nothing to say.
 const folds = (plan, full) => full.shown.some(c => c.dropped !== true && !plan.includes(c.key));
 
-// ---- the start over a visit: { mode, plan, open } ----
-// `mode` is the list it is (modeOf), `plan` the keys in it or null for a start as it was, `open` whether he
-// has tapped Show more today. `see` is what choose() takes, and `full`.
+// ---- the start over a visit: { mode, plan, top, open } ----
+// `mode` is the list it is (modeOf), `plan` the keys in it or null for a start as it was, `top` the keys
+// that came in over the others while he is there (approvals: they are drawn in rows of their own over the list,
+// so that beside each other, on an iPad, the others keep their columns), `open` whether he has tapped Show
+// more today. `see` is what choose() takes, and `full`.
 
 // The list a phone or a tablet starts on: its place's ("here"), or all of them when nothing waits there;
 // null for any other, and once he picked anything (settleStart, places.js).
@@ -72,24 +73,33 @@ export const modeOf = ({ start, filter }) => (start === 'here' && filter === 'pl
 
 export function arrive(mode, see, shown) {
   const plan = choose([], see);
-  return { mode, plan: folds(plan, see.full) ? plan : null, open: shown() };
+  return { mode, plan: folds(plan, see.full) ? plan : null, top: [], open: shown() };
 }
 // From here on, the same object when nothing about it changes.
 export function step(drawn, see) {
   if (drawn.plan === null || drawn.open) return drawn;
   const plan = choose(drawn.plan, see);
-  return same(plan, drawn.plan) ? drawn : { ...drawn, plan };
+  if (same(plan, drawn.plan)) return drawn;
+  const at = plan.findIndex(key => drawn.plan.includes(key)); // -1: none of the others is left to be over
+  return { ...drawn, plan, top: [...plan.slice(0, Math.max(0, at)), ...drawn.top.filter(key => plan.includes(key))] };
 }
+// How many came in over the others with this change.
+export const cameOver = (was, next) => next.top.filter(key => !was.top.includes(key)).length;
 const same = (a, b) => a === b || (a !== null && b !== null && a.length === b.length && a.every((k, i) => k === b[i]));
 export const alike = (a, b) => a.mode === b.mode && a.open === b.open && (a.open || same(a.plan, b.plan));
 
 // What the panel draws: `full` itself, or the same with the few cards and `rest`, the words of the line
-// under them. `every`: all the cards there are, whatever list this is.
+// under them ('' when no card is left out: then there is no line). `every`: all the cards there are, whatever
+// list this is. `none`: the start as it was would draw no card more, so a tap on the line has to show them all.
 export function shortView(drawn, full, list, every) {
-  if (drawn === null || drawn.plan === null || drawn.open || !folds(drawn.plan, full)) return full;
+  if (drawn === null || drawn.plan === null || drawn.open) return full;
+  const none = !folds(drawn.plan, full);
   const shown = drawn.plan.map(key => list.find(c => c.key === key)).filter(Boolean);
+  if (none) shown.push(...full.shown.filter(c => !drawn.plan.includes(c.key))); // only ones he dropped
   const drawnKeys = new Set([...full.elsewhere, ...shown].map(c => c.key));
-  return { ...full, shown, start: null, more: 0, fewer: false, rest: restLine(every.filter(c => !drawnKeys.has(c.key) && c.dropped !== true)) };
+  const hidden = every.filter(c => !drawnKeys.has(c.key) && c.dropped !== true);
+  const top = shown.filter(c => drawn.top.includes(c.key)).length; // so many of `shown`, the first ones
+  return { ...full, shown, top, start: null, more: 0, fewer: false, none, rest: hidden.length === 0 ? '' : restLine(hidden) };
 }
 
 // Whether he had them all shown on this device today. `storage()` may be missing or throw.

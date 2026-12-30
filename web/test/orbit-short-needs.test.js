@@ -8,9 +8,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { waitingCards, waitingView, WAIT_SHOWN } from '../src/lib/orbit/waiting.js';
 import { placeFilter, restLine, settleStart, WHOLE } from '../src/lib/orbit/places.js';
-import { alike, ARRIVE_MS, arrive, choose, inOrder, modeOf, mustOf, NEEDS_KEY, NEEDS_SHOWN, readShown, SHORT_ON, shortView, step, writeShown } from '../src/lib/orbit/short-needs.js';
+import { alike, ARRIVE_MS, arrive, cameOver, choose, inOrder, modeOf, mustOf, NEEDS_KEY, NEEDS_SHOWN, readShown, SHORT_ON, shortView, step, writeShown } from '../src/lib/orbit/short-needs.js';
 import { RestLine } from '../src/orbit/ShortNeeds.js';
-import { onCard, slotAt, useShortNeeds } from '../src/orbit/useShortNeeds.js';
+import { hold, onCard, slotAt, useShortNeeds } from '../src/orbit/useShortNeeds.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const TODAY = '2031-05-13', NOW = new Date(2031, 4, 13, 15, 0).getTime();
@@ -160,9 +160,6 @@ test('while he is there: no card goes or changes places, a new one that can\'t w
   assert.deepEqual(ids(urgent.view), ['here0', 'here1', 'here2', 'p0']);
   const gone = panel(cardsOf(items.filter(t => t.id !== 'here1')), { was: first });
   assert.deepEqual(ids(gone.view), ['here0', 'here2', 'here3']);
-  // The cards run out: nothing is folded any more, so it is the start as it was.
-  const few = panel(cardsOf(items.slice(0, 3)), { was: first });
-  assert.equal(few.view, few.full);
   // A start that was whole as he came stays whole when a fourth comes in, and the shown list is left alone.
   const whole = panel(cardsOf(many(3, 'here'))).drawn;
   assert.equal(panel(cardsOf(items), { was: whole }).drawn, whole);
@@ -170,6 +167,29 @@ test('while he is there: no card goes or changes places, a new one that can\'t w
   assert.equal(panel(cardsOf(items.slice(4)), { was: open }).drawn, open);
   assert.deepEqual(choose(['item:gone'], { list: [], above: 0, must: () => false, answered: new Set() }), []);
   assert.deepEqual([alike(first, { ...first, plan: [...first.plan] }), alike(first, { ...first, plan: first.plan.slice(1) }), alike(first, open), alike(first, { ...first, mode: WHOLE }), alike(open, { ...open, plan: null }), alike(first, { ...first, plan: null })], [true, false, false, false, true, false]);
+});
+
+test('the last folded card goes while he is there: the cards stay in their order, with no line over them, until he comes again', () => {
+  // By priority the list has them the other way round: that is the start as it was.
+  const three = [item('low', 'here', { createdAt: made(1), priority: 'P3' }), item('mid', 'here', { createdAt: made(2), priority: 'P2' }), item('high', 'here', { createdAt: made(3), priority: 'P1' })];
+  const four = cardsOf([...three, item('last', 'here', { createdAt: made(4) })]), left = cardsOf(three);
+  const first = panel(four);
+  assert.deepEqual([ids(first.view), first.view.rest], [['low', 'mid', 'high'], '1 more to answer here. Show more.']);
+  const few = panel(left, { was: first.drawn });
+  assert.deepEqual(ids(few.full), ['high', 'mid', 'low']);
+  assert.ok(few.full.start, 'and it has a line over the list');
+  assert.equal(few.drawn, first.drawn);
+  assert.deepEqual([ids(few.view), few.view.start, few.view.rest, few.view.none], [['low', 'mid', 'high'], null, '', true]);
+  const again = panel(left);
+  assert.equal(again.view, again.full, 'the next time he comes: the start as it was');
+  // What waits elsewhere is still said, and the tap shows it: the start as it was would draw the same three.
+  const web = panel(cardsOf([...three, ...many(4, 'web')]), { was: first.drawn }).view;
+  assert.deepEqual([ids(web), web.rest, web.none], [['low', 'mid', 'high'], '4 more on a website. Show more.', true]);
+  assert.equal(first.view.none, false);
+  const jsx = src('orbit/Waiting.jsx');
+  assert.match(jsx, /<RestLine words=\{view\.rest\} short=\{view\.none \? \{ \.\.\.short, show: showAll \} : short\} \/>/);
+  // And one that comes in after that is in its line again.
+  assert.equal(panel(cardsOf([...three, item('new', 'here')]), { was: few.drawn }).view.rest, '1 more to answer here. Show more.');
 });
 
 test('the line: what can be answered here first, then the most, with "more" said once', () => {
@@ -221,7 +241,7 @@ test('a dropped card alone never makes the line: with nothing left to count, the
   assert.deepEqual([ids(view), view.rest], [['here0', 'here1', 'here2', 'here3'], undefined]);
   // Dropped while he is there: the line goes with its last card.
   const later = panel(drop, { was: panel(cards).drawn });
-  assert.equal(later.view, later.full);
+  assert.deepEqual([ids(later.view), later.view.rest], [['here0', 'here1', 'here2', 'here3'], '']);
 });
 
 test('a phone with nothing to answer here: a new approval goes first, an alert last, and neither under his finger', () => {
@@ -236,10 +256,17 @@ test('a phone with nothing to answer here: a new approval goes first, an alert l
   assert.equal(first.full.shown[0].approval, true, 'where the start as it was has it');
   assert.deepEqual(first.drawn.plan, [okKey, ...three]);
   assert.equal(panel(one, { was: first.drawn, start: WHOLE }).drawn, first.drawn, 'and it stays there');
-  // A second one goes after the first, so that one is not moved.
+  assert.deepEqual([first.drawn.top, first.view.top, cameOver(was, first.drawn)], [[okKey], 1, 1], 'in a row of its own');
+  // A second one goes over the first, so nothing that stands there has to move.
   const both = panel(at({ approvalWaits: [ok('Juniper Vale', 60e3), ok('Tansy Reed', 5e3)] }), { was: first.drawn, start: WHOLE }).drawn.plan;
-  assert.deepEqual([both.length, both[0], both.slice(2)], [5, okKey, three]);
+  assert.deepEqual([both.length, both[1], both.slice(2)], [5, okKey, three]);
+  const second = panel(at({ approvalWaits: [ok('Juniper Vale', 60e3), ok('Tansy Reed', 5e3)] }), { was: first.drawn, start: WHOLE });
+  assert.deepEqual([second.drawn.top, second.view.top, cameOver(first.drawn, second.drawn)], [both.slice(0, 2), 2, 1]);
+  const over = panel(at({ approvalWaits: [ok('Tansy Reed', 5e3)] }), { was: second.drawn, start: WHOLE });
+  assert.deepEqual([over.drawn.top, over.view.top, cameOver(second.drawn, over.drawn)], [[both[0]], 1, 0], 'answered: it goes');
+  assert.deepEqual([panel(one, { start: WHOLE }).drawn.top, panel(one, { start: WHOLE }).drawn.plan[0]], [[], okKey], 'as he comes it is the first of the list');
   const held = panel(one, { was, start: WHOLE, pressed: true }).drawn;
+  assert.deepEqual([held.top, cameOver(was, held)], [[], 0]);
   assert.deepEqual(held.plan, [...three, okKey], 'his finger is on a card: in sight, and after the others');
   assert.equal(panel(one, { was: held, start: WHOLE }).drawn, held, 'and none changes places after that');
   assert.deepEqual(panel(at({ alerts: [alert] }), { was, start: WHOLE }).drawn.plan.slice(0, 3), three, 'an alert comes in last');
@@ -252,18 +279,100 @@ test('the approval card over the list is as it was: the hold is the list\'s and 
   // The page's own hold knows nothing of these cards.
   assert.match(jsx, /const still = useHeld\(card \? [^\n]*, SETTLE_MS, \{ first: false \}\);/);
   assert.equal(jsx.match(/short\.shifted/g).length, 1);
-  assert.match(jsx, /className="o-panel o-wait" ref=\{panel\} data-list-still=\{short\.shifted \? '' : undefined\}>/);
+  assert.match(jsx, /className="o-panel o-wait" ref=\{panel\} data-list-still=\{short\.shifted \? '' : undefined\} data-over-still=\{short\.over \? '' : undefined\}>/);
   assert.ok(jsx.indexOf('<HomeCard') < jsx.indexOf('className="o-wcards"'), 'it stands over the list');
   assert.doesNotMatch(src('orbit/HomeCard.jsx') + src('orbit/Chat.jsx'), /list-still|short-needs|useShortNeeds/);
   // Every rule of the hold starts at the list's cards or after the panel.
   const css = src('orbit/short-needs.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = css.split('{')[0 + css.split('{').findIndex(p => p.includes('data-list-still'))].split('}').at(-1).split(/,\n/).map(r => r.trim());
-  assert.equal(rules.length, 4);
-  for (const r of rules) assert.match(r, /^\.o-wait\[data-list-still\] (> \.o-wcards:not\(\.o-wcards-else\) |~ \* )/, r);
+  assert.equal(rules.length, 6);
+  for (const r of rules.slice(0, 4)) assert.match(r, /^\.o-wait\[data-list-still\] (> \.o-wcards:not\(\.o-wcards-else\) |~ \* )/, r);
+  // After a scroll what stands over the list rests too; no rule ever names the approval card's buttons.
+  assert.deepEqual(rules.slice(4).map(r => r.replace(/ :is\(button, a, .*/, '')), ['.o-wait[data-over-still] > :is(button, a)', '.o-wait[data-over-still] > :not(.o-wait-ok, .o-wcards:not(.o-wcards-else))']);
   assert.doesNotMatch(readFileSync(new URL('../src/orbit/orbit.css', import.meta.url), 'utf8'), /list-still/);
-  assert.match(hook, /const ok = panel\.querySelector\('\.o-wait-ok'\)\?\.getBoundingClientRect\(\);\n {2}if \(ok && ok\.bottom > 0 && ok\.top < window\.innerHeight\) \{ change\(\); return; \}\n {2}if \(at\.bottom > 0\) \{ keepPlace/);
-  assert.match(hook, /pressed\.current = onCard\(e\.target\)/);
+  assert.match(hook, /finger\.current = e\.target/);
+  assert.match(hook, /\{ came: anew \? 0 : cameOver\(drawn, next\), finger: finger\.current \}/);
+  assert.match(hook, /flushSync\(\(\) => setMoves\(m => \(\{ \.\.\.m, over: true \}\)\)\)/);
+  assert.match(jsx, /\{view\.top > 0 && <div className="o-wcards o-wcards-top">\{view\.shown\.slice\(0, view\.top\)\.map\(draw\)\}<\/div>\}/);
+  assert.match(css, /\.o-wcards\.o-wcards-top \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(hook, /LIFTS = \['pointerup', 'pointercancel'\]/);
+});
+
+// The page as rows from top to bottom, each { h, kind }, for hold(): `scroll` is how far down he is.
+function rows(list, { scroll = 0, height = 800, tabs = 0 } = {}) {
+  const page = { y: scroll };
+  const topOf = row => list.slice(0, list.indexOf(row)).reduce((sum, r) => sum + r.h, 0) - page.y;
+  const el = row => (row.el ??= {
+    isConnected: true, style: {}, row, closest: () => null,
+    getBoundingClientRect: () => { const top = topOf(row); return { top, bottom: top + row.h, height: row.h }; },
+    compareDocumentPosition: other => (list.indexOf(other.row) < list.indexOf(row) ? 2 : 4)
+  });
+  const TOP = '.o-wcards-top', LIST = '.o-wcards:not(.o-wcards-else, .o-wcards-top)';
+  const of = (...kinds) => list.filter(r => kinds.includes(r.kind)).map(el);
+  // A box of cards: its first one's place, and what is in it.
+  const boxOf = kind => { const get = () => el(list.find(r => r.kind === kind)); return { get children() { return of(kind); }, getBoundingClientRect: () => get().getBoundingClientRect(), compareDocumentPosition: other => get().compareDocumentPosition(other) }; };
+  const box = { getBoundingClientRect: () => { const all = list.filter(r => r.kind !== 'page'), top = topOf(all[0]); return { top, bottom: topOf(all.at(-1)) + all.at(-1).h }; },
+    querySelector: s => boxOf(s === TOP || (s !== LIST && list.some(r => r.kind === 'top')) ? 'top' : 'card'), querySelectorAll: s => { const kinds = { '.o-wait-ok': 'ok', '.o-refused': 'refused', '.o-release': 'release', '.o-wcards-else': 'else' }; return of(...s.split(', ').map(k => kinds[k])); } };
+  const kept = Object.fromEntries(['window', 'document', 'Node', 'requestAnimationFrame'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  const put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  put('window', { innerHeight: height, get scrollY() { return page.y; }, scrollBy: ({ top }) => { page.y = Math.max(0, page.y + top); } });
+  put('document', { documentElement: { style: {} }, querySelector: s => (s === '.o-tabs-stuck' && tabs > 0 ? { getBoundingClientRect: () => ({ bottom: tabs }) } : null), querySelectorAll: s => (s === '.o-wcard:not(dialog *)' ? of('else', 'card') : []) });
+  put('Node', { DOCUMENT_POSITION_PRECEDING: 2 });
+  put('requestAnimationFrame', () => 0);
+  const done = () => { for (const [k, d] of Object.entries(kept)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; };
+  return { page, box, at: row => topOf(row), el, done };
+}
+
+test('an approval comes in over the cards: they stay where they are on the screen, and it is in sight', () => {
+  // `scroll`: how far down he is; `by`: how far the page goes; `moved`: how far the cards go.
+  const cases = [
+    { name: 'at the top of the page', scroll: 0, by: 100, moved: 0 },
+    { name: 'a little further down', scroll: 250, by: 100, moved: 0 },
+    { name: 'the list starts right under the tabs, so a scroll would put it behind them', scroll: 280, tabs: 40, by: 0, moved: 100 },
+    { name: 'the cards are under the screen, so nothing he sees moves', scroll: 0, height: 390, by: 0, moved: 100 },
+    { name: 'a part of it would show without the scroll', scroll: 460, by: 0, moved: 100 },
+    { name: 'the start of the list is off the screen, so it shows in neither way', scroll: 675, by: 100, moved: 0 },
+    { name: 'his finger is on something over the list', scroll: 0, finger: 'tile', by: 0, moved: 100 },
+    { name: 'his finger is on something under it', scroll: 0, finger: 'under', by: 100, moved: 0 },
+    ...['ok', 'else', 'refused', 'release'].map(kind => ({ name: `a card over the list is on the screen: ${kind}`, over: kind, scroll: 0, by: 0, moved: 100 }))
+  ];
+  for (const { name, scroll, tabs, height, finger, over = 'tile', by, moved } of cases) {
+    const tile = { h: 400, kind: over }, a = { h: 100, kind: 'card' }, b = { h: 100, kind: 'card' }, c = { h: 100, kind: 'card' }, under = { h: 900, kind: 'page' };
+    const list = [tile, a, b, c, under], p = rows(list, { scroll, tabs, height });
+    try {
+      const ok = { h: 100, kind: 'top' }, was = p.at(c), hadSeen = Math.max(tabs ?? 0, 0);
+      const said = hold(p.box, () => { list.splice(1, 0, ok); }, { came: 1, finger: finger === undefined ? null : p.el(finger === 'tile' ? tile : under) });
+      assert.equal(p.page.y - scroll, by, name);
+      assert.equal(p.at(c) - was, moved, name);
+      assert.equal(said, by !== 0, `${name}: what stands over the list rests only when it moved`);
+      if (400 - scroll >= hadSeen && !height) assert.ok(p.at(ok) >= hadSeen, `${name}: the approval is in sight`);
+    } finally { p.done(); }
+  }
+  // Without one the top of the panel in sight means no scroll, as before.
+  const list = [{ h: 400, kind: 'tile' }, { h: 100, kind: 'card' }], p = rows(list);
+  try { assert.equal(hold(p.box, () => { list.splice(1, 0, { h: 100, kind: 'card' }); }), false); assert.equal(p.page.y, 0); } finally { p.done(); }
+});
+
+test('the page never scrolls to hold a card of the list while a card over the list is on the screen', () => {
+  for (const [kind, by] of [['else', 0], ['ok', 0], ['refused', 0], ['release', 0], ['tile', 60]]) {
+    // Its top is above the screen; a line over the list grows as the cards are settled.
+    const line = { h: 40, kind: 'tile' }, list = [{ h: 200, kind: 'tile' }, { h: 200, kind }, line, { h: 100, kind: 'card' }, { h: 900, kind: 'page' }];
+    const p = rows(list, { scroll: 250 }), over = list[1], was = p.at(over);
+    try {
+      const said = hold(p.box, () => { line.h = 100; });
+      assert.deepEqual([p.page.y - 250, was - p.at(over), said], [by, by, by !== 0], kind);
+    } finally { p.done(); }
+  }
+  // A line that comes in over them moves them too: then the first of them is what stays, and the others rest.
+  const start = { h: 0, kind: 'tile' }, both = [{ h: 200, kind: 'tile' }, start, { h: 200, kind: 'else' }, { h: 100, kind: 'card' }, { h: 900, kind: 'page' }];
+  for (const [scroll, by, said] of [[250, 60, false], [0, 0, true]]) {
+    start.h = 0;
+    const p = rows(both, { scroll });
+    try { assert.deepEqual([hold(p.box, () => { start.h = 60; }), p.page.y - scroll], [said, by], `from ${scroll}`); } finally { p.done(); }
+  }
+  // One that is off the screen is no reason.
+  const line = { h: 40, kind: 'tile' }, list = [{ h: 200, kind: 'else' }, line, { h: 100, kind: 'card' }, { h: 900, kind: 'page' }], p = rows(list, { scroll: 210 });
+  try { assert.equal(hold(p.box, () => { line.h = 100; }), true); assert.equal(p.page.y, 270); } finally { p.done(); }
 });
 
 // The hook as the server's side of React draws it: the first draw is short already.
@@ -281,11 +390,11 @@ test('on the page: short in the very first draw, and tied in where the start is 
   assert.match(jsx, /const phone = !loading && modeOf\(state\) !== null;/);
   assert.match(jsx, /must: mustOf\(\{ open: state\.open, unsent, typed: keptDrafts\(answers\?\.state, \[\]\)\.map\(k => k\.item\) \}\)/);
   assert.match(jsx, /every: phone \? viewOf\(\{ filter: null, all: true \}\)\.shown : \[\]/);
-  assert.match(jsx, /\{view\.rest && <RestLine words=\{view\.rest\} short=\{short\} \/>\}/);
-  assert.ok(jsx.indexOf('view.shown.map(draw)') < jsx.indexOf('<RestLine'), 'under the cards');
-  assert.match(jsx, /!view\.start && !view\.rest && \(/);
+  assert.match(jsx, /\{view\.rest && <RestLine words=\{view\.rest\} short=/);
+  assert.ok(jsx.indexOf('view.shown.slice(view.top ?? 0).map(draw)') < jsx.indexOf('<RestLine'), 'under the cards');
+  assert.match(jsx, /!view\.start && view\.rest === undefined && \(/);
   assert.match(hook, /const mode = SHORT_ON && loaded \? modeOf\(state\) : null;/);
-  assert.match(hook, /const next = back \|\| fresh\.current \? arrive\(mode, see, shown\) : step\(drawn, \{ \.\.\.see, pressed: pressed\.current \}\);/);
+  assert.match(hook, /const anew = back \|\| fresh\.current;\n {4}const next = anew \? arrive\(mode, see, shown\) : step\(drawn, \{ \.\.\.see, pressed: onCard\(finger\.current\) \}\);/);
   assert.match(hook, /createAway\(QUICK_MS\)/);
   assert.match(hook, /else if \(away\.gone\(\)\?\.away\) \{ begin\(\); setBack\(true\); \}/);
   assert.equal(ARRIVE_MS, 1500);

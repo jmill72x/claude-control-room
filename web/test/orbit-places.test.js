@@ -162,7 +162,7 @@ test('the panel draws the row, the short list above and the place on a card', ()
   assert.match(jsx, /\{whole && view\.places\.length > 0 && \(/);
   assert.match(jsx, /aria-pressed=\{state\.filter === p\.filter\}/);
   assert.match(jsx, /onClick=\{\(\) => pick\(p\.filter\)\}/);
-  assert.ok(jsx.indexOf('view.elsewhere.map(draw)') > 0 && jsx.indexOf('view.elsewhere.map(draw)') < jsx.indexOf('view.shown.map(draw)'), 'the urgent ones come first');
+  assert.ok(jsx.indexOf('view.elsewhere.map(draw)') > 0 && jsx.indexOf('view.elsewhere.map(draw)') < jsx.indexOf('view.shown.slice(view.top ?? 0).map(draw)'), 'the urgent ones come first');
   assert.ok(jsx.indexOf('<HomeCard') < jsx.indexOf('view.places.map'), 'the approval card stays above it all');
   assert.match(jsx, /\{card\.placeLine && card\.place !== placed && /);
 });
