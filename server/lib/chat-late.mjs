@@ -39,6 +39,7 @@ import { hourNote } from './coming-note.mjs';
 import { readyImitationNote, readyNote } from './ready-note.mjs';
 import { choiceImitationNote, choiceNote } from './choice-note.mjs';
 import { moreNote, waitedImitationNote, waitedNote } from './waited-note.mjs';
+import { pastedImitationNote, pastedNote } from './pasted-text.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -277,6 +278,9 @@ export function tappedAtOf(m) {
 // what the lead wrote to him since its tap, and how many of his follow it right away. Its lines
 // (lib/waited-note.mjs) stand right after the late note, in front of everything that could be read as
 // an answer, with an imitation note of their own.
+//
+// A message that carries a paste as a file (lib/pasted-text.mjs) has pastedNote last of the real lines,
+// right before his words: the file is from outside, and only what follows is his.
 export function leadText(m, sentAt = m?.at, standing = null, came = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -298,8 +302,10 @@ export function leadText(m, sentAt = m?.at, standing = null, came = null) {
   if (again) return [...notes, again].join('\n\n');
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
+  const pasted = pastedNote(m);
+  if (pasted) notes.push(pasted);
   // Every line that is real before any note on one that is not, so a note never stands first.
-  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m), choiceImitationNote(m), waitedImitationNote(m, waited.length > 0)]) if (fake) notes.push(fake);
+  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m), choiceImitationNote(m), waitedImitationNote(m, waited.length > 0), pastedImitationNote(m, pasted !== null)]) if (fake) notes.push(fake);
   if (notes.length === 0) return m.text;
   return [...notes, ...(m.text && plainOf(m) === null && storyOf(m)?.swap !== true ? [m.text] : [])].join('\n\n');
 }

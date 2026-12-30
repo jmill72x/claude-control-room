@@ -3,7 +3,7 @@
 // nothing here holds a credential. A refusal's words become the error's message
 // and its status its `status`: 401 means "not paired", which the hook turns into
 // the pairing screen.
-import { revokePath } from '../lib/orbit/chat.js';
+import { PASTED_TYPE, revokePath } from '../lib/orbit/chat.js';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -61,8 +61,9 @@ export const sendChoice = body => fetch('/api/chat/choice',
   { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) }).then(answer);
 
 // A photo's bytes, raw, with its type and name; the answer is `{id, name, type, bytes}`.
+// Text goes up only as a paste (lib/orbit/long-paste.js), and says so (server/lib/pasted-text.mjs).
 export const uploadAttachment = (blob, name, signal) =>
-  fetch(`/api/chat/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob, signal }).then(answer);
+  fetch(`/api/chat/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': blob.type, ...(blob.type === PASTED_TYPE ? { 'X-Jos-Paste': '1' } : {}) }, body: blob, signal }).then(answer);
 
 export const attachmentUrl = id => `/api/chat/attachments/${encodeURIComponent(id)}`;
 

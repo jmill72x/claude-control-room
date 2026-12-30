@@ -110,7 +110,8 @@ export function pasteInto({ draft, clip, command, max = MAX_TEXT }) {
   const had = draft.trim() === '' ? '' : draft;
   const added = `${had === '' || had.endsWith('\n\n') ? '' : had.endsWith('\n') ? '\n' : '\n\n'}${block}`;
   const text = had + added;
-  if (text.length > max) return none(tooLong(result.length, max - (text.length - result.length)));
+  // (`over`: what did not fit, for long-paste.js to make a file of.)
+  if (text.length > max) return { ...none(tooLong(result.length, max - (text.length - result.length))), over: result };
   const lines = result.split('\n').length;
   return { text, added, note: `Pasted ${lines === 1 ? 'one line' : `${n(lines)} lines`}. Read it before you send it: a result can hold a password or a key.` };
 }
@@ -122,7 +123,8 @@ export function takeOut(text, added) {
 }
 
 // A paste by hand that would not fit: the browser cuts it to the box's limit and says nothing.
-// The words to show instead of pasting, or null when all of it fits.
+// The words to show instead of pasting, or null when all of it fits. (They are shown only where it can't go
+// as a file instead: long-paste.js, takePaste.)
 export function handPaste({ text, start, end, clip, max = MAX_TEXT }) {
   const size = breaks(clip).length;
   const room = max - (text.length - (end - start));

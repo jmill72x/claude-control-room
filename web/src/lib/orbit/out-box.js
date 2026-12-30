@@ -86,6 +86,15 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
       fill({ ...EMPTY_DRAFT, ref }, { made: null });
       return true;
     },
+    // A message with a paste from before the page was opened again (paste-keep.js): into the box, or set
+    // aside when that is in use by now. False when both are.
+    bring(kept) {
+      const next = { ...EMPTY_DRAFT, ...kept };
+      if (!isUsed(draft.get())) { fill(next, { made: null }); return true; }
+      if (state.aside !== null) return false;
+      set({ aside: next });
+      return true;
+    },
     // The box was drawn: the first time since it was filled, its second starts.
     drawn() {
       if (!state.held || timer !== null) return;

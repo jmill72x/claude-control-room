@@ -36,7 +36,9 @@ import { isGoAhead } from '../lib/orbit/choice-rule.js';
 import { whoseTurn } from '../lib/orbit/chat-turn.js';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
-import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
+import { usePasteKept } from './pasteKeep.js';
+import { chipWords, isPaste, NOT_KEPT, roomFor, takePaste } from '../lib/orbit/long-paste.js';
+import { canDropRef } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL, countsAs, earlier } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway, useVoices } from './useSpeaker.js';
@@ -56,7 +58,7 @@ import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
-  isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
+  isPhotoType, fileLabel, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale, tapErrorLine
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
@@ -613,9 +615,9 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
                 : (!isPhotoType(a.type)
                 // A PDF or a text file is a chip that downloads (the server sends
                 // it as an attachment), never rendered in the page.
-                ? <a key={a.id} className="o-chat-file o-chat-pdf" href={attachmentUrl(a.id)} download={a.name} aria-label={`Download ${a.name}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`}>{a.type === PDF_TYPE && <PdfIcon />}<span className="o-chat-pdf-name">{a.name}</span><span className="o-chat-pdf-size">{fileSize(a.bytes)}</span></a>
+                ? <a key={a.id} className="o-chat-file o-chat-pdf" href={attachmentUrl(a.id)} download={a.name} aria-label={`Download ${fileLabel(a)}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`}>{a.type === PDF_TYPE && <PdfIcon />}<span className="o-chat-pdf-name">{fileLabel(a)}</span><span className="o-chat-pdf-size">{fileSize(a.bytes)}</span></a>
                 : <button key={a.id} type="button" className="o-chat-photo" onClick={() => onView(a)} aria-label={`Open ${a.name}`}><img src={attachmentUrl(a.id)} alt={a.name} loading="lazy" /></button>)
-              : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{a.name} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
+              : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{fileLabel(a)} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
           </div>
         )}
         {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} names={!mine && asksIn(m.text) ? 'items' : true} />)}
@@ -845,6 +847,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const answer = useAnswer(ref); // while he answers the question of the day: its words, and how it stands
   const text = answer ? answer.text : plain;
   const { adding: preparing, unread: fileNote } = useOutBox(); // the page's, so they are counted on after he left this tab
+  const pasteKept = usePasteKept();
   const areaRef = useRef(null);
   const fileRef = useRef(null);
   const checking = useCheckBox();
@@ -922,8 +925,9 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     const clip = await readClip(window.navigator);
     if (reads.current !== mine || !areaRef.current) return;
     if (boxNow() !== null) { setPasted({ note: PASTE_ELSEWHERE, added: null }); return; } // he tapped Answer meanwhile
-    const r = pasteInto({ draft: textRef.current, clip, command });
+    const r = pasteInto({ draft: textRef.current, clip, command, max: room });
     onReply(id);
+    if (r.over !== undefined && asFile(r.over)) return;
     if (r.text !== null) { still.current = cardsRef.current; setFolded(still.current); setText(r.text); }
     setPasted({ note: r.note, added: r.added, tapped: true });
   };
@@ -953,7 +957,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const saidAt = earlier(noteSend?.written, answer?.edited); // an answer's words: the older of its own time and a failed note's
   const since = earlier(written, noteSend?.written); // the same for the message
   const counts = answer || was ? null : countsAs({ box: written, files: files.length > 0, note: noteSend?.written }, Date.now());
-  const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
+  const room = answer ? PART_MAX * PARTS_MAX : roomFor({ ref, files });
   const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, failed: failedNote, audio: !strayed && noteWordless(note) && text.trim() === '' }) : null;
   const canSend = answer
     ? answer.canSend && blocked === null && !noteWaits(note)
@@ -1039,18 +1043,40 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     e.target.value = '';
     if (picked.length > 0) addFiles(picked);
   };
-  // A paste that holds a file (a screenshot, a copied photo or PDF) attaches it;
-  // a text paste goes into the box as ever, unless it is too long for it: the box would
-  // keep the start and say nothing, so then nothing goes in and the words say why.
+  // Text that does not fit goes with the message as a file, whole (lib/orbit/long-paste.js). Answers
+  // whether that was so, or said why it can't be; false from a server that takes none.
+  const asFile = clip => {
+    const r = takePaste({ clip, files: draft.get().files, held: heldRef.current, most: chat.status?.paste });
+    if (r === null) return false;
+    if (r.file !== null) { heldRef.current += 1; setFiles(have => [...have, r.file]); }
+    setPasted({ note: r.note, added: null });
+    return true;
+  };
+  // Whether `clip` was too long for the box, and so is not to go into it. The box would keep its start and
+  // say nothing: so it goes as a file, or nothing goes in and the words say why.
+  const tooLong = (clip, start, end) => {
+    const over = handPaste({ text, start, end, clip, max: room });
+    if (over === null) return false;
+    if (!asFile(clip)) setPasted({ note: over, added: null });
+    return true;
+  };
+  // A paste that holds a file (a screenshot, a copied photo or PDF) attaches it; a text paste goes into
+  // the box as ever. Some programs put a picture of the text beside it: text too long for the box is then
+  // not lost behind that picture.
   const onPaste = e => {
     const files = transferFiles(e.clipboardData);
-    if (files.length > 0) { e.preventDefault(); addFiles(files); return; }
-    if (answer) return; // no paste is cut: the box takes it all, and says when it is too long to go
+    const clip = e.clipboardData?.getData('text') ?? '';
     const { selectionStart: start, selectionEnd: end } = e.target;
-    const over = handPaste({ text, start, end, clip: e.clipboardData?.getData('text') ?? '' });
-    if (over === null) return;
-    e.preventDefault();
-    setPasted({ note: over, added: null });
+    if (files.length > 0) { e.preventDefault(); if (answer || !tooLong(clip, start, end)) addFiles(files); return; }
+    if (answer) return; // no paste is cut: the box takes it all, and says when it is too long to go
+    if (tooLong(clip, start, end)) e.preventDefault();
+  };
+  // Text dragged onto the box, as on an iPad with two apps side by side. (His own words, dragged to
+  // another place in the box, are no paste.)
+  const onTextDrop = e => {
+    if (answer || dragHasFiles(e.dataTransfer)) return;
+    const clip = e.dataTransfer?.getData('text') ?? '';
+    if (!text.includes(clip) && tooLong(clip, text.length, text.length)) e.preventDefault();
   };
 
   // Never under the row: Send stays where it is.
@@ -1090,13 +1116,16 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         <ul className="o-chat-files" aria-label="Files to send">
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`} className="o-chat-file">
-              <span>{f.kind === 'pdf' && <PdfIcon />}{f.name} · {fileSize(f.blob.size)}{f.width ? ` · ${f.width}×${f.height}` : ''}</span>
-              <button type="button" className="o-chat-iconbtn" aria-label={`Remove ${f.name}`} onClick={() => setFiles(list => list.filter((_, j) => j !== i))}>×</button>
+              {isPaste(f)
+                ? <span>{chipWords(f)}</span>
+                : <span>{f.kind === 'pdf' && <PdfIcon />}{f.name} · {fileSize(f.blob?.size ?? f.bytes)}{f.width ? ` · ${f.width}×${f.height}` : ''}</span>}
+              <button type="button" className="o-chat-iconbtn" aria-label={isPaste(f) ? 'Take the pasted text out' : `Remove ${f.name}`} onClick={() => { setFiles(list => list.filter((_, j) => j !== i)); if (pasted?.added === null) setPasted(null); }}>×</button>
             </li>
           ))}
           {preparing > 0 && <li className="o-chat-file o-chat-sub">Preparing {preparing} file{preparing > 1 ? 's' : ''}…</li>}
         </ul>
       )}
+      {!pasteKept && files.some(isPaste) && <p className="o-chat-sub" role="status">{NOT_KEPT}</p>}
       {fileNote && <p className="o-chat-sub" role="alert">{fileNote}</p>}
       {note.phase === 'recording' && (
         <div className="o-chat-rec" role="status" aria-live="polite">
@@ -1137,7 +1166,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         {checking && <textarea className="o-input o-chat-area o-check-box" rows={1} maxLength={20} autoComplete="off" placeholder="Any letter" aria-label="One letter for the check" />}
         {!checking && <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={answer ? undefined : MAX_TEXT} readOnly={answer?.sending === true} placeholder={answer ? 'Your answer' : offline ? 'Message (waits for Jarvis)' : 'Message'}
           aria-label={answer ? 'Your answer' : 'Message'} enterKeyHint={coarse ? 'enter' : 'send'} onPointerDown={loosen}
-          onChange={e => { loosen(); setText(e.target.value); if (pasted?.added === null) setPasted(null); }} onKeyDown={onKey} onPaste={onPaste} />}
+          onChange={e => { loosen(); setText(e.target.value); if (pasted?.added === null) setPasted(null); }} onKeyDown={onKey} onPaste={onPaste} onDrop={onTextDrop} />}
         <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend || checking || okAsked} onClick={send} aria-label="Send">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10 17 3l-3.2 14-4.3-5.2Zm7 1.8L13 15l2-9.4-9.6 4.6Z" /></svg>
           <span>Send</span>

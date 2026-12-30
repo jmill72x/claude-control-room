@@ -211,7 +211,8 @@ drops a verdict for a request that is no longer open.
   /api/chat/attachments` with the raw bytes of a png, jpeg, webp or heic photo (a HEIC is made
   a JPEG or refused; see "A HEIC photo" under "Shortcut keys") or a PDF,
   sniffed before anything is written, a PDF by `%PDF-`, and refused when the declared type
-  and the bytes disagree; never text from the page; 10 MB; four files a message across
+  and the bytes disagree; text only as a paste too long for a message, by rules of its own
+  ([a long paste](a-long-paste.md)); 10 MB; four files a message across
   photos and PDFs; `GET /api/chat/attachments/<id>` served with nosniff, a sandboxing
   policy and `Cache-Control: private, no-store`, like the rest of the chat: a photo
   `inline`, a PDF always as `attachment` with its name, so no PDF is ever rendered at the

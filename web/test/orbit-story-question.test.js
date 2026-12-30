@@ -632,9 +632,9 @@ test('it stands under the approval card and over the list, on every tile, and an
 test('unpaired: the explanations and the story go with the pairing, and only a device taken off the list loses his words', () => {
   const chat = src('orbit/useChat.js');
   assert.match(chat, /plainDesk\.clear\(\);\n\s*story\.hide\(\);\n\s*outBox\.forget\(\);/);
-  assert.match(chat, /addEventListener\('revoked', \(\) => \{ story\.forget\(\); unpaired\(\); \}\);/);
+  assert.match(chat, /addEventListener\('revoked', \(\) => \{ story\.forget\(\); pasteKeep\.forget\(\); unpaired\(\); \}\);/);
   // One that takes itself off may close its stream before the event comes.
-  assert.match(chat, /if \(device && id === device\.id\) \{ story\.forget\(\); unpaired\(\); \}/);
+  assert.match(chat, /if \(device && id === device\.id\) \{ story\.forget\(\); pasteKeep\.forget\(\); unpaired\(\); \}/);
   assert.equal(chat.match(/story\.forget\(\)/g).length, 2);
 });
 

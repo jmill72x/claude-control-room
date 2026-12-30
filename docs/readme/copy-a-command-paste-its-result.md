@@ -13,9 +13,8 @@ messages has two buttons under it.
   the command's message. Nothing is sent until Send is tapped. The page says how many lines came, that a result can hold a
   password or a key, and has Take it out. On an iPhone the system may ask first, with its own Paste button.
 - **When nothing goes in, words say why:** the clipboard can't be read (the box has the focus, to paste by hand), is empty,
-  or still holds the command itself; the result is in the box already; or it does not fit in the 8,000 characters of a
-  message. A result is never cut. A paste by hand that is too long is refused the same way: the browser would have
-  kept its start and said nothing.
+  or still holds the command itself; or the result is in the box already. A result is never cut: one that does not fit in the
+  message goes with it as a file, whole, and so does a paste by hand ([a long paste](a-long-paste.md)).
 - **Where the buttons are not.** Only a stored chat message from the lead has them (`takesCopy`), never a routine's message,
   an event, an approval card, the owner's own message, a post, a file, or board text. His reply on a Needs you card has
   Copy alone, and so has the page's own command on [the release card](release-from-the-phone.md). Of a long reply the card holds only the start, so a block with no end there has words in place of the button.

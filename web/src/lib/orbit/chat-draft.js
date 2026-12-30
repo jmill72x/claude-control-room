@@ -1,7 +1,7 @@
 // The message being written: its words, its files, the message it replies to and what it is
 // about (ask-about.js). Kept in the page's memory and not in the Chat tab, so going to the
-// board and back, or tapping Ask Jarvis there, leaves it as it was. Never written to the
-// device, and let go when the device is no longer paired (useChat.js). A voice note is kept
+// board and back, or tapping Ask Jarvis there, leaves it as it was. Written to the
+// device only while it carries a paste as a file (paste-keep.js), and let go when the device is no longer paired (useChat.js). A voice note is kept
 // the same way, by itself (voice-desk.js). Checked by web/test/orbit-ask-about.test.js.
 // `was` is only for a message that came back from its bubble without its thing (backInBox): what
 // that was and when he wrote it, { title, at }, said over the box until it is sent or cleared, or

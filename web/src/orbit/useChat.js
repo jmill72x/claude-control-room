@@ -25,6 +25,8 @@ import { cardEnded } from './cardNotices.js';
 import { saysOut } from '../lib/orbit/stepping-out.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
+import { bringBack, pasteKeep } from './pasteKeep.js';
+import { inThread } from '../lib/orbit/paste-keep.js';
 
 // The Chat tab's state (jarvis-os-chat-spec.md, C5): whether this device is
 // paired, the thread, the open permission requests, the status, and the stream.
@@ -135,6 +137,7 @@ export function useChat({ active }) {
     // A read still in flight must not put the device back.
     deviceReadsRef.current.reset();
     setDevice(null);
+    pasteKeep.hide(); // before the box is emptied: what it has stored stays (lib/orbit/paste-keep.js)
     setMessages([]);
     setPermissions(new Map());
     answeredRef.current = new Set();
@@ -216,7 +219,7 @@ export function useChat({ active }) {
       setPermissions(map => upsertPermission(map, p));
     });
     es.addEventListener('permission-closed', e => { const p = parse(e); if (p) cardEnded(); if (p && keepCard(p, dismissedRef.current) && !(canClear(p) && answeredRef.current.has(cardKey(p)))) setPermissions(map => upsertPermission(map, p)); });
-    es.addEventListener('revoked', () => { story.forget(); unpaired(); });
+    es.addEventListener('revoked', () => { story.forget(); pasteKeep.forget(); unpaired(); });
     es.addEventListener('error', () => {
       // The browser retries by itself while the connection merely dropped; once it
       // gives up (an HTTP error, such as 401 after a revoke), ask the status route
@@ -273,6 +276,15 @@ export function useChat({ active }) {
       setHasOlder(page.messages.length >= PAGE);
       setPhase('paired');
       openStream();
+      // A message with a paste that a page before this one still had: back in the box, or as a bubble that
+      // did not go. One the thread has already had only lost the server's answer.
+      pasteKeep.open({
+        bring: bringBack,
+        back: m => {
+          if (inThread(m, page.messages)) { pasteKeep.done(m.clientId); return; }
+          setMessages(list => (list.some(x => x.clientId === m.clientId) ? list : [...list, m]));
+        }
+      }).catch(() => {});
     } catch (err) {
       if (!aliveRef.current) return;
       const next = phaseFor(err);
@@ -401,9 +413,10 @@ export function useChat({ active }) {
       if (pending.ref && !refTaken(statusRef.current)) { setPending(clientId, { failed: true, error: REF_OLD, refOld: true }); return; }
       const r = await sendWithFiles(pending, {
         confirmed, upload: api.uploadAttachment, send: api.sendMessage, heard,
-        patch: p => setPending(clientId, { ...p, attachments: shownFiles(pending.files, p.attachmentIds) })
+        patch: p => { pasteKeep.patch(clientId, p); setPending(clientId, { ...p, attachments: shownFiles(pending.files, p.attachmentIds) }); }
       });
       if (saysOut(pending.text)) proven('out');
+      pasteKeep.done(clientId);
       // Also when he has left the Chat tab meanwhile: the bubble must not say Sending for good.
       setMessages(list => {
         // The live event may have come first: then the bubble just goes.
@@ -431,10 +444,11 @@ export function useChat({ active }) {
     const all = voice ? [{ name: voice.name, blob: voice.blob, kind: 'audio' }, ...files] : files;
     const pending = {
       clientId, id: null, seq: null, at: Date.now(), from: 'jeff', kind: 'chat', text, replyTo,
-      device: device?.name ?? null, attachments: all.map((f, i) => ({ id: voice && i === 0 ? voice.id : null, name: f.name, type: f.blob.type, bytes: f.blob.size })),
+      device: device?.name ?? null, attachments: shownFiles(all, voice ? [voice.id] : []),
       editedAt: null, state: null, failed: false, error: null, files: all, attachmentIds: voice ? [voice.id] : [],
       voice: voice?.transcribed ? { id: voice.id } : null, ref, written
     };
+    pasteKeep.sending(pending); // before the box lets go of it
     setMessages(list => [...list, pending]);
     deliver(pending, { confirmed: isOldSend(pending) });
     return clientId;
@@ -452,6 +466,7 @@ export function useChat({ active }) {
     const pending = messagesRef.current.find(m => m.clientId === clientId && !Number.isInteger(m.seq));
     if (!canDropRef(pending)) return null;
     if (!takeBack(pending)) return boxFull(draft.get(), outBox.get().noting);
+    pasteKeep.done(clientId);
     setMessages(list => list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq))));
     return null;
   }, []);
@@ -469,11 +484,11 @@ export function useChat({ active }) {
       try { ready.push(await prepareFile(file, kind)); } catch (err) { unread = `Couldn't read ${file.name}: ${err?.message ?? err}`; }
     }
     const still = find();
-    if (ready.length > 0 && still) setPending(clientId, withPicked(still, ready));
+    if (ready.length > 0 && still) { const p = withPicked(still, ready); pasteKeep.sending({ ...still, ...p }); setPending(clientId, p); }
     return unread ?? note;
   }, []);
 
-  const discard = useCallback(clientId => setMessages(list => list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq)))), []);
+  const discard = useCallback(clientId => { pasteKeep.done(clientId); setMessages(list => list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq)))); }, []);
 
   // ---- verdicts ----
   // The verdict carries the hash of the card the tap was made on (`shown`, its
@@ -563,7 +578,7 @@ export function useChat({ active }) {
   const revoke = useCallback(async (id, opts) => {
     const r = await api.revokeDevice(id, opts);
     if (r?.pending === true) return r;
-    if (device && id === device.id) { story.forget(); unpaired(); } // the stream may close before its `revoked`
+    if (device && id === device.id) { story.forget(); pasteKeep.forget(); unpaired(); } // the stream may close before its `revoked`
     return r;
   }, [device, unpaired]);
   const approve = useCallback(code => api.pairApprove(code), []);

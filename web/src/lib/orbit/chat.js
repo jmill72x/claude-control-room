@@ -771,6 +771,12 @@ export const PDF_TYPE = 'application/pdf';
 export const ACCEPT = 'image/*,application/pdf';
 // A sent file is a picture to show, or a chip that downloads (a PDF, a text file).
 export const isPhotoType = type => typeof type === 'string' && type.toLowerCase().startsWith('image/');
+// A paste that went as a file (long-paste.js), by the name and type the server gives it (its
+// lib/pasted-text.mjs; a server test holds the two together).
+export const PASTED_NAME = 'pasted-text.txt';
+export const PASTED_TYPE = 'text/plain';
+export const isPasted = a => a?.name === PASTED_NAME && a?.type === PASTED_TYPE;
+export const fileLabel = a => (isPasted(a) ? 'Pasted text' : a?.name);
 export const fileWord = type => (type === PDF_TYPE ? 'PDF' : type === 'text/plain' || type === 'text/markdown' ? 'text file' : 'file');
 
 // ---- routine messages (server/lib/routine-chat.mjs) ----
@@ -935,5 +941,6 @@ export const quoteLine = m => {
   const raw = String(m.text ?? '');
   const text = (m.kind === 'event' ? raw : markdownPlain(raw)).replace(/\s+/g, ' ').trim();
   if (text) return text.length > 90 ? `${text.slice(0, 89)}…` : text;
+  if (m.attachments?.length > 0 && m.attachments.every(isPasted)) return fileLabel(m.attachments[0]);
   return m.attachments?.length ? `Photo${m.attachments.length > 1 ? 's' : ''}` : 'an earlier message';
 };

@@ -9,6 +9,7 @@
 // - still late: `composedAt` stays the time of the first Send, so his copy says when it was written.
 // Plain functions over what useChat.js hands in, checked by web/test/orbit-send-files.test.js.
 import { sendBody, unsentWords, isOldSend, writtenAt, writtenOf, MAX_FILES } from './chat.js';
+import { isPaste, pasteBlob } from './long-paste.js';
 
 export const GONE_AGAIN = 'the Mac let go of its files again before it was sent. Try once more.';
 // Refused by the upload itself: the file is too big, or of a kind the Mac doesn't take. The
@@ -57,13 +58,14 @@ export async function sendWithFiles(pending, { confirmed = false, upload, send, 
     // Every file is read before the first goes up: with one missing, none is uploaded.
     const todo = files.map((f, i) => i).filter(i => ids[i] === null);
     const blobs = new Map();
-    for (const i of todo) blobs.set(i, files[i]?.blob ? await bytesOf(files[i].blob) : null);
+    for (const i of todo) blobs.set(i, isPaste(files[i]) ? pasteBlob(files[i].text) : files[i]?.blob ? await bytesOf(files[i].blob) : null);
     const lost = todo.filter(i => blobs.get(i) === null);
     if (lost.length > 0) throw lostFile(lost);
     for (const i of todo) {
       let up;
       try { up = await upload(blobs.get(i), files[i].name); } catch (err) {
-        if (REFUSED.has(err?.status)) throw lostFile([i], String(err.message));
+        // (Never a paste: another file in its place would be the end of what he pasted.)
+        if (REFUSED.has(err?.status) && !isPaste(files[i])) throw lostFile([i], String(err.message));
         throw err;
       }
       ids = ids.map((id, j) => (j === i ? up.id : id));
@@ -122,5 +124,6 @@ export function withPicked(m, ready) {
   return { files, attachmentIds: ids, voice, lost, picked: true, error: null, attachments: shownFiles(files, ids) };
 }
 
-// A pending bubble's files, as it draws them.
-export const shownFiles = (files, ids = []) => files.map((f, i) => ({ id: ids[i] ?? null, name: f.name, type: f.blob.type, bytes: f.blob.size }));
+// A pending bubble's files, as it draws them. One from before the page was opened again has its bytes no
+// more, unless it is a paste (paste-keep.js): it says what it was.
+export const shownFiles = (files, ids = []) => files.map((f, i) => ({ id: ids[i] ?? null, name: f.name, type: f.blob?.type ?? f.type, bytes: f.blob?.size ?? f.bytes }));

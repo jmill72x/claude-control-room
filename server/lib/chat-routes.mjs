@@ -40,11 +40,13 @@ import { NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR } from './night-card.mjs';
 import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
 import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
 import { withoutMetadata } from './jpeg-clean.mjs';
+import { PASTE_BYTES_MAX, PASTE_HEADER, PASTE_MAX, PASTE_SAY, PASTED_NAME, PASTED_TYPE, pasteProblem } from './pasted-text.mjs';
 
 export const SSE_PING_MS = 20e3;
 export const SLOW_AFTER_MS = 10 * 60e3;
-// What the page may upload: photos, and PDFs (never text: the channel refuses it
-// from the page's side on purpose). Each is sniffed by its first bytes.
+// The files the page may upload: photos, and PDFs. Each is sniffed by its first bytes. Text has no
+// such bytes to check, so none is taken as a file; a paste too long for a message is, by rules of
+// its own (lib/pasted-text.mjs).
 export const PAGE_ATTACHMENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'application/pdf']);
 
 // How a file is served to the page. A photo shows inline in the thread; a PDF or a
@@ -100,13 +102,13 @@ export function readChatConfig(config, hostMode) {
 }
 
 // The raw body of an upload, bounded, as a Buffer.
-const readRaw = (req, limit) => new Promise((resolve, reject) => {
+const readRaw = (req, limit, over = `the file is over ${Math.round(limit / 1024 / 1024)} MB`) => new Promise((resolve, reject) => {
   const chunks = [];
   let size = 0, done = false;
   req.on('data', c => {
     if (done) return;
     size += c.length;
-    if (size > limit) { done = true; req.pause?.(); return reject(new HttpError(413, `the file is over ${Math.round(limit / 1024 / 1024)} MB`)); }
+    if (size > limit) { done = true; req.pause?.(); return reject(new HttpError(413, over)); }
     chunks.push(c);
   });
   req.on('end', () => { if (!done) { done = true; resolve(Buffer.concat(chunks)); } });
@@ -344,7 +346,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false }), ...cardLineOf(cardLines, p) });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines, turn: turn ? turn.view(now()) : null }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null, ...heldNow() });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines, turn: turn ? turn.view(now()) : null }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null, paste: PASTE_MAX, ...heldNow() });
   // The owner's messages that wait for the lead's turn to end (lib/busy-hold.mjs), by id; no key with none.
   const heldNow = () => { const ids = socket.held?.() ?? []; return ids.length > 0 ? { held: ids } : {}; };
   // A status to one open page. Each stream keeps the approvals part of the last status it
@@ -765,6 +767,18 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         await sweepUploads();
         if (waitingUploads(device.id) >= PENDING_UPLOADS_MAX) throw tooManyWait();
         const type = String(req.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+        // A paste too long for a message (lib/pasted-text.mjs): text, whatever it begins like, under the
+        // server's own name for one. Its size is logged and nothing of what it says.
+        if (type === PASTED_TYPE && req.headers?.[PASTE_HEADER] === '1') {
+          const text = await readRaw(req, PASTE_BYTES_MAX, PASTE_SAY.long);
+          const problem = pasteProblem(text);
+          if (problem !== null) throw new HttpError(problem.status, problem.say);
+          let p;
+          try { p = await store.putAttachment({ name: PASTED_NAME, type: PASTED_TYPE, data: text, textOnly: true }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
+          pendingUploads.set(p.id, { attachment: p, at: now(), deviceId: device.id });
+          log(`chat: a pasted text of ${p.bytes} bytes came as a file from ${device.name}`);
+          return json(res, 200, { id: p.id, name: p.name, type: p.type, bytes: p.bytes });
+        }
         // A voice note (audio/mp4) only while voice notes are on and can run: config's
         // `chat.voice`, no `voice-off`, the helper built (lib/chat-voice.mjs available).
         const audio = type === AUDIO_TYPE && voice?.available() === true;
