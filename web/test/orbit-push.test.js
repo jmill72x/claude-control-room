@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { keyBytes, sameKey, pushSupport, pushView } from '../src/lib/orbit/push.js';
 import { bellHash } from '../src/lib/orbit/page.js';
+import { ASK_BODIES } from '../../server/lib/ask-push.mjs';
 
 const KEY = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
 
@@ -92,6 +93,13 @@ test('sw.js: every push shows a notification inside waitUntil, even one it canno
   assert.equal(w.shown[2].title, 'Jarvis');
   assert.equal(w.shown[3].title, 'Jarvis');
   assert.deepEqual(w.badges, [1, 1, 1, 1]);
+});
+
+test('sw.js: the line that a message asks him something is filed as a chat message, and a tap opens the Chat', async () => {
+  const w = loadWorker();
+  for (const body of ASK_BODIES) await w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'Jarvis', body, navigate: '/#chat', app_badge: 1 } }) } });
+  assert.deepEqual(w.shown, ASK_BODIES.map(body => ({ title: 'Jarvis', body, tag: 'jos-chat', data: { url: 'https://mini.example.ts.net/#chat' } })));
+  assert.equal(w.shown.length, 5);
 });
 
 test('sw.js: a local script\'s alert has its own tag, never the approval\'s or the chat\'s, whatever its body says', async () => {

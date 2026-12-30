@@ -107,6 +107,7 @@ import { createRefs } from './lib/refs.mjs';
 import { createRefsRoutes } from './lib/refs-routes.mjs';
 import { createPlainWords } from './lib/plain-words.mjs';
 import { createChoices } from './lib/chat-choices.mjs';
+import { askLine } from './lib/ask-push.mjs';
 import { createFind } from './lib/find.mjs';
 import { createFindRoutes } from './lib/find-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
@@ -1531,7 +1532,7 @@ if (chatSettings.on && socketsReady) {
   // devices that wait are in data/owed-pushes.json meanwhile, and are told at a start (sendOwed,
   // below). Guarded by a source test (test/front.test.mjs).
   if (vapid) front = createFront({ devices: chatDevices, lastStream: id => chat?.lastStream(id) ?? null, enabled: () => switches.get('front') === 'on', quiet: at => isQuiet(at) });
-  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, front, owedFile: createOwedFile(join(HERE, 'data', OWED_FILE)), quiet: at => isQuiet(at), cardWords: { body: () => cardLines.pushBody(), wait: p => cardLines.pushWait(p) }, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
+  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, front, owedFile: createOwedFile(join(HERE, 'data', OWED_FILE)), quiet: at => isQuiet(at), cardWords: { body: () => cardLines.pushBody(), wait: p => cardLines.pushWait(p) }, chatWords: () => askLine({ store: chatStore, buttons: () => switches.get('choices') !== 'off' }), onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
   remindPush = (body, opts) => push.remind(body, opts);

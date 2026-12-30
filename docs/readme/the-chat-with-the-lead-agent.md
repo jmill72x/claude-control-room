@@ -669,7 +669,8 @@ drops a verdict for a request that is no longer open.
   or a tool's name:** "New message" for each chat message from the lead, to a device that
   has no stream open and has had none in the last 10 s (one that closed under 10 s ago is
   checked again when the 10 s are up and skipped if it opened a stream after the message),
-  at most once a minute per device while it stays away; "Jarvis needs an approval" for a
+  at most once a minute per device while it stays away (when that message has answer buttons it
+  says so instead, see [when a message asks him something](when-a-message-asks.md)); "Jarvis needs an approval" for a
   permission request, to every device, urgent, at most once per device each 15 s (a
   request inside that window is held and pushed at its end only if a request is still
   open then, so a burst is one push; a push the send queue drops starts no window and

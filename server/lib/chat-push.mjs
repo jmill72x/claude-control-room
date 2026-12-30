@@ -5,6 +5,10 @@
 //   stream open in the last 10 s. A device whose stream closed under 10 s ago is
 //   checked again when the 10 s are up, and pushed only if no stream opened since
 //   the message. At most one per device a minute while it stays away.
+//   With `chatWords` (lib/ask-push.mjs) it says "Asks you: three choices wait in Chat" when that
+//   message has answer buttons as the push is made: one of five fixed lines by their number
+//   (isAskPush), else "New message". So that a plain message just before it doesn't swallow a
+//   question, one such push goes inside a minute that a "New message" began, and begins one of its own.
 // - "Jarvis needs an approval": a permission request, to every device, urgent. At
 //   most one per device each 15 s: a request inside that window is held, and pushed
 //   at its end only if a request is still open then (a burst of requests is one
@@ -139,6 +143,7 @@ import { isLimitPush, NOT_READ_TEXT } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush, cardId } from './approval-wait.mjs';
 import { isCardPush } from './card-line.mjs';
+import { isAskPush } from './ask-push.mjs';
 import { cardTag, CARD_TAG, PLAIN_TAG } from './card-notices.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
@@ -301,7 +306,7 @@ export function alertPayload(site, alert) {
 }
 
 // The declarative Web Push message (iOS 18.4+; sw.js shows the same for older
-// iOS): a title, one of three bodies, where a tap goes, and the badge. `tag`: which cards an
+// iOS): a title, a fixed body, where a tap goes, and the badge. `tag`: which cards an
 // approval, its reminder or its re-send tells of (cardTag); any other kind has none of it.
 export function payloadFor(kind, origin, body = null, tag = null) {
   const site = typeof origin === 'string' && NAV_ORIGIN.test(origin) ? origin : '';
@@ -356,7 +361,8 @@ export function payloadFor(kind, origin, body = null, tag = null) {
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
   // An approval: what the card is, only in the fixed shape (lib/card-line.mjs), else its old line.
   if (kind === 'approval') return { web_push: 8030, notification: { title: 'Jarvis', body: isCardPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
-  return { web_push: 8030, notification: { title: 'Jarvis', body: BODIES[kind], navigate, app_badge: 1 } };
+  // A chat message: that it asks him something, only in the fixed words (lib/ask-push.mjs), else its old line.
+  return { web_push: 8030, notification: { title: 'Jarvis', body: kind === 'chat' && isAskPush(body) ? body : BODIES[kind], navigate, app_badge: 1 } };
 }
 
 export function createPushService({
@@ -364,13 +370,15 @@ export function createPushService({
   now = () => Date.now(), fetchImpl = fetch, log = console.log, onEvent = () => {},
   testHosts = null, startedAt = now(), setTimer = setTimeout, clearTimer = clearTimeout,
   checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX,
-  onPushed = () => {}, countedDevices = [], cardWords = null, front = null, owedFile = null, quiet = () => false, mono
+  onPushed = () => {}, countedDevices = [], cardWords = null, chatWords = null, front = null, owedFile = null, quiet = () => false, mono
 }) {
   // What the approval push says of the cards open now, and how long a new card's push may
   // wait for its exact text (lib/card-line.mjs). Either one failing costs the new words or
   // the wait, never the push.
   const cardBody = () => { try { return cardWords?.body?.() ?? null; } catch { return null; } };
   const cardWait = p => { try { const ms = cardWords?.wait?.(p); return Number.isFinite(ms) && ms > 0 ? Math.min(ms, CARD_TEXT_MAX_MS) : 0; } catch { return 0; } };
+  // What a chat push says as it is made: that the message asks him something, or null for "New message".
+  const askBody = () => { try { const body = chatWords?.(); return isAskPush(body) ? body : null; } catch { return null; } };
   const heldForText = new Map();      // card id -> the timer of a push that waits for the card's exact text
   // A list, or a function asked at each send: a device counted from its own page counts at once.
   const countedIds = typeof countedDevices === 'function' ? countedDevices : () => countedDevices;
@@ -379,7 +387,7 @@ export function createPushService({
   // never fails a push.
   const pushed = (kind, at) => { try { onPushed({ kind, at }); } catch { /* the hook's own trouble */ } };
   const waiting = new Map();     // device id -> { timer, since }: a chat push held for the quiet window
-  const lastChatPush = new Map(); // device id -> when its last "New message" went
+  const lastChatPush = new Map(); // device id -> { at, asked }: when its last chat push went, and whether that said he is asked
   const lastApprovalPush = new Map(); // device id -> when its last approval push went
   const heldApproval = new Map();     // device id -> the timer for an approval held by the 15 s cap
   // The cards that have the shorter limit now, each with the devices it did not ring for the hour's
@@ -730,14 +738,15 @@ export function createPushService({
         }, seen + CHAT_QUIET_MS - at);
         timer?.unref?.();
         waiting.set(target.id, { timer, since });
-      }
+      } else waiting.get(target.id).since = since; // a look between the two saw the first alone
       return;
     }
     const last = lastChatPush.get(target.id);
-    if (last !== undefined && at - last < CHAT_REPEAT_MS && !(typeof seen === 'number' && seen > last)) return;
-    const sent = enqueue(target, 'chat');
+    const ask = askBody();
+    if (last !== undefined && at - last.at < CHAT_REPEAT_MS && !(typeof seen === 'number' && seen > last.at) && (ask === null || last.asked)) return;
+    const sent = enqueue(target, 'chat', ask);
     if (sent) {
-      lastChatPush.set(target.id, at); // a dropped one starts no minute
+      lastChatPush.set(target.id, { at, asked: ask !== null }); // a dropped one starts no minute
       sent.then(r => { if (r?.outcome === 'sent') pushed('chat', at); });
     }
   }

@@ -285,6 +285,33 @@ test('his place as the lane is settled: every way a card can move, and what is h
   assert.deepEqual(['orbit/useBoardMoved.js', 'orbit/paperNames.js', 'orbit/idNames.js', 'orbit/useShortDoing.js'].filter(f => /groupAt|o-doing/.test(src(f))), ['orbit/useShortDoing.js']);
 });
 
+test('his place as the lane is settled: what stands behind the pinned tabs is not in sight', t => {
+  const were = ['document', 'window', 'requestAnimationFrame'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => { for (const [k, d] of were) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } });
+  const box = (top, height, open) => ({ top, height, isConnected: true, getBoundingClientRect() { return { top: this.top, height: this.height, bottom: this.top + this.height }; }, closest: s => (s === '.o-card-open' && open ? {} : null) });
+  // The open card a ends at `ends`, with its buttons as its last 30 px. b and c stand below it. As the lane is settled a goes
+  // up by 400 px, and b and c stay where they are. What was scrolled, in px. `tabs`: how far down the pinned tabs reach.
+  const run = ({ ends, tabs, rest = true, groups = () => 'one group' }) => {
+    const a = box(ends - 340, 340, true), buttons = box(ends - 30, 30, true), others = rest ? [box(90, 100, false), box(200, 100, false)] : [], by = [];
+    globalThis.document = {
+      scrollingElement: { style: {} },
+      querySelector: s => (s === '.o-tabs-stuck' && tabs !== null ? box(0, tabs, false) : null),
+      querySelectorAll: s => (s === '.o-card-open' ? [a] : s === '.o-card' ? [a, ...others] : s.startsWith('.o-card-owner') ? [buttons] : [])
+    };
+    globalThis.window = { innerHeight: 800, scrollBy: o => by.push(o.top) };
+    globalThis.requestAnimationFrame = () => 0;
+    keepPlace(() => { a.top -= 400; buttons.top -= 400; }, groups);
+    return by;
+  };
+  assert.deepEqual(run({ ends: 40, tabs: 60 }), [], 'all that is left of it is behind the tabs: what he reads below them stays');
+  assert.deepEqual(run({ ends: 60, tabs: 60 }), [], 'to the last pixel');
+  assert.deepEqual(run({ ends: 40, tabs: 60, rest: false }), [], 'nor its buttons, with nothing else there');
+  assert.deepEqual(run({ ends: 65, tabs: 60 }), [-400], 'a part of it shows below them: held, as any open card in sight');
+  assert.deepEqual(run({ ends: 40, tabs: null }), [-400], 'no tabs are pinned: that part is in sight');
+  // Who names no groups measures from the top of the window, as before.
+  assert.deepEqual(run({ ends: 40, tabs: 60, groups: null }), [-400]);
+});
+
 test('on the page: settled before the first draw, whole under any filter, and every card still in the view', () => {
   const board = src('orbit/Board.jsx');
   assert.match(board, /whole: filters\.owner !== null \|\| filters\.priority !== null \|\| moved\.only !== null,/);

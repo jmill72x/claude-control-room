@@ -27,9 +27,9 @@ const BOXES = [
   ['.o-idsheet-in', ['.o-here > .o-here-q ~ *', '.o-here, .o-here *', '.o-idsheet-foot', '.o-idsheet-words']]
 ];
 // All of that kind that are in sight, the first one first: a card may go with the change (useShortDoing.js),
-// and then the next one keeps its place.
-function marksIn(root, lists, from, to) {
-  const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= from && top < to; };
+// and then the next one keeps its place. `under`: one that ends above it is hidden (tabsEnd).
+function marksIn(root, lists, from, to, under = from) {
+  const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= from && top < to && top + height > under; };
   for (const list of lists) {
     const all = [...root.querySelectorAll(list)].filter(inSight);
     if (all.length > 0) return all;
@@ -43,16 +43,20 @@ function placeOf({ el, mark }) {
   const { top } = mark.getBoundingClientRect(), was = places.get(el);
   return was?.mark === mark && Math.abs(was.left - top) < 0.05 ? was.meant : top;
 }
-// The cards he has open of which any part is in sight, the one that fills the most of the screen first.
-function openInSight() {
-  const part = mark => { const { top, height } = mark.getBoundingClientRect(); return Math.min(top + height, window.innerHeight) - Math.max(top, 0); };
+// How far down the pinned tabs reach: they cover what is behind them.
+const tabsEnd = () => document.querySelector('.o-tabs-stuck')?.getBoundingClientRect().bottom ?? 0;
+// The cards he has open of which any part is in sight below `from`, the one that fills the most of the screen first.
+function openInSight(from) {
+  const part = mark => { const { top, height } = mark.getBoundingClientRect(); return Math.min(top + height, window.innerHeight) - Math.max(top, from); };
   return [...document.querySelectorAll('.o-card-open')].map(mark => ({ mark, part: part(mark) })).filter(c => c.part > 0).sort((a, b) => b.part - a.part).map(c => c.mark);
 }
 // `groupOf`: for a change that sorts cards anew (useShortDoing.js), the group a mark stands in. Then a card he has open
-// is held wherever it goes, and any other only while it stays in its group: else the page would run after it.
+// is held wherever it goes, and any other only while it stays in its group: else the page would run after it. What
+// the pinned tabs hide is not held, be it an open card or its buttons.
 export function keepPlace(change, groupOf = null) { // (a file's name comes in the same way: paperNames.js)
   const page = document.scrollingElement ?? document.documentElement;
-  const held = [{ el: page, all: [...(groupOf === null ? [] : openInSight()), ...marksIn(document, MARKS, 0, window.innerHeight)] }];
+  const under = groupOf === null ? 0 : tabsEnd();
+  const held = [{ el: page, all: [...(groupOf === null ? [] : openInSight(under)), ...marksIn(document, MARKS, 0, window.innerHeight, under)] }];
   for (const [box, lists] of BOXES) {
     const el = document.querySelector(box);
     if (el === null) continue;

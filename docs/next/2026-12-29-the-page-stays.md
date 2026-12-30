@@ -21,6 +21,7 @@ What holds: `docs/readme/a-shorter-doing.md`, "What keeps its place on the scree
 | It is open, and any part of it is in sight | yes, wherever it goes, before any other |
 | Two are open, one of them in the box above the lanes | the one that fills more of the screen |
 | It is open but out of sight | no, the first in sight by the rules above |
+| It is open, and all that is left of it is behind the pinned tabs | no, nor its buttons there: the first in sight by the rules above |
 | Every card in sight goes elsewhere | no scroll |
 
 - **One thing differs from what the review proposed:** it would have held any card when the line comes or goes. By this rule the one that leaves its group is let go then too, so there is no case of its own. From the top of a lane that has just gone under twelve cards, the page would have run some 1,200 px after the first card.

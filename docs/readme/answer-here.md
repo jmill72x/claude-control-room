@@ -2,7 +2,8 @@
 
 When the newest message in Chat is the lead's and lists choices as (a), (b), (c), they stand under it as buttons. A tap shows
 "Sending (b)… **Undo**" for ten seconds, on every open device; then the owner's own bubble "(b)" comes, with "answers Jarvis, 9:14 PM"
-beside its time. Once either of them has written again, the buttons are gone.
+beside its time. Once either of them has written again, the buttons are gone. The notification of such a message says that
+it asks: [when a message asks him something](when-a-message-asks.md).
 
 - **Which choices** (`server/lib/choice-rule.mjs`, and the page's copy `web/src/lib/orbit/choice-rule.js`, held equal by a test). Two to
   six, in order from (a), each at the start of a line. Any doubt means no buttons for the whole message, and he types: a code block
