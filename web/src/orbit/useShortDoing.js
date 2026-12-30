@@ -9,8 +9,17 @@ import { useHeld } from './useLeaving.js';
 // Which cards of Doing stand in sight and which are folded (lib/orbit/short-doing.js has the rules). It is
 // settled as the Board comes up, and again when he comes back to a page that was away for ten minutes, or
 // for which a new look began (useBoardMoved.js). In between a card only comes out, and the cards he sees
-// keep their place on the screen as it does (keepPlace), but for one that goes across the line.
+// keep their place on the screen as it does (keepPlace), but for one that goes to another group.
 const storage = () => globalThis.localStorage;
+
+// The group a card stands in on the page: the heading above it. null for one that is in no group: under the
+// line, in a lane that is drawn whole, or in another lane.
+export function groupAt(card) {
+  const lane = card.closest('.o-doing');
+  if (lane === null) return null;
+  const above = [...lane.querySelectorAll('.o-doing-h, .o-doing-more')].filter(h => (h.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1);
+  return above?.matches('.o-doing-h') ? above : null;
+}
 
 //   loaded  the board is there; `doing` every card in the lane; `whole` a filter is on, so nothing is folded
 //   moved   the ids of what moved; `base` when the look they are counted from was
@@ -34,7 +43,7 @@ export function useShortDoing({ loaded, doing, whole, moved, base, kept }) {
   useLayoutEffect(() => {
     if (drawn === null || (back === null && next === drawn)) return undefined;
     let live = true;
-    queueMicrotask(() => { if (live) keepPlace(() => { setBack(null); setDrawn(next); }, '.o-doing-more'); });
+    queueMicrotask(() => { if (live) keepPlace(() => { setBack(null); setDrawn(next); }, groupAt); });
     return () => { live = false; };
   });
 

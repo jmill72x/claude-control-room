@@ -43,33 +43,29 @@ function placeOf({ el, mark }) {
   const { top } = mark.getBoundingClientRect(), was = places.get(el);
   return was?.mark === mark && Math.abs(was.left - top) < 0.05 ? was.meant : top;
 }
-// Which side of `line` each mark stands on; null when there is no such line on the page.
-function sidesOf(line, marks) {
-  const at = line === null ? null : document.querySelector(line);
-  return marks.map(mark => (at === null ? null : (at.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
+// The cards he has open of which any part is in sight, the one that fills the most of the screen first.
+function openInSight() {
+  const part = mark => { const { top, height } = mark.getBoundingClientRect(); return Math.min(top + height, window.innerHeight) - Math.max(top, 0); };
+  return [...document.querySelectorAll('.o-card-open')].map(mark => ({ mark, part: part(mark) })).filter(c => c.part > 0).sort((a, b) => b.part - a.part).map(c => c.mark);
 }
-// `line`: the selector of a line that the change may move cards across (useShortDoing.js). One that changed sides goes
-// to its new place without the page, unless it is the card he has open: else the page would run far down after it.
-export function keepPlace(change, line = null) { // (a file's name comes in the same way: paperNames.js)
+// `groupOf`: for a change that sorts cards anew (useShortDoing.js), the group a mark stands in. Then a card he has open
+// is held wherever it goes, and any other only while it stays in its group: else the page would run after it.
+export function keepPlace(change, groupOf = null) { // (a file's name comes in the same way: paperNames.js)
   const page = document.scrollingElement ?? document.documentElement;
-  const held = [{ el: page, all: marksIn(document, MARKS, 0, window.innerHeight) }];
+  const held = [{ el: page, all: [...(groupOf === null ? [] : openInSight()), ...marksIn(document, MARKS, 0, window.innerHeight)] }];
   for (const [box, lists] of BOXES) {
     const el = document.querySelector(box);
     if (el === null) continue;
     const { top, bottom } = el.getBoundingClientRect();
     held.push({ el, all: marksIn(el, lists, top, bottom) });
   }
-  const marks = held.filter(h => h.all.length > 0).map(({ el, all }) => ({ el, all: all.map(mark => ({ mark, top: placeOf({ el, mark }) })) }));
+  const marks = held.filter(h => h.all.length > 0).map(({ el, all }) => ({ el, all: all.map(mark => ({ mark, top: placeOf({ el, mark }), group: groupOf?.(mark) })) }));
   // A browser that holds the place by itself would do it a second time.
   for (const { el } of marks) el.style.overflowAnchor = 'none';
-  const sides = all => sidesOf(line, all.map(({ mark }) => mark));
-  const were = marks.map(({ all }) => sides(all));
   flushSync(change);
-  for (const [n, { el, all }] of marks.entries()) {
+  for (const { el, all } of marks) {
     if (el === page && atEnd()) continue;
-    const now = sides(all);
-    const crossed = i => were[n][i] !== null && now[i] !== null && were[n][i] !== now[i];
-    const stays = all.find(({ mark }, i) => mark.isConnected && (!crossed(i) || mark.closest('.o-card-open') !== null));
+    const stays = all.find(({ mark, group }) => mark.isConnected && (groupOf === null || group === groupOf(mark) || mark.closest('.o-card-open') !== null));
     if (stays === undefined) continue;
     const { mark, top } = stays;
     const by = mark.getBoundingClientRect().top - top;

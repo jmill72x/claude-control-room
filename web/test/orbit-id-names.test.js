@@ -393,9 +393,9 @@ test('his place while names come in: the answer\'s buttons first, then the card,
   assert.match(js, /\['dialog \.o-run-body', \[/);
   assert.match(js, /\['\.o-papersheet-text', \[/);
   // The first one in sight, or the next that is still there after the change.
-  assert.ok(js.includes('all.find(({ mark }, i) => mark.isConnected && ('));
+  assert.ok(js.includes('all.find(({ mark, group }) => mark.isConnected && (groupOf === null || '));
   // What rounding leaves of one name is made good at the next, and never adds up.
-  assert.ok(js.includes('all.map(mark => ({ mark, top: placeOf({ el, mark }) }))') && js.includes('places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });'));
+  assert.ok(js.includes('all.map(mark => ({ mark, top: placeOf({ el, mark }), group: groupOf?.(mark) }))') && js.includes('places.set(el, { mark, meant: top, left: mark.getBoundingClientRect().top });'));
 });
 
 // ---- a copy with a chip in it ----

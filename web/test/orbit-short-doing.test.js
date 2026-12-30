@@ -11,7 +11,7 @@ import { lookOf, movedIds, movedView, QUICK_MS } from '../src/lib/orbit/board-mo
 import { NO_ANSWERS } from '../src/lib/orbit/answers.js';
 import { localToday } from '../src/lib/due.js';
 import { ShortDoing } from '../src/orbit/ShortDoing.js';
-import { useShortDoing } from '../src/orbit/useShortDoing.js';
+import { groupAt, useShortDoing } from '../src/orbit/useShortDoing.js';
 import { keepPlace } from '../src/orbit/idNames.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
@@ -219,33 +219,70 @@ test('his place: the first card in sight, or the next one when that has gone wit
   assert.deepEqual(run(c => { for (const x of c) x.isConnected = false; }), [], 'none is left: no scroll by a false amount');
 });
 
-test('his place as cards go across the line: the first that did not, or the one he has open', t => {
+test('his place as the lane is settled: every way a card can move, and what is held', t => {
   const were = ['document', 'window', 'requestAnimationFrame', 'Node'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   t.after(() => { for (const [k, d] of were) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } });
-  // A page of 40 px rows: `before` and `after` name them from the top, `|` is the line, `*` marks the open card. The view starts at `from`.
-  const run = (before, after, { from = 0, line = '.o-doing-more' } = {}) => {
-    const by = []; let rows = before.split(' '); const open = before.match(/(\w+)\*/)?.[1];
-    const all = new Map([...new Set(`${before} ${after}`.replaceAll('*', '').split(' '))].map(n => [n, {
-      at: () => rows.findIndex(r => r.replace('*', '') === n), get isConnected() { return this.at() >= 0; },
-      getBoundingClientRect() { return this.isConnected ? { top: (this.at() - from) * 40, height: 40 } : { top: 0, height: 0 }; },
-      compareDocumentPosition(other) { return other.at() > this.at() ? 4 : 2; }, closest: s => (s === '.o-card-open' && n === open ? {} : null)
-    }]));
+  // A page of 40 px rows, from the top: `M:` a heading, `|` the line, `a` a card, `a*` the open one, `a*6` six rows high, `/` where the
+  // next lane begins. `from` is the first row on the screen, which shows four. It gives by how many rows the page was scrolled, or null.
+  const run = (before, after, { from = 0, group = groupAt } = {}) => {
+    let by = null, page;
+    const lay = text => { page = new Map(); let row = 0, lane = 'doing'; for (const [, name, open, high] of text.matchAll(/([a-z]|[A-Z]:|[|/])(\*?)(\d*)/g)) { if (name === '/') lane = 'ideas'; else { page.set(name, { row, high: Number(high || 1), lane, open: open !== '' }); row += Number(high || 1); } } };
+    const els = new Map(), one = name => els.get(name) ?? els.set(name, make(name)).get(name);
+    const make = name => ({
+      get isConnected() { return page.has(name); },
+      getBoundingClientRect() { const at = page.get(name); return at ? { top: (at.row - from) * 40, height: at.high * 40 } : { top: 0, height: 0 }; },
+      compareDocumentPosition(other) { return other.getBoundingClientRect().top > this.getBoundingClientRect().top ? 4 : 2; },
+      matches: s => (s === '.o-doing-h' && name.endsWith(':')),
+      closest: s => (s === '.o-doing' ? (page.get(name)?.lane === 'doing' ? { querySelectorAll: q => heads(q) } : null) : s === '.o-card-open' && page.get(name)?.open ? {} : null)
+    });
+    const heads = q => (q === '.o-doing-h, .o-doing-more' ? [...page.keys()].filter(n => /[:|]/.test(n)).map(one) : []);
+    lay(before);
+    const cards = pick => [...page].filter(([n, at]) => /[a-z]/.test(n) && pick(at)).map(([n]) => one(n));
     globalThis.Node = { DOCUMENT_POSITION_FOLLOWING: 4 };
-    globalThis.document = { scrollingElement: { style: {} }, querySelector: s => (s === '.o-doing-more' && all.get('|')?.isConnected ? all.get('|') : null), querySelectorAll: s => (s === '.o-card' ? [...all].filter(([n]) => n !== '|').map(([, e]) => e) : []) };
-    globalThis.window = { innerHeight: 4 * 40, scrollBy: o => by.push(o.top / 40) };
+    globalThis.document = { scrollingElement: { style: {} }, querySelector: () => null, querySelectorAll: s => (s === '.o-card' ? cards(() => true) : s === '.o-card-open' ? cards(at => at.open) : heads(s)) };
+    globalThis.window = { innerHeight: 4 * 40, scrollBy: o => { by = o.top / 40; } };
     globalThis.requestAnimationFrame = () => 0;
-    keepPlace(() => { rows = after.split(' '); }, ...(line === null ? [] : [line]));
+    keepPlace(() => lay(after), ...(group === null ? [] : [group]));
     return by;
   };
-  assert.deepEqual(run('a b c | d e f g', 'b c | d e f a g'), [-1], 'the first goes down: the next one is held, not the one that went');
-  assert.deepEqual(run('a* b c | d e f g', 'b c | d e f a* g'), [6], 'he has it open: the page goes with it');
-  assert.deepEqual(run('a b c | d e f g', 'e a b c | d f g', { from: 5 }), [], 'one comes up: the page does not go up with it, and the next has not moved');
-  assert.deepEqual(run('a b c | d e* f g', 'e* a b c | d f g', { from: 5 }), [-5], 'open: it does');
-  assert.deepEqual(run('a b c d | e', 'e | a b c d'), [], 'all in sight went across: no scroll');
-  assert.deepEqual(run('a b c | d e f g', 'b a c | d e f g'), [1], 'another place on the same side: held as before');
-  assert.deepEqual([run('a b c d', 'b c d a'), run('a b | c d', 'b c d a'), run('a b c d', 'b | c d a')], [[3], [3], [4]], 'no line, before or after: held as before');
-  assert.deepEqual(run('a b c | d e f g', 'b c | d e f a g', { line: null }), [6], 'who names no line (names, files, what moved) has it as before');
-  assert.deepEqual(['orbit/useBoardMoved.js', 'orbit/paperNames.js', 'orbit/idNames.js', 'orbit/useShortDoing.js'].filter(f => src(f).includes("'.o-doing-more'")), ['orbit/useShortDoing.js']);
+  // [what happens, the page before, the page after, the first row on the screen, by how much it is scrolled]
+  for (const [what, before, after, from, want] of [
+    // The first card in sight, a, is not open.
+    ['it stays, and one above it goes', 'M: z A: a b | c d', 'A: a b | z c d', 3, -2],
+    ['it stays, and others come above it', 'A: a b | c d', 'M: c d A: a b |', 1, 3],
+    ['to another group above the line: the next that stays is held', 'M: a A: b c P: d | e', 'A: b c P: a d | e', 1, -2],
+    ['up to another group, and the one after it in sight is where it was', 'A: b c d P: a e | f', 'M: a A: b c d P: e | f', 5, 1],
+    ['down across the line', 'M: a A: b c | d e f g', 'A: b c | d e a f g', 1, -2],
+    ['up across the line', 'A: x y | a b c d', 'A: x a y | b c d', 4, null],
+    ['folded away', 'M: a A: b c |', 'A: b c |', 1, -2],
+    ['the only ones in sight all go elsewhere: no scroll', 'M: a b c d A: e | f', 'A: e | a b c d f', 1, null],
+    ['its heading is new, the card with it', 'A: a b c |', 'P: a A: b c |', 1, 1],
+    // The lane has no groups before, or none after: a card that was or will be under the line is held.
+    ['from under the line to a whole lane', 'A: x y | a b c d', 'x a b y c d', 4, -3],
+    ['from a group to a whole lane', 'M: a A: b c | d e', 'b d c e a', 1, null],
+    ['from a group to a whole lane, one of the rest in sight', 'M: a | b c d', 'b c a d', 1, -3],
+    ['from a whole lane to under the line', 'a b c d', 'A: d | a b c', 0, 3],
+    ['from a whole lane to a group', 'a b c d', 'A: d P: a | b c', 0, 4],
+    // Another lane, below on a phone: held as ever, whatever goes in Doing, the line and the headings too.
+    ['a card of Ideas, and the line goes', 'A: x y | z / a b', 'x y z / a b', 5, -2],
+    ['a card of Ideas, and the line goes while the headings stay', 'A: x | z / a b', 'A: x z / a b', 4, -1],
+    ['a card of Ideas, and the line comes', 'x y z / a b', 'A: x | z / a b', 3, 1],
+    // The card he has open, wherever it goes.
+    ['open: to another group', 'M: a* A: b c | d', 'A: b c O: a* | d', 1, 3],
+    ['open: down across the line', 'M: a* A: b | c d', 'A: b | c a* d', 1, 3],
+    ['open: up across the line', 'A: x | y z w a* b', 'A: x O: a* | y z w b', 5, -3],
+    ['open: only its notes in sight', 'A: x | y a*9 b', 'A: x O: a*9 | y b', 6, -1],
+    ['open: only its top in sight, below a card that stays', 'A: x P: b c d | e a*9 f', 'A: x P: b c d O: a*9 | e f', 5, -1],
+    ['open: out of sight, so the first in sight is held', 'M: a* z A: b c d e | f', 'A: b c d e O: a* | f z', 4, -3],
+    ['open: it ends where the screen begins, so it is out of sight', 'M: a* A: b c d e | f', 'A: b c d e O: a* | f', 2, -2],
+    ['two open, one in the box above the lanes: the one that fills more of the screen', 'q*3 M: a*9 A: b |', 'q*3 A: b O: a*9 |', 2, 2],
+    ['and the other way round', 'q*9 M: a*3 A: b |', 'q*9 A: b O: a*3 |', 7, null],
+    ['open in Ideas', 'M: z A: b | c / a*9', 'A: b | z c / a*9', 9, -1]
+  ]) assert.equal(run(before, after, { from }), want, what);
+  // Who names no groups (names, files, what moved) has it as it always was: the first in sight, wherever it goes.
+  assert.equal(run('M: a A: b c P: d | e', 'A: b c P: a d | e', { from: 1, group: null }), 3);
+  assert.equal(run('A: x | y a*9 b', 'A: x O: a*9 | y b', { from: 6, group: null }), null);
+  assert.deepEqual(['orbit/useBoardMoved.js', 'orbit/paperNames.js', 'orbit/idNames.js', 'orbit/useShortDoing.js'].filter(f => /groupAt|o-doing/.test(src(f))), ['orbit/useShortDoing.js']);
 });
 
 test('on the page: settled before the first draw, whole under any filter, and every card still in the view', () => {
@@ -267,7 +304,7 @@ test('on the page: settled before the first draw, whole under any filter, and ev
 test('on the page: the place is kept, taps rest a moment, and what rests is dim', () => {
   const board = src('orbit/Board.jsx'), hook = src('orbit/useShortDoing.js'), lane = src('orbit/ShortDoing.js');
   const css = src('orbit/short-doing.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(hook, /keepPlace\(\(\) => \{ setBack\(null\); setDrawn\(next\); \}, '\.o-doing-more'\)/);
+  assert.match(hook, /keepPlace\(\(\) => \{ setBack\(null\); setDrawn\(next\); \}, groupAt\)/);
   assert.match(hook, /const next = drawn === null \? null : step\(drawn, \{ doing, see, whole, base, back, shown \}\);/);
   assert.match(hook, /useLayoutEffect\(\(\) => \{\n {4}if \(drawn === null \|\| \(back === null && next === drawn\)\) return undefined;/);
   assert.match(hook, /const toggle = \(\) => \{ writeShown\(storage, today, !open\); setDrawn\(toggled\(drawn, \{ doing, see \}\)\); \};/);

@@ -26,7 +26,7 @@ What it does: `docs/readme/a-shorter-doing.md`.
 
 **After the second read (the same day: one medium, one low), in the same commit**
 
-- The flat list kept a card alive that went across the line, so with the rest shown and no card open the page ran after it: down some 3,600 px from the top of Doing as he came back, or up with a card that asks by now. `keepPlace` takes the line's selector from `useShortDoing.js` now and holds the first card in sight that stayed on its side. The card he has open is held wherever it goes. If none is left, the page does not scroll. The other three that use `keepPlace` name no line, so nothing changes for them.
+- The flat list kept a card alive that went across the line, so with the rest shown and no card open the page ran after it: down some 3,600 px from the top of Doing as he came back, or up with a card that asks by now. `keepPlace` let go of such a card from then on; the rule that holds now, by group, is in `docs/next/2026-12-29-the-page-stays.md`.
 - The three lines that tie `useShortDoing.js` to the plain functions are pinned, and `marksIn` is no longer exported.
 - Seventy-three broken versions of the code, those both reviews named among them, each fail a test.
 
@@ -36,5 +36,5 @@ What it does: `docs/readme/a-shorter-doing.md`.
 
 - The dim of the fold's line and of the ready list's buttons is pinned by a test of the stylesheet, not seen in a page.
 - An open card's buttons in this lane are dim for a moment each time its question comes up, since they take no tap then.
-- Coming back to the Board after ten minutes, the first card in sight that stays on its side of the line keeps its place. What stands below a card that folds moves up.
+- Coming back to the Board after ten minutes, the first card in sight that stays in its group keeps its place. What stands below a card that folds moves up.
 - Not seen on a real iPhone or iPad.
