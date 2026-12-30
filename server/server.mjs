@@ -72,6 +72,7 @@ import { createNeedsYouStore } from './lib/needs-you.mjs';
 import { createLeadTurn } from './lib/lead-turn.mjs';
 import { createBusyHold, createTurnReader, BUSY_HOLD_KILL_FILE, HOLD_MAX_MS, OLD_PAGE_MAX_MS } from './lib/busy-hold.mjs';
 import { createHandedCount, HANDED_FILE_MAX_BYTES } from './lib/handed-count.mjs';
+import { createOneScreen, createKept, ONE_SCREEN_KILL_FILE, SPOOL_FILE, ONE_SCREEN_FILE_MAX_BYTES } from './lib/one-screen.mjs';
 import { createChatStore, isOwnerChat, ATTACHMENT_MAX_BYTES } from './lib/chat-store.mjs';
 import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
 import { createDeviceStore, isPairedApprover } from './lib/chat-devices.mjs';
@@ -1540,7 +1541,15 @@ if (chatSettings.on && socketsReady) {
   });
   void busyHold.check();
   setInterval(() => void busyHold.check(), 60e3).unref();
-  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, busy: busyHold, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), nobodyHere: nightCard.nobodyHere, standing: m => cardFindings?.standing(m) ?? null });
+  // A message of the lead's own is at most about a phone screen long (lib/one-screen.mjs). `kept`: the
+  // channel's file of the replies it could not send while this server was down.
+  const oneScreen = createOneScreen({
+    chat: chatStore, off: killSwitch(join(stateDir, ONE_SCREEN_KILL_FILE), { name: ONE_SCREEN_KILL_FILE }),
+    kept: createKept(join(homedir(), '.local', 'state', 'jarvis', SPOOL_FILE)),
+    file: createReminderFile(join(HERE, 'data', 'one-screen.json'), { maxBytes: ONE_SCREEN_FILE_MAX_BYTES }), log: line => console.log(oneLine(line))
+  });
+  await oneScreen.load();
+  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, busy: busyHold, oneScreen, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), nobodyHere: nightCard.nobodyHere, standing: m => cardFindings?.standing(m) ?? null });
   channelLine = socketRouter.channelLine;
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.

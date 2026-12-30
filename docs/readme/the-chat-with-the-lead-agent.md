@@ -127,7 +127,8 @@ drops a verdict for a request that is no longer open.
   the oldest listed when older ones were left out: `lib/chat-catchup.mjs`, NEXT.md §42;
   one handed over more than 5 minutes after its Send tap starts with the late note, and
   the left-out note goes after that note, never in front of it, NEXT.md §103-§104),
-  `reply` (deduped on `clientId`; answers `{id, seq}`),
+  `reply` (deduped on `clientId`; answers `{id, seq}`; one that is too long is refused, as is
+  an edit: see "A message from Jarvis fits one phone screen"),
   `edit` (the lead's own chat messages, 24 hours; never a routine's brief or digest,
   which is `jarvis`'s too: 403, board c73778aa), `history` (`before` is a message id),
   `attachment/:id` (the bytes with their type), `permission-request`, `heartbeat` and
@@ -485,6 +486,31 @@ drops a verdict for a request that is no longer open.
   numbers, no id and no word.
 
   **To turn it off:** `touch ~/.local/state/jarvis-os/busy-hold-off` (at once, for one that waits too; delete the file to turn it on again), or `HOLD_ON` in `lib/busy-hold.mjs` set to false and a restart.
+- **A message from Jarvis fits one phone screen** (2026-12-30; `server/lib/one-screen.mjs`). The channel's `reply` and `edit` refuse a message of
+  the lead's that is over its number, in fixed words, and store nothing of it, its files included. The channel hands the words to him as the tool's
+  answer: "reply failed: not sent: 1300 characters, the most is 600. Keep what he must read or answer, send the rest as a file with it."
+
+  | The message | The most |
+  |---|---|
+  | The owner wrote nothing in the ten minutes before it, and it asks nothing | 600 characters (`UNASKED_MAX`) |
+  | Any other: he wrote in those ten minutes, or it has choices that get buttons (`lib/choice-rule.mjs`) | 1,200 (`ASKED_MAX`) |
+  | A sign-off sheet, known by a line that starts "Answer (the whole message):" | none: a program writes it |
+
+  - **Not counted:** a block of code with both its fences, and the files that go with the message.
+  - **An edit** has the room its message had when it was sent, or the longer number if he wrote in the last ten minutes. One that makes a message no
+    longer than it is always goes.
+  - **A reply that the channel kept while this server was down** goes whole. Jarvis was told "queued" then, and the channel drops a kept reply that is
+    refused, so nobody would hear of it. It is known by its id in the channel's own file, `~/.local/state/jarvis/jos-spool.jsonl`, which the server
+    reads only for a message that is too long.
+  - **Any fault in the rule**, and the message goes as it is, with a line in the log.
+  - **Never measured:** a routine's post, an event, a card, an alert, the catch-up after a restart. None of them comes this way.
+  - **The channel cuts an error at 120 characters,** so the words of a refusal must stay under that (a test holds it).
+
+  **Does it work:** `server/data/one-screen.json` holds, for each local day, his `messages`, their `characters` (code included) and how many were
+  `refused`. Sixty days of numbers, no word and no id.
+
+  **To turn it off:** `touch ~/.local/state/jarvis-os/one-screen-off` (read at every message; delete the file to turn it on again), or `ONE_SCREEN_ON`
+  in `lib/one-screen.mjs` set to false and a restart.
 - **"Bring Jarvis Back", the run sheet, from the page** (board 52ee3f17, 2026-11-19). The
   run sheet for a Jarvis outage is a private claude.ai page; its address is
   `RUNBOOK_URL` in `web/src/lib/orbit/runbook.js` and nowhere else (a test walks

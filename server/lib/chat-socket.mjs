@@ -258,6 +258,8 @@ export function createSocketRouter({
   // Holds the owner's messages while a turn of the lead's own runs (lib/busy-hold.mjs,
   // createBusyHold); without one, each goes as it comes.
   busy = null,
+  // Refuses a reply or an edit that is longer than a phone screen (lib/one-screen.mjs); without one, none.
+  oneScreen = null,
   verifyRestart = async () => ({ ok: false, reason: 'no verifier' }),
   // Check every hello without the current token, not only after a bye (set once
   // config's chat.channelServer is).
@@ -702,6 +704,9 @@ export function createSocketRouter({
         if (shapes.length) throw new HttpError(400, `the text looks like it holds ${shapes.join(', ')}; it was not sent`);
         const files = body.files === undefined || body.files === null ? [] : body.files;
         if (!Array.isArray(files) || files.length > MAX_FILES) throw new HttpError(400, `files must be a list of at most ${MAX_FILES}`);
+        // Before any file of it is stored.
+        const long = await oneScreen?.reply(body);
+        if (long) throw new HttpError(400, long);
         const attachments = [];
         for (const f of files) {
           if (!isObject(f) || typeof f.data !== 'string') throw new HttpError(400, 'each file is { name, type, data } with data in base64');
@@ -710,6 +715,7 @@ export function createSocketRouter({
           try { attachments.push(await store.putAttachment({ name: f.name, type: f.type, data })); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
         }
         const m = await store.append({ from: 'jarvis', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, clientId: body.clientId, attachments });
+        oneScreen?.sent(m.text);
         return json(res, 200, { id: m.id, seq: m.seq });
       }
       if (req.method === 'POST' && path === '/v1/edit') {
@@ -717,6 +723,8 @@ export function createSocketRouter({
         if (!isObject(body) || !isMessageId(body.id)) throw new HttpError(400, 'id must be a message id');
         const shapes = secretShapes(body.text);
         if (shapes.length) throw new HttpError(400, `the text looks like it holds ${shapes.join(', ')}; it was not sent`);
+        const long = await oneScreen?.edit(body);
+        if (long) throw new HttpError(400, long);
         const r = await store.edit(body.id, body.text);
         if (!r.ok) throw new HttpError(r.status, r.error);
         return json(res, 200, { id: r.message.id, seq: r.message.seq });
