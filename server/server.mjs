@@ -479,6 +479,12 @@ const rosterName = word => {
 // The lead's roster name: the sessions named so are his, and their permission waits
 // are his approval cards (lib/approval-wait.mjs).
 const LEAD_NAME = roster.agents[0]?.name ?? null;
+// The name a subagent's type gives it. Never the lead's: a subagent of a type that is called as he
+// is would read as his own prompt, so it has no name.
+const runName = type => {
+  const name = rosterName(type);
+  return name === LEAD_NAME ? null : name;
+};
 // Each session's threads from the last sessions pass (lib/approval-wait.mjs,
 // threadTimes): their newest requests, for which permission waits are still held, and
 // each subagent's type, for a card's words.
@@ -529,7 +535,7 @@ async function saveWaits() {
 }
 const needsYou = createNeedsYouStore({
   whoFor: id => sessionAgents.get(id) ?? null,
-  detailFor: (w, asks) => describeWait(w, asks, { typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName }),
+  detailFor: (w, asks) => describeWait(w, asks, { typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName: runName }),
   hintFor: (sid, now) => cardToolHint?.(sid, now) ?? null,
   onChange: () => { void saveWaits(); },
   // The chat's cards a session's prompts may be: a prompt whose card was answered in JarvisOS,
@@ -1445,7 +1451,7 @@ if (chatSettings.on && socketsReady) {
     store: chatStore,
     refsOf: id => answeredElsewhere.refsOf(id),
     isLead: id => LEAD_NAME !== null && (sessionAgents.get(id) ?? null) === LEAD_NAME,
-    waitParts: () => ({ leadName: LEAD_NAME, pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })
+    waitParts: () => ({ leadName: LEAD_NAME, pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName: runName })
   });
   chatStore.setCardRun(p => answeredHere.runName(p));
   chatStore.subscribe(e => { if (e?.type === 'verdict-taken') needsYou.settle(Date.now()); else answeredHere.note(e); });
@@ -1464,13 +1470,13 @@ if (chatSettings.on && socketsReady) {
   // Before that pass, who asked by the lead's own prompt hook, which wrote it down as the card
   // opened (lib/card-asker.mjs): for these lines only, and the transcripts' word ends it.
   const cardAsker = createCardAsker({
-    dir: join(homedir(), '.local', 'state', 'jarvis', 'prompt-wait'), nameOf: rosterName, onChange: () => cardLines.refresh(),
+    dir: join(homedir(), '.local', 'state', 'jarvis', 'prompt-wait'), nameOf: runName, onChange: () => cardLines.refresh(),
     sessions: () => [...leadFilesNow].sort((a, b) => (b.writtenAt ?? 0) - (a.writtenAt ?? 0)).map(s => s.sessionId)
   });
   chatStore.subscribe(e => { if (e?.type === 'permission' && e.redraw !== true && e.request?.state === 'open' && e.request.restored !== true) cardAsker.look(e.request); });
   cardLines = createCardLines({
     store: chatStore, lead: LEAD_NAME,
-    who: p => cardAsker.whose(p, answeredElsewhere?.refsOf(p.requestId) ?? null, whoNow(cardWaits([p], { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })[0], { kindOf: () => cardRunKind(p) })),
+    who: p => cardAsker.whose(p, answeredElsewhere?.refsOf(p.requestId) ?? null, whoNow(cardWaits([p], { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName: runName })[0], { kindOf: () => cardRunKind(p) })),
     askerWait: p => cardAsker.pushWait(p),
     going: () => goingNow(cache.get('sessions', Date.now()), { mayHide: sessionsMayHideRun }),
     // What a card is called (NEXT §205): on unless config says `chat.cardNames: false`. An
@@ -1648,7 +1654,7 @@ if (chatSettings.on && socketsReady) {
   // gone (board fab14fd3).
   // One answered here is still a wait while its answer has not reached the prompt, as far as
   // is known (untaken; board 383b8656).
-  chatCardWaits = () => [...cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt }), ...answeredHere.untaken()];
+  chatCardWaits = () => [...cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName: runName, sessionAt: chatStore.permissionSessionAt }), ...answeredHere.untaken()];
   pageHasCard = hasCard;
   // A card he could allow now, by the chat's own list, so one counts from the moment it opens.
   restartHooks.openCard = () => chatStore.openPermissions().some(p => approvals.view(p).canAllow);

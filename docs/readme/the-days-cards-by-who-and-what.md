@@ -6,7 +6,7 @@ Under Before bed's rows, once the line is unfolded:
 
 It says which approval cards are left, so that somebody can see to them. **It allows nothing:** no card is asked, answered or held differently because of it. A pair of who and what that is always allowed is something to tell the owner, never a rule made here.
 
-- **Who asked** is the lead, an agent by its roster name, "agents not on the list", or not known. Jarvis's prompt hook names the asker as the card opens, and a sessions pass finds it in the transcripts within about a minute ("What this card is", For). **A card with neither has no asker,** since once its call has run no later pass can tell it from another thread's. The line then says "Who asked for 4 more isn't known", with what they were for. It is never guessed from what the card asks, not even for the start of an agent.
+- **Who asked** is the lead, an agent by its roster name, "agents not on the list", or not known. A sessions pass finds it in the transcripts within about a minute ("What this card is", For). **A card that ends before that has no asker here,** though it showed the name Jarvis's prompt hook gave: that name is confirmed by nothing, and once the call has run no later pass can tell it from another thread's. The line then says "Who asked for 4 more isn't known", with what they were for. It is never guessed from what the card asks, not even for the start of an agent.
 - **What for** is one of ten kinds of step (`FAMILIES`, `server/lib/card-family.mjs`), read off the first words of the line's commands:
 
 | Kept as | On the page | What it is |

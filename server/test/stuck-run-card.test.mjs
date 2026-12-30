@@ -307,7 +307,7 @@ test('server.mjs: the waits are the hooks\' and the chat\'s subagent cards, for 
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /let chatCardWaits = \(\) => \[\];\nconst approvalWaitsNow = now => \{/);
   assert.match(src, /return mergeCardWaits\(approvalWaits\(needsYou\.view\(now\), LEAD_NAME, \{ threadOf: key => needsYou\.permissionThread\(key, now\) \}\), cards\);/);
-  assert.match(src, /chatCardWaits = \(\) => \[\.\.\.cardWaits\(chatStore\.closablePermissions\(\), \{ threadsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null, pastOf: r => threadPast\(threadsNow, r\) === true, leadName: LEAD_NAME, typeOf: \(sid, key\) => threadsNow\.get\(sid\)\?\.types\.get\(key\) \?\? null, rosterName, sessionAt: chatStore\.permissionSessionAt \}\), \.\.\.answeredHere\.untaken\(\)\];/);
+  assert.match(src, /chatCardWaits = \(\) => \[\.\.\.cardWaits\(chatStore\.closablePermissions\(\), \{ threadsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null, pastOf: r => threadPast\(threadsNow, r\) === true, leadName: LEAD_NAME, typeOf: \(sid, key\) => threadsNow\.get\(sid\)\?\.types\.get\(key\) \?\? null, rosterName: runName, sessionAt: chatStore\.permissionSessionAt \}\), \.\.\.answeredHere\.untaken\(\)\];/);
   assert.ok(src.indexOf('let chatCardWaits') < src.indexOf("registry.register('sessions'"), 'declared before anything reads it');
   assert.ok(REMINDER_TAIL_NO_CARD.length > 0);
 });

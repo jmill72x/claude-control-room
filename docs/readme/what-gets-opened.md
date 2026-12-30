@@ -12,7 +12,7 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
   yet an answer.
 - **`onebyone` is "Answer one at a time" opened from Needs you,** also on a desk. Opened from Chat it is `chatrun`. Up to the page build that brought `chatrun`, `onebyone` counted both,
   so its older numbers can't be split.
-- **Sixteen more** (fourteen the same day, `calendar` and `week` on 2026-12-26) are for what was built since 2026-12-20 and leaves no trace of its own. A tap may be in more than one of them, and counts for each, once a look:
+- **Seventeen more** (fourteen the same day, `calendar` and `week` on 2026-12-26, `needsmore` on 2026-12-30) are for what was built since 2026-12-20 and leaves no trace of its own. A tap may be in more than one of them, and counts for each, once a look:
   - `beforebed`, `since`, `without`: the lines Before bed, Since you were last here and What went without you, whatever is tapped in one, its Close too.
   - `steppingout`: the Stepping out button. `onthedesk`: the On the desk button, or the screen itself.
   - `outside`: a tap in "In its own words" on a desk. The same words under a desk's chip have nothing to tap, so a line that is only read can't be told.
@@ -21,6 +21,7 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
   - `notnow`, `dropit`: a tap in what Not now and Drop it open: a day or the second Drop it, and also Cancel or Keep it. The tap that only opens them is not counted.
   - `stillopen`: a tap in the row about a question that is still open, over the message box, its cross too. `chatrun`: a tap in "Go through them", the questions one at a time over the Chat.
   - `calendar`: a tap in [Your dates in Calendar](your-dates-in-calendar.md), in Chat's settings; whether the calendar was added is not known. `week`: Listen on the week's card, or its Stop; a week that is only read can't be told.
+  - `needsmore`: Show more under the three cards that [Needs you opens on](needs-you-opens-on-three.md). Not what was shown.
 - **A new name goes in `TAP_MARKS` and in the server's list, in any order of page build and restart.** A server refuses a send whole for one name it does not know, so the page
   sends a name of `TAP_MARKS` only once the server has listed it (`GET /api/used?names`, the names and no numbers), which it asks at the first tap that has one. A server that does not list it
   loses that count alone, and is asked again at the next such tap; with no answer the count waits. The older names are sent without asking, so nothing may be added to their lists.

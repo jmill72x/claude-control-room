@@ -709,6 +709,8 @@ const SAFE_NAME = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
 const safeName = v => (typeof v === 'string' && SAFE_NAME.test(v) ? v : null);
 const count = n => (Number.isSafeInteger(n) && n >= 0 && n <= 99 ? n : null);
 
+// Whether only the lead's prompt hook says so (lib/card-asker.mjs), and no transcript yet.
+const byHook = who => isObject(who) && who.hook === true;
 // Whose card it is, from what the last sessions pass found (`who`: null while that is not
 // known, { own: true } for the lead's own thread and no other, { own: false, run } for a
 // subagent's, `run` its roster name or null), as the page gets it.
@@ -826,17 +828,18 @@ export function endLine(p, line, now) {
 
 // A card that ended, for the day's count by who and what (lib/card-count.mjs): { who, run, family,
 // end, minutes }, fixed words, a roster name and a number.
-// - Who asked: what is known as it ends, else what its line last said. The lead's prompt hook
-//   says it as the card opens (lib/card-asker.mjs), and a sessions pass finds it, once a minute,
-//   by the card's open call. A card with neither is `unknown`, since once its call has run no
-//   later pass can tell it from another thread's; it is never guessed from what the card asks.
+// - Who asked: what the transcripts say as it ends (`who`), else what they last said while it was
+//   open (`sure`, { who, run }). A sessions pass finds it, once a minute, by the card's open call.
+//   A card that ends before that is `unknown`, though its line named somebody: that name is the lead's prompt hook's
+//   alone (lib/card-asker.mjs), and the week's event reads this count. No later pass can tell its call
+//   from another thread's, and it is never guessed from what the card asks.
 // - How long it stood: whole minutes from its relay to its answer, or to the time the channel
 //   refuses it when nobody answered. None for one answered elsewhere: it closes here only once
 //   its call has run, so when it was answered is not known; nor for one that just closed.
 const END_OF = Object.freeze({ allowed: 'allowed', denied: 'denied', refused: 'ranOut', elsewhere: 'elsewhere' });
-export function askOf(p, line, who, lead, now) {
-  const found = whoOf(who, lead);
-  const asker = found.who !== null ? found : line;
+export function askOf(p, sure, who, lead, now) {
+  const found = byHook(who) ? { who: null } : whoOf(who, lead);
+  const asker = found.who !== null ? found : sure;
   const end = END_OF[p.state] ?? (p.state === 'expired' && p.timedOut === true ? 'ranOut' : 'closed');
   const until = end === 'ranOut' && Number.isFinite(p.refuses) ? p.relayedAt + p.refuses : now;
   const stood = ['allowed', 'denied', 'ranOut'].includes(end) && Number.isFinite(p.relayedAt) ? Math.max(0, Math.round((until - p.relayedAt) / 60e3)) : 0;
@@ -863,6 +866,7 @@ export function askOf(p, line, who, lead, now) {
 // as it ends, and who asked for what (askOf; the day's count: lib/card-count.mjs).
 export function createCardLines({ store = null, lead = null, who = () => null, going = () => null, exactMode = () => false, ownLabel = null, names = () => false, home = null, agentName = () => null, counted = null, askerWait = () => 0, now = () => Date.now(), log = console.log } = {}) {
   const told = new Map();   // card -> the line a page last got, as JSON
+  const sure = new Map();   // card -> who asked by the transcripts, as its line was last made; null for none
   const said = new Set();   // the cards whose end is logged
   const idOf = p => `${p.requestId}:${p.relayedAt}`;
   const leadName = safeName(lead);
@@ -870,7 +874,10 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
   const kindOf = p => cardKind(p, { ownLabel, names: safe(names) === true, home, agentName });
   function build(p) {
     const k = kindOf(p);
-    const w = whoOf(safe(who, p), leadName);
+    const whose = safe(who, p);
+    const w = whoOf(whose, leadName);
+    sure.set(idOf(p), byHook(whose) || w.who === null ? null : w);
+    if (sure.size > 600) sure.delete(sure.keys().next().value);
     const text = forText(p);
     const open = safe(() => store?.openPermissions?.().length) ?? 0;
     return {
@@ -924,7 +931,8 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
       const line = last ? JSON.parse(last) : build(p);
       const at = now();
       safe(log, endLine(p, line, at));
-      if (typeof counted === 'function') safe(counted, countKey(line), askOf(p, line, safe(who, p), leadName, at));
+      if (typeof counted === 'function') safe(counted, countKey(line), askOf(p, sure.get(idOf(p)) ?? null, safe(who, p), leadName, at));
+      sure.delete(idOf(p));
     }
   };
 }

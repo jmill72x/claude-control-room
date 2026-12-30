@@ -12,9 +12,10 @@
 // when it was the session's own thread. So no hook changes and nothing is posted: this reads that file as a card opens.
 //
 // A label, never a guard: a line of the file proves nothing. What it gives goes to the card's For
-// row, its first notification, its log line and the day's count (lib/card-line.mjs) and nowhere
-// else: not to what a card asks, who may answer, when it closes or whose wait it is (those read
-// lib/answered-elsewhere.mjs and lib/needs-you.mjs, which never see this). The most a wrong line
+// row, its first notification and its log line (lib/card-line.mjs) and nowhere else: not to the
+// day's count (askOf there takes only what the transcripts said), nor to what a card asks, who may
+// answer, when it closes or whose wait it is (those read lib/answered-elsewhere.mjs and
+// lib/needs-you.mjs, which never see this). The most a wrong line
 // can do is show a wrong name of the roster for a while:
 //   - the transcripts' word wins, and ends this one for good, once a pass found the card's thread;
 //   - with no such pass, this word ends ALONE_MS after the card came;
@@ -68,7 +69,8 @@ export function askersIn(text, tool, at) {
 // not after all.
 //   look(p)                   a card opened
 //   whose(p, refs, found)     whose it is, as lib/card-line.mjs takes it: `found` is the
-//                             transcripts' word and `refs` the threads it was made from
+//                             transcripts' word and `refs` the threads it was made from;
+//                             `hook: true` on it says that the hook alone says so
 //   pushWait(p)               how long the card's first notification may still wait
 export function createCardAsker({ dir, sessions = () => [], nameOf = () => null, onChange = () => {}, read = readOwnFile, now = () => Date.now(), setTimer = setTimeout } = {}) {
   // cardId -> the Set of askers its looks saw (never empty), or OVER once the transcripts spoke.
@@ -108,7 +110,7 @@ export function createCardAsker({ dir, sessions = () => [], nameOf = () => null,
       if (Array.isArray(refs) && refs.length > 0) { keep(id, OVER); return found; }
       const v = only(known.get(id));
       if (v === null || !(now() - p.relayedAt < ALONE_MS)) return found;
-      return v.by === null ? { own: true } : { own: false, run: nameOf(v.by) };
+      return { ...(v.by === null ? { own: true } : { own: false, run: nameOf(v.by) }), hook: true };
     },
     pushWait(p) {
       if (p?.restored === true || !Number.isFinite(p?.relayedAt) || known.has(cardId(p))) return 0;

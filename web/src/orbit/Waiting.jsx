@@ -34,6 +34,10 @@ import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
 import { placeFilter, settleStart } from '../lib/orbit/places.js';
+import { modeOf, mustOf } from '../lib/orbit/short-needs.js';
+import { useShortNeeds } from './useShortNeeds.js';
+import { RestLine } from './ShortNeeds.js';
+import './short-needs.css';
 import { wordLine } from '../lib/orbit/your-word.js';
 import { WordLine, WordBody } from './YourWord.jsx';
 import { unsureEmpty } from '../lib/orbit/list-age.js';
@@ -70,6 +74,8 @@ import { useWaited } from './useWaited.js';
 // Until he picks, the place is the one this device can clear (`state.start`; board a97c82ef):
 // a Mac opens on "At the mini", an iPhone or iPad on "Answer here", with one line that says so
 // and Show all. Any pick, or nothing left there, ends that for good, until the page loads anew.
+// On an iPhone or iPad that start is three cards and one line under them, "17 more to answer here, 6 at
+// the mini. Show more." (short-needs.js); a tap draws the start as it is above, for the day.
 // "Answer one at a time" (question-run.js; NEXT §155) shows the listed questions one by one
 // over the whole screen; its place is in `state` too (`run`). With a place picked it is that
 // place's run, named on the button (NEXT §161).
@@ -292,10 +298,21 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   const elsewhere = desk !== null && approvals !== null && approvalLine({ ...cards, stillOpen: false }) === null;
   // The card comes, ends and goes by itself, and all that is under it on the page moves then: nothing
   // there takes a tap for that second (orbit.css, data-still), from the paint that moves it on. The
-  // same for that line.
+  // same for that line. (The few cards a phone starts on hold only themselves and what is under them.)
   const still = useHeld(card ? `${card.key} ${card.gone} ${card.p.view}` : elsewhere ? 'line' : '', SETTLE_MS, { first: false });
   const loading = !board.loaded;
-  const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age, start: Boolean(state.start) });
+  const panel = useRef(null);
+  const unsent = unsentItems(answers?.state);
+  const viewOf = more => waitingView(cards, { filter: state.filter, all: state.all, unsent, age, start: Boolean(state.start), ...more });
+  const full = viewOf();
+  const phone = !loading && modeOf(state) !== null;
+  const theirs = phone ? viewOf({ all: true }).shown : [];
+  const short = useShortNeeds({
+    loaded: !loading, state, full, list: theirs, every: phone ? viewOf({ filter: null, all: true }).shown : [], panel,
+    must: mustOf({ open: state.open, unsent, typed: keptDrafts(answers?.state, []).map(k => k.item) }),
+    answered: new Set(theirs.filter(c => c.answer && answerView(answers?.state, c.answer, now)?.mode === 'answered').map(c => c.itemId))
+  });
+  const view = short.view;
   // Only Needs you tells the number: a desk's is a part of it.
   const whole = desk === null;
   const number = whole ? view.count : desk.count; // a desk's is its chip's (desks.js, deskCount)
@@ -328,7 +345,6 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   });
   const showAll = () => { wentAll.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: true })); };
   const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? againRun(s.run, list.open) : next(s.run) }));
-  const panel = useRef(null);
   useLayoutEffect(() => {
     const page = panel.current?.closest('main');
     if (!still || !page) return undefined;
@@ -418,7 +434,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   );
 
   return (
-    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel}>
+    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted ? '' : undefined}>
       {whole && <WordLine line={line} onGo={onWord} />}
       <div className="o-wait-head">
         <div className="o-wait-count">
@@ -473,7 +489,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
               {view.start.all && <button type="button" className="o-btn o-btn-quiet" onClick={showAll}>{view.start.all}</button>}
             </div>
           )}
-          {whole && view.total > 0 && !view.start && (
+          {whole && view.total > 0 && !view.start && !view.rest && (
             <div className="o-showing">
               <span ref={showing} tabIndex={-1}>{view.showing}</span>
               <span>Tap a card for details. Tap a tile to show only those.</span>
@@ -487,7 +503,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
             <>
               <h3 className="o-mono o-wplace-h">Urgent elsewhere · {view.elsewhere.length}</h3>
               <div className="o-wcards o-wcards-else">{view.elsewhere.map(draw)}</div>
-              <h3 className="o-mono o-wplace-h">{view.place.label} · {view.listed}</h3>
+              {(!view.rest || view.shown.length > 0) && <h3 className="o-mono o-wplace-h">{view.place.label} · {view.listed}</h3>}
             </>
           )}
           <div className="o-wcards">
@@ -500,6 +516,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
             )}
           </div>
           </Question>
+          {view.rest && <RestLine words={view.rest} short={short} />}
           {(view.more > 0 || view.fewer) && (
             <button type="button" className="o-btn o-btn-quiet o-more" onClick={() => setState(s => ({ ...s, all: !s.all, open: null }))}>
               {view.fewer ? 'Show fewer' : `Show all ${view.more}${view.place ? ` ${view.place.showing}` : ''}`}

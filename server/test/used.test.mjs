@@ -33,7 +33,7 @@ async function make(t, { now = at(5) } = {}) {
 test('the list of names is fixed, and a send is names from it with whole numbers, or nothing', () => {
   assert.deepEqual(USED_NAMES, ['overview', 'chat', 'feed', 'files', 'board', 'desk', 'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches',
     'boardanswer', 'sheetanswer', 'story', 'find', 'picks', 'onebyone', 'listen', 'bell', 'paper', 'moved',
-    'beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit', 'stillopen', 'chatrun', 'calendar', 'week']);
+    'beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit', 'stillopen', 'chatrun', 'calendar', 'week', 'needsmore']);
   assert.ok(Object.isFrozen(USED_NAMES));
   assert.deepEqual([USED_DAYS, SEND_MAX, DAY_MAX], [60, 500, 99_999]);
   assert.deepEqual(cleanCounts({ chat: 2, overview: 1 }), { chat: 2, overview: 1 });

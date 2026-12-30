@@ -24,6 +24,7 @@ An approval card names its asker (the lead, or which agent) in well under a seco
 **Open**
 
 - When the transcripts' word is by tool and time alone, the hook's is the better one. Letting it win there is a change of the rule above.
-- The day's count, and with it the weekly event, takes the name as it stands when a card ends. For a card answered before the first pass that is the hook's word alone.
+
+**Closed since:** the day's count took the hook's word alone for a card answered before the first pass. It takes only what the transcripts said now ([2026-12-30-needs-you-opens-on-three.md](2026-12-30-needs-you-opens-on-three.md)).
 
 **Checked:** both suites (names of the failures compared with the commit it stands on), breakages of each rule, and the real hook program writing to a scratch folder that the asker reads. **Not checked:** the real `server.mjs` running, a real card, a phone.

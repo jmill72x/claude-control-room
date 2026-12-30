@@ -174,7 +174,7 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   has an upstream and either staged changes ("C&P") or commits the upstream doesn't have
   ("Push"); a branch with no upstream never counts, and when that tile is picked a line
   names those repos, and any repo that couldn't be read. All cards: due soon, then to
-  push, then decide or do, the first 9, then "Show all". Before all of them come the sessions
+  push, then decide or do, the first 9, then "Show all" (an iPhone or iPad opens on three: [Needs you opens on three](needs-you-opens-on-three.md)). Before all of them come the sessions
   waiting on an approval and then the P0 asks, so no number of alerts can push one down. A card opens in place, the width
   of the panel: What you do, Why it matters, the owner's avatar and name, the priority
   and area (for a repo, its branch and when it was checked), and "Open on the board",

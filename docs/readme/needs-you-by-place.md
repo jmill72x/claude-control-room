@@ -30,7 +30,8 @@ website. An ask can say which, in `where`, so everything for one place is cleare
   with "8 wait at the mini, 4 at the Pi, 2 drafts." When the drafts couldn't be read, that is said
   under the start's list as it is under the whole one. Beside the line, "Show all 27" shows every card. Any
   other device opens on the whole list, and so does one whose place has nothing in it. If the
-  place empties later, the whole list comes and stays. The start is cut at the first 9 like the
+  place empties later, the whole list comes and stays. The start is cut at the first 9 (on an iPhone
+  or iPad at three, with one line for the rest: [Needs you opens on three](needs-you-opens-on-three.md)) like the
   list it stands in for ("Show all 11 to answer here"), and what is urgent elsewhere is above it as
   for a picked place, with any answer that did not go. "Answer one at a time" is that place's
   run. A new load starts over. A Mac is taken for the mini: on a second one, tap Show all.

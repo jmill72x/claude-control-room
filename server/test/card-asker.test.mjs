@@ -43,7 +43,7 @@ async function setup({ sessions = () => [SID], read } = {}) {
 }
 
 test('the asker is known at the first look: an agent by its roster name, the lead by a line that names nobody', async () => {
-  for (const [by, want] of [['builder', { own: false, run: 'Builder' }], [null, { own: true }], ['helper-not-listed', { own: false, run: null }]]) {
+  for (const [by, want] of [['builder', { own: false, run: 'Builder', hook: true }], [null, { own: true, hook: true }], ['helper-not-listed', { own: false, run: null, hook: true }]]) {
     const env = await setup();
     try {
       await env.write(line('reviewer', { at: T - 60e3 }) + line(by));
@@ -95,7 +95,7 @@ test('two askers near one card: none is said, and a second one that comes later 
       await next.write(line('builder'));
       next.asker.look(card());
       await next.to(LOOKS_MS[0]);
-      assert.deepEqual(next.who(), { own: false, run: 'Builder' });
+      assert.deepEqual(next.who(), { own: false, run: 'Builder', hook: true });
       await next.write(later);
       for (const ms of LOOKS_MS.slice(1)) await next.to(ms);
       assert.equal(next.who(), null);
@@ -114,7 +114,7 @@ test('a look that finds no file, or one the hook has started again, takes no nam
       await env.to(LOOKS_MS[0]);
       await later(env);
       for (const ms of LOOKS_MS.slice(1)) await env.to(ms);
-      assert.deepEqual(env.who(), { own: false, run: 'Builder' });
+      assert.deepEqual(env.who(), { own: false, run: 'Builder', hook: true });
       assert.equal(env.changes, 1);
     } finally { await env.close(); }
   }
@@ -140,8 +140,8 @@ test('the transcripts\' word wins once it is there, for good: over a forged name
       await env.write(line('reviewer'));
       env.asker.look(card());
       await env.to(LOOKS_MS[0]);
-      assert.deepEqual(env.who(), { own: false, run: 'Reviewer' });
-      assert.deepEqual(env.who(card(), [], null), { own: false, run: 'Reviewer' }, 'a pass that found no thread says nothing yet');
+      assert.deepEqual(env.who(), { own: false, run: 'Reviewer', hook: true });
+      assert.deepEqual(env.who(card(), [], null), { own: false, run: 'Reviewer', hook: true }, 'a pass that found no thread says nothing yet');
       assert.deepEqual(env.who(card(), refs, found), found);
       for (const ms of LOOKS_MS.slice(1)) await env.to(ms);
       assert.equal(env.who(card(), null, null), null, 'the hook\'s name does not come back');
@@ -159,7 +159,7 @@ test('with no word from the transcripts the hook\'s ends after three minutes, an
     assert.equal(env.who(card({ requestId: 'fghij' })), null);
     assert.equal(env.who(card({ relayedAt: T + 1 })), null, 'the same request id, come round again');
     env.t = T + ALONE_MS - 1;
-    assert.deepEqual(env.who(), { own: false, run: 'Builder' });
+    assert.deepEqual(env.who(), { own: false, run: 'Builder', hook: true });
     env.t = T + ALONE_MS;
     assert.equal(env.who(), null);
   } finally { await env.close(); }
@@ -216,7 +216,7 @@ test('a new session with no file yet does not hide the name in the one before it
       await env.write(line('builder'));
       env.asker.look(card());
       await env.to(LOOKS_MS[0]);
-      assert.deepEqual(env.who(), { own: false, run: 'Builder' });
+      assert.deepEqual(env.who(), { own: false, run: 'Builder', hook: true });
     } finally { await env.close(); }
   }
 });
@@ -244,7 +244,7 @@ test('the first notification waits half a second at most, and not at all once th
   } finally { await env.close(); }
 });
 
-test('on the card, in its log line and in the day\'s count: a card answered within seconds has its asker', async () => {
+test('on the card and in its log line a card answered within seconds has its asker; in the day\'s count it has none', async () => {
   const env = await setup();
   try {
     await env.write(line('builder'));
@@ -262,15 +262,39 @@ test('on the card, in its log line and in the day\'s count: a card answered with
     assert.equal(drawn.length, 1, 'drawn again at once, not at the next look every five seconds');
     assert.equal(drawn[0].who, 'run');
     assert.equal(drawn[0].run, 'Builder');
+    assert.ok(!('hook' in drawn[0]), 'the page is not told where the name is from');
     assert.equal(lines.pushWait(p), 0);
     assert.match(lines.pushBody(), /Only Builder waits until you answer\.$/);
     env.t = T + 4000;
     p.state = 'allowed';
     lines.ended(p);
     assert.match(log[0], /allowed after 0 min: .*, a subagent's \(Builder\)$/);
-    assert.equal(counted[0].who, 'run');
-    assert.equal(counted[0].run, 'Builder');
+    assert.deepEqual([counted[0].who, counted[0].run], ['unknown', null], 'no transcript has said it');
   } finally { await env.close(); }
+});
+
+// The day's count, which the week's event reads: only who the transcripts named (askOf). `says` is what
+// server.mjs's `who` answers, in turn: at the line, at each refresh, and as the card ends.
+test('the count takes a name once the transcripts said it, and keeps it when they are read no more', () => {
+  const count = (...says) => {
+    let at = 0, out = null;
+    const p = card();
+    const lines = createCardLines({ store: { openPermissions: () => [p], redrawPermission: q => { lines.lineOf(q); return true; }, publicPermission: () => ({}) }, lead: 'Chief', now: () => T + 9e3, log: () => {}, counted: (key, c) => { out = c; }, who: () => says[at] });
+    lines.lineOf(p);
+    for (at = 1; at < says.length - 1; at++) lines.refresh();
+    p.state = 'allowed';
+    lines.ended(p);
+    return [out.who, out.run];
+  };
+  const builder = { own: false, run: 'Builder' }, own = { own: true }, hook = v => ({ ...v, hook: true });
+  assert.deepEqual(count(null, hook(builder), hook(builder)), ['unknown', null], 'the hook alone');
+  assert.deepEqual(count(null, hook(own), hook(own)), ['unknown', null]);
+  assert.deepEqual(count(null, hook(own), null), ['unknown', null], 'nor what the line last said');
+  assert.deepEqual(count(null, hook(builder), builder), ['run', 'Builder'], 'found as it ends');
+  assert.deepEqual(count(hook(builder), builder, null), ['run', 'Builder'], 'the same name, so the line was not sent again');
+  assert.deepEqual(count(hook(builder), own, own), ['lead', null], 'the transcripts over the hook');
+  assert.deepEqual(count(own, null, null), ['unknown', null], 'they can no longer tell');
+  assert.deepEqual(count(null, { own: false, run: null }, null), ['run', null], 'an agent that is on no list');
 });
 
 // server.mjs is not run by a test. What the hook wrote may label a card and nothing else, so the
@@ -292,4 +316,16 @@ test('server.mjs: the asker goes to the card lines and nowhere else', async () =
   for (const f of await readdir(lib)) if (f.endsWith('.mjs') && f !== 'card-asker.mjs') {
     assert.ok(!/from '[^']*card-asker/.test(await readFile(new URL(f, lib), 'utf8')), f);
   }
+});
+
+// A subagent of a type that is called as the lead is would read "Only Jarvis waits", as his own prompt does.
+test('server.mjs: a subagent whose type is the lead\'s roster name has no name, on every way a type is named', async () => {
+  const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
+  const def = /const runName = (type => \{\n {2}const name = rosterName\(type\);\n {2}return name === LEAD_NAME \? null : name;\n\});/.exec(src);
+  assert.ok(def, 'runName');
+  assert.match(src, /nameOf: runName, onChange:/);
+  assert.equal(src.match(/typeOf: \(sid, key\) => threadsNow\.get\(sid\)\?\.types\.get\(key\) \?\? null, rosterName: runName\b/g).length, 4);
+  assert.doesNotMatch(src, /rosterName\s*\}|nameOf: rosterName|rosterName, /, 'the plain one names sessions only');
+  const wait = cardWaits([card()], { threadsOf: () => [{ sessionId: SID, agent: 'k1' }], leadName: 'Chief', typeOf: () => 'chief', rosterName: () => null });
+  assert.deepEqual(wait.map(w => [w.own, w.run]), [[false, 'a subagent']], 'still a subagent\'s card');
 });

@@ -37,10 +37,12 @@ export const firstPlace = device => (device === 'Mac' ? 'mini' : device === 'iPh
 
 // The panel's state once the board is there: `start` is the place the device starts on until
 // he picks anything (then null), and `places` the row's counts. Nothing waits there, now or
-// after a while: the whole list, and it stays so, whatever comes in after that.
+// after a while: the whole list, and it stays so, whatever comes in after that. On a phone or a
+// tablet that list is still the device's start (`WHOLE`), so it is as short (short-needs.js).
+export const WHOLE = 'all';
 export function settleStart(state, places) {
-  if (!state.start) return state;
-  if (!places.some(p => p.id === state.start && p.n > 0)) return { ...state, start: null, filter: null, all: false };
+  if (!state.start || state.start === WHOLE) return state;
+  if (!places.some(p => p.id === state.start && p.n > 0)) return { ...state, start: state.start === 'here' ? WHOLE : null, filter: null, all: false };
   const filter = placeFilter(state.start);
   return state.filter === filter ? state : { ...state, filter };
 }
@@ -57,6 +59,18 @@ export function startLine(id, places, shown, drafts = 0) {
   const parts = rest.map((p, i) => `${p.n}${i > 0 ? '' : ` ${waits(p.n)}`} ${p.showing}`);
   if (drafts > 0) parts.push(`${drafts} draft${drafts === 1 ? '' : 's'}${rest.length > 0 ? '' : ` ${waits(drafts)}`}`);
   return `${parts.join(', ')}.`;
+}
+
+// The line under the few cards a phone or a tablet starts on (short-needs.js): `hidden`, every card that is
+// not drawn, by where it is done, what can be answered here first and then the most. A draft and a
+// repo have no place, so they are named. The tap draws the first nine, not all it counts: "Show more".
+export function restLine(hidden) {
+  const at = PLACES.map(p => ({ id: p.id, n: hidden.filter(c => c.place === p.id).length, words: () => p.showing }));
+  const of = (group, one, many) => ({ id: group, n: hidden.filter(c => c.group === group).length, words: n => (n === 1 ? one : many) });
+  const all = [...at, of('posts', 'draft', 'drafts'), of('push', 'repo to push', 'repos to push')].filter(p => p.n > 0);
+  const parts = all.sort((a, b) => (b.id === 'here') - (a.id === 'here') || b.n - a.n);
+  const said = parts.map((p, i) => `${p.n}${i > 0 ? '' : ' more'} ${p.words(p.n)}`).join(', ');
+  return `${said}. Show more.`;
 }
 
 // The row of places over the board's asks (`asks`: every card made from one). Each place

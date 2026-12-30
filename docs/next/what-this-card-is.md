@@ -26,7 +26,7 @@ Of the 12-23 cards that waited 5 minutes or more, the three long ones would have
 - **A sign needs the thing itself, not its name:** `--help`, `--check`, `--dry-run`, `--status` and `--list` runs of the release, install, board and recover scripts show none, when that word comes first; `kill -0` and `kill -l` none; a script is an install only by its own name (`install`, `install-…`) run by a path.
 - **"Writes a scratch file" would read as harmless,** so it is said only when every file written is under `$TMPDIR` as spelled and the rest of the line only reads or is a named sign. With a rest that can't be told it is "writes a file".
 - **The line travels as typed fields** (`line: { v: 1, kind, what, more, lead, who, run, runKind, for, builds, reviews }`; `more` only when true, and a page from before the fix round ignores it), worded by the page with its own clock, and only while the card is open. It is not in `shownHash`.
-- **Who asks is not known when the card opens** (the sessions pass finds the thread, up to a minute later). The card then says "Jarvis or one of the agents" and names no waiter, and is sent again when the line changes (a 5 s look, no second push). The first notification therefore almost never names who.
+- **Who asks is known in well under a second since 2026-12-30** ([who asked, from its first second](2026-12-30-who-asked-from-the-first-second.md)), also in the first notification. In this build the sessions pass found it, up to a minute later. Without a name the card says "Jarvis or one of the agents" and names no waiter, and is sent again when the line changes (no second push).
 - **Builds and reviews** are counted only for the lead's own card, with one card open, from a whole and current sessions reading (`goingNow`, the idle wake-up's rule). None, or not sure: nothing is said.
 - **The push for a new Bash card waits up to 2 s for the hook's exact text** (released by the card's redraw; a card answered meanwhile gets none). Without it every push would say "can't tell". Nothing about the card or its buttons waits. This is the one place where something comes later than before.
 - **No tag in the payload:** `sw.js` knows the fixed openings. A device still on the old `sw.js` tags the new body as chat until it updates.
@@ -48,6 +48,6 @@ A real page over the real routes and store, headless, 390, 820 and 1440 px, ligh
 
 **Open**
 - Whether cards with a mark are answered sooner: read the `card-line:` lines in the service log after a week.
-- Naming who asks at the moment the card opens (the transcript's thread is found a pass later).
+- Naming who asks at the moment the card opens: done, 2026-12-30 (above).
 - More signs, from what the "can't tell" cards turn out to be.
 

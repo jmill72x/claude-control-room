@@ -71,7 +71,8 @@ export function asksLine(cardCount, bed, lead) {
   const rest = askers.slice(shown.length);
   const said = shown.map(({ who, of, cards }, i) => `${i === 0 ? `${who[0].toUpperCase()}${who.slice(1)} asked` : who} for ${cards} ${familiesOf(of)}`);
   if (rest.length > 0) said.push(`others for ${sumOf(rest, 'cards')}`);
-  // Never guessed: a card answered before the server's next look has no asker (lib/card-line.mjs, askOf).
+  // Never guessed: a card answered before the transcripts said who asked counts as not known, though the card
+  // itself may have shown a name (server/lib/card-line.mjs, askOf).
   const lost = rows.filter(r => r.who === 'unknown'), n = sumOf(lost, 'cards');
   const total = sumOf(rows, 'cards');
   const [allowed, denied, ranOut, elsewhere, closed] = ENDS.map(end => sumOf(rows, end));

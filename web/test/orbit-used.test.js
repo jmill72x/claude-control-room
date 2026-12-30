@@ -91,7 +91,7 @@ const OLD_NAMES = ['overview', 'chat', 'feed', 'files', 'board', 'desk', 'needs'
 const TAPS = TAP_MARKS.map(([n]) => n);
 
 test('what was built since: each has a mark its component draws, and a tap counts for every one it is in', () => {
-  assert.deepEqual(TAPS, ['beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit', 'stillopen', 'chatrun', 'calendar', 'week']);
+  assert.deepEqual(TAPS, ['beforebed', 'steppingout', 'since', 'without', 'outside', 'onthedesk', 'takemethere', 'chatanswer', 'askjarvis', 'askagain', 'notnow', 'dropit', 'stillopen', 'chatrun', 'calendar', 'week', 'needsmore']);
   assert.deepEqual(USED_NAMES, [...OLD_NAMES, ...TAPS]);
   assert.ok(Object.isFrozen(TAP_MARKS) && TAP_MARKS.every(Object.isFrozen));
   for (const [name, marks] of TAP_MARKS) for (const mark of marks.split(', ')) {
@@ -121,7 +121,8 @@ test('what was built since: each has a mark its component draws, and a tap count
     stillopen: [['StillOpen.jsx', /<section className="o-stillopen" /]],
     chatrun: [['GoThrough.jsx', /<div className="o-main o-through">\s*<QuestionRun /]],
     calendar: [['DatesRow.jsx', /<section className="o-dates" aria-labelledby="o-dates-title">/]],
-    week: [['Week.jsx', /<section className="o-week" /]]
+    week: [['Week.jsx', /<section className="o-week" /]],
+    needsmore: [['ShortNeeds.js', /el\('button', \{\s*type: 'button', ref: place\.row, className: 'o-fold-toggle o-needs-more', /]]
   };
   assert.deepEqual(Object.keys(drawn), TAPS);
   for (const [name, all] of Object.entries(drawn)) {

@@ -314,7 +314,7 @@ export function itemCard(t, order, roster, soon) {
     later: { priority: pri, due: t.due ?? null, ask: { time: t.ask.time ?? null } },
     p0: pri === 'P0',
     urgent: pri === 'P0' || (soon !== null && soon.diff <= 0),
-    sort: { diff: soon?.diff ?? 0, time: HHMM.test(t.ask.time ?? '') ? t.ask.time : '99:99', rank: rank(pri), lane: t.lane === 'doing' ? 0 : 1, order }
+    sort: { diff: soon?.diff ?? 0, time: HHMM.test(t.ask.time ?? '') ? t.ask.time : '99:99', rank: rank(pri), lane: t.lane === 'doing' ? 0 : 1, order, made: Date.parse(t.createdAt ?? '') || 0 }
   };
 }
 
@@ -383,7 +383,7 @@ const TILE_WORDS = { word: 'waiting on your word', due: 'due soon', decide: 'to 
 // A card that may never wait behind "Show all" or a picked place: an urgent ask or draft
 // (`urgent`: a P0, or dated today or earlier), what waits on his own word, a heal card, an
 // alert, a session waiting, an item whose reminder has come.
-const inSight = c => c.urgent === true || Boolean(c.reminder) || c.word === true || c.group === 'heals' || c.group === 'alerts';
+export const inSight = c => c.urgent === true || Boolean(c.reminder) || c.word === true || c.group === 'heals' || c.group === 'alerts';
 
 // What the panel shows: the count, the tiles, and the cards of the picked tile
 // (or all of them: sessions waiting on an approval, items whose reminder has come, P0 asks, what waits on his word, heal cards, post drafts, due soon,
@@ -405,7 +405,8 @@ const inSight = c => c.urgent === true || Boolean(c.reminder) || c.word === true
 // `start`: the place is the one this device starts on (places.js; board a97c82ef), not one he
 // picked. Then the list is cut at the first 9 like the one it stands in for, an item whose answer
 // did not go is among the urgent ones above it, and `start` holds the line over it and the button
-// to the whole list (`all`, null when nothing is out of sight for the place).
+// to the whole list (`all`, null when nothing is out of sight for the place). An iPhone or iPad draws three
+// of that start, or of the whole list when it starts on that (short-needs.js, over what this gives).
 // `age` is how old the two reads behind it all are (list-age.js): a zero from an old one is null
 // (`count`, and a tile's `n`), an empty list then says so (`unsure`), and cards stand under `asOf`.
 // A question he dropped (`dropped`, needs.js) stays in the list and is counted nowhere.

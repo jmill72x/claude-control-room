@@ -20,7 +20,7 @@ README "Cards that say what they are" has the names, the whole-line rule, the no
 
 **Open**
 
-- **Who asks, at the moment the card opens** (also open in §187). The card's For row and "Only Ultron waits" name the asker once the sessions pass has found the card's thread, about a minute later; a card answered sooner never had it, and the first notification never does. Naming it at once needs the asker to come with the request, which is the channel's and the hook's side. With it, a card whose command can't be told could still say whose it is from its first second.
+- **Who asks, at the moment the card opens: done** (2026-12-30, [who asked, from its first second](2026-12-30-who-asked-from-the-first-second.md)). The card and its first notification name the asker from the lead's own prompt hook, with no change to the channel.
 - **More rows** when another program is a card's whole line three times in three days. The counting script is in the kit, not in the repo (it reads transcripts).
 - **Whether named cards are answered sooner:** the log's `card-line:` lines say each card's kind and minutes; the daily `card-count:` line says the mix.
 

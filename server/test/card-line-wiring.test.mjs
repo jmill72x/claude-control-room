@@ -486,7 +486,7 @@ test('whose card: the lead\'s own only when no subagent may be it too, a subagen
 test('server.mjs joins the parts: the routes and the push get the lines, a card\'s end is logged, and the restart sign is this service\'s own label', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
   assert.match(src, /cardLines = createCardLines\(\{\s*store: chatStore, lead: LEAD_NAME,/);
-  assert.match(src, /who: p => cardAsker\.whose\(p, answeredElsewhere\?\.refsOf\(p\.requestId\) \?\? null, whoNow\(cardWaits\(\[p\], \{ threadsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null, leadName: LEAD_NAME, typeOf: [^\n]*, rosterName \}\)\[0\], \{ kindOf: \(\) => cardRunKind\(p\) \}\)\),/);
+  assert.match(src, /who: p => cardAsker\.whose\(p, answeredElsewhere\?\.refsOf\(p\.requestId\) \?\? null, whoNow\(cardWaits\(\[p\], \{ threadsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null, leadName: LEAD_NAME, typeOf: [^\n]*, rosterName: runName \}\)\[0\], \{ kindOf: \(\) => cardRunKind\(p\) \}\)\),/);
   assert.match(src, /going: \(\) => goingNow\(cache\.get\('sessions', Date\.now\(\)\), \{ mayHide: sessionsMayHideRun \}\),/);
   assert.match(src, /exactMode: \(\) => approvals\.bashMode === 'exact' && approvals\.serverMode\(\) !== 'off',/);
   assert.match(src, /ownLabel: process\.ppid === 1 \? process\.env\.XPC_SERVICE_NAME \?\? null : null\s*\}\);/);
