@@ -70,5 +70,8 @@ export const attachmentUrl = id => `/api/chat/attachments/${encodeURIComponent(i
 export const voiceStatus = id => get(`/api/chat/voice/${encodeURIComponent(id)}`);
 
 // The stream's address: EventSource sends Last-Event-ID on its own reconnects; a
-// stream the page opens anew (after a sleep) says where to resume with `after`.
-export const streamUrl = after => (Number.isInteger(after) && after > 0 ? `/api/chat/stream?after=${after}` : '/api/chat/stream');
+// stream the page opens anew (after a sleep) says where to resume with `after`. `holds=1`: this page
+// knows that a message may wait for his turn to end (HELD_WORDS, lib/orbit/chat.js). While a page that
+// doesn't say so is open, the server holds one for less than the two minutes after which that page
+// says it is stuck (server lib/busy-hold.mjs, OLD_PAGE_MAX_MS).
+export const streamUrl = after => `/api/chat/stream?holds=1${Number.isInteger(after) && after > 0 ? `&after=${after}` : ''}`;

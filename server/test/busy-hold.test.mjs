@@ -1,0 +1,1340 @@
+// A message sent while the lead is in the middle of a step waits for the turn's end (lib/busy-hold.mjs):
+// what a session file says of a turn, when a message waits and when it goes, what never waits, and the
+// same over the real socket with an invented session file. Every word and id here is invented; nothing
+// touches :8322, data/ or a real session.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createServer, request } from 'node:http';
+import { appendFile, mkdtemp, open, readdir, readFile, rename, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createBusyHold, createTurnReader, handedRow, isTypedStop, turnRow,
+  beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LOOK_LIMIT_MS, LOOK_MS, OK_LATELY_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
+} from '../lib/busy-hold.mjs';
+import { isPlainOk, mayBeOk, mayChangeOne } from '../lib/ok-words.mjs';
+import { createChatStore } from '../lib/chat-store.mjs';
+import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
+import { STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { createLeadTurn } from '../lib/lead-turn.mjs';
+import { createDeviceStore, COOKIE_NAME, PAIR_COOKIE_NAME } from '../lib/chat-devices.mjs';
+import { chatState, createChatRoutes } from '../lib/chat-routes.mjs';
+
+const T0 = Date.UTC(2026, 11, 30, 15, 0, 0);
+const iso = t => new Date(t).toISOString();
+// The rows of a session file, in the shapes Claude Code 2.1.354 writes them.
+const base = t => ({ isSidechain: false, sessionId: 'lead-1', timestamp: iso(t) });
+const prompt = t => ({ ...base(t), type: 'user', message: { role: 'user', content: 'water the ferns' }, origin: { kind: 'task-notification' } });
+const channelTurn = (t, id) => ({ ...base(t), type: 'user', isMeta: true, message: { role: 'user', content: `<channel source="x" chat_id="jos" message_id="${id}">hello</channel>` }, origin: { kind: 'channel', server: 'x' } });
+const midStep = (t, id) => ({ ...base(t), type: 'attachment', attachment: { type: 'queued_command', prompt: `<channel source="x" chat_id="jos" message_id="${id}">hello</channel>`, origin: { kind: 'channel', server: 'x' } } });
+const uses = t => ({ ...base(t), type: 'assistant', message: { id: `m${t}`, stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `u${t}`, name: 'Bash', input: {} }] } });
+const result = t => ({ ...base(t), type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u', content: 'ok' }] }, toolUseResult: {} });
+const answer = t => ({ ...base(t), type: 'assistant', message: { id: `m${t}`, stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } });
+const turnOver = t => ({ ...base(t), type: 'system', subtype: 'turn_duration', durationMs: 5 });
+const jsonl = rows => rows.map(r => `${JSON.stringify(r)}\n`).join('');
+
+// ---- what a row says ----
+
+test('a prompt and a tool\'s result open a turn, a last answer and the turn\'s own closing row end it, and the rest say nothing', () => {
+  assert.deepEqual(turnRow(prompt(T0)), { open: true, at: T0, prompt: true });
+  assert.deepEqual(turnRow(channelTurn(T0, 'a')), { open: true, at: T0, prompt: true });
+  assert.deepEqual(turnRow(result(T0)), { open: true, at: T0, prompt: true });
+  assert.deepEqual(turnRow(uses(T0)), { open: true, at: T0, prompt: false });
+  assert.equal(turnRow({ ...uses(T0), message: { stop_reason: null, content: [] } }).open, true, 'an answer still being written');
+  assert.deepEqual(turnRow(answer(T0)), { open: false, at: T0, prompt: false });
+  assert.equal(turnRow({ ...answer(T0), isApiErrorMessage: true, message: { stop_reason: 'stop_sequence', content: [] } }).open, false, 'the API refused');
+  assert.deepEqual(turnRow(turnOver(T0)), { open: false, at: T0, prompt: false });
+  assert.equal(turnRow({ ...prompt(T0), message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }).open, false);
+  const nothing = [
+    { ...prompt(T0), isSidechain: true }, { ...answer(T0), isSidechain: true }, midStep(T0, 'a'),
+    { ...prompt(T0), isCompactSummary: true }, { ...base(T0), type: 'system', subtype: 'compact_boundary' }, { ...base(T0), type: 'queue-operation', operation: 'enqueue', content: 'x' },
+    { ...prompt(T0), message: { content: '<local-command-stdout>ok</local-command-stdout>' } }, { ...prompt(T0), message: { content: '<command-name>/model</command-name>' } },
+    { ...prompt(T0), timestamp: 'soon' }, { type: 'user' }, null, 7, [], 'x'
+  ];
+  for (const row of nothing) assert.equal(turnRow(row), null, JSON.stringify(row));
+});
+
+test('how a message arrived is read from the kind of row that names it', () => {
+  assert.equal(handedRow(channelTurn(T0, 'a')), 'own');
+  assert.equal(handedRow(midStep(T0, 'a')), 'midStep');
+  for (const row of [prompt(T0), result(T0), uses(T0), { ...midStep(T0, 'a'), attachment: { type: 'mcp_instructions_delta' } }, { ...base(T0), type: 'queue-operation', operation: 'remove' }, null]) assert.equal(handedRow(row), null);
+});
+
+test('a typed stop is known by its first word, whatever its case and what stands before it', () => {
+  for (const text of ['stop', 'STOP', 'Stop.', '  wait, not yet', 'Wait\u2014the other one', '"stop" that', '\u2026 stop it', 'Stop!', 'WAIT', '- wait']) assert.equal(isTypedStop({ text }), true, text);
+  for (const text of ['stopping by later', 'waiting for you', 'waiter', 'don\'t stop', 'please wait', 'nonstop', 'stop2', '', '   ']) assert.equal(isTypedStop({ text }), false, text);
+  assert.equal(isTypedStop({}), false);
+});
+
+// ---- reading the file ----
+
+async function files() {
+  const dir = await mkdtemp(join(tmpdir(), 'busy-read-'));
+  const path = join(dir, 'lead-1.jsonl');
+  const env = { dir, path, leads: [{ sessionId: 'lead-1', mains: [path] }], ended: null, seen: [], ids: [] };
+  env.reader = (more = {}) => createTurnReader({ leads: () => env.leads, endedAt: () => env.ended, watch: { ids: () => env.ids, saw: (id, how) => env.seen.push([id, how]) }, ...more });
+  env.done = () => rm(dir, { recursive: true, force: true });
+  return env;
+}
+const SINCE = 1;
+
+test('the file\'s last word on the turn is the answer, read on from look to look', async () => {
+  const env = await files();
+  try {
+    await writeFile(env.path, jsonl([prompt(T0), uses(T0 + 1), result(T0 + 2)]));
+    const reader = env.reader();
+    assert.deepEqual(await reader.look(SINCE), { is: 'open', at: T0 + 2, other: true });
+    await appendFile(env.path, jsonl([{ ...base(T0 + 3), type: 'queue-operation', operation: 'enqueue', content: 'x' }]));
+    assert.deepEqual(await reader.look(SINCE), { is: 'open', at: T0 + 2, other: true }, 'a row that says nothing changes nothing');
+    await appendFile(env.path, jsonl([answer(T0 + 9), turnOver(T0 + 10)]));
+    assert.deepEqual(await reader.look(SINCE), { is: 'over', at: T0 + 10 });
+    await appendFile(env.path, jsonl([prompt(T0 + 20)]));
+    assert.deepEqual(await reader.look(SINCE), { is: 'open', at: T0 + 20, other: true });
+    assert.deepEqual(await env.reader().look(SINCE), { is: 'open', at: T0 + 20, other: true }, 'the same from a first look');
+  } finally { await env.done(); }
+});
+
+const began = (t, kind, chat) => ({ ...base(t), type: 'user', message: { content: chat ? `<channel source="x" chat_id="${chat}" message_id="a">hello</channel>` : 'hello' }, ...(kind ? { origin: { kind } } : {}) });
+
+test('H2: what began a turn: a report, an event or a card\'s notice is something else\'s; his own, and all that is not known, is his', () => {
+  for (const row of [began(T0, 'task-notification'), began(T0, 'peer'), began(T0, 'channel', 'jos-events'), began(T0, 'channel', 'jos-cards')]) assert.equal(beganByOther(row), true, JSON.stringify(row));
+  for (const row of [began(T0, 'channel', 'jos'), began(T0, 'channel', 'jos-stop'), began(T0, 'channel', '123'), began(T0, 'channel'), began(T0, 'human'), began(T0, 'new'), began(T0), result(T0), uses(T0), null]) assert.equal(beganByOther(row), false, JSON.stringify(row));
+  // His own words can't pass for an event's.
+  const quoting = channelTurn(T0, 'a');
+  quoting.message.content = '<channel source="x" chat_id="jos" message_id="a">see <channel chat_id="jos-events"></channel>';
+  assert.equal(beganByOther(quoting), false);
+});
+
+test('H2: whose turn is open is read back to its first row, on a first look and while reading on', async () => {
+  const env = await files();
+  const wide = { ...result(T0 + 3), toolUseResult: { stdout: 'x'.repeat(5000) } };
+  const mine = t => began(t, 'channel', 'jos');
+  try {
+    for (const [name, rows, other] of [
+      ['a report', [mine(T0), answer(T0 + 1), prompt(T0 + 2), wide, uses(T0 + 4)], true],
+      ['his own', [prompt(T0), answer(T0 + 1), mine(T0 + 2), wide, uses(T0 + 4)], false],
+      ['no origin after an end', [prompt(T0), answer(T0 + 1), began(T0 + 2), uses(T0 + 4)], false],
+      ['a new one while the last looked open', [prompt(T0), uses(T0 + 1), mine(T0 + 2), uses(T0 + 3)], false],
+      ['the other way round', [mine(T0), uses(T0 + 1), prompt(T0 + 2), uses(T0 + 3)], true],
+      ['one of his mid-step changes nothing', [prompt(T0), uses(T0 + 1), midStep(T0 + 2, 'a'), result(T0 + 3)], true]
+    ]) {
+      await writeFile(env.path, jsonl(rows));
+      assert.equal((await env.reader({ tails: [400, 1200, 64 * 1024] }).look(SINCE)).other, other, `${name}, at first`);
+      await writeFile(env.path, jsonl(rows.slice(0, 1)));
+      const reader = env.reader();
+      await reader.look(SINCE);
+      for (const row of rows.slice(1)) { await appendFile(env.path, jsonl([row])); await reader.look(SINCE); }
+      assert.equal((await reader.look(SINCE)).other, other, `${name}, read on`);
+    }
+    // Further back than it reads: his, so what is no plain OK goes at once.
+    await writeFile(env.path, jsonl([prompt(T0), wide, uses(T0 + 4)]));
+    assert.deepEqual(await env.reader({ tails: [400] }).look(SINCE), { is: 'open', at: T0 + 4, other: false });
+  } finally { await env.done(); }
+});
+
+// Messages with an OK in them, all invented: whether each may wait with no other OK of his lately, and
+// whether it may behind one.
+const PHOTO = [{ id: 'x', type: 'image/png' }], SOUND = [{ id: 'x', type: 'audio/mp4' }];
+const WAITS = [
+  ['C&P'], ['C&P all'], ['C&P everything'], ['C&P and yes'], ['Looks good, C&P'], ['Sorry it took so long.\nC&P', false],
+  ['The ferns are back in their pots\nC&P'],
+  ['I have asked for this like 6 times today. C&P all'], ['Asked like 6 times today C&P all'], ['The H200 pump still drips\n\nC&P all'],
+  ['It still hasn\'t landed. C&P'],
+  ['C&P\n\nHow do I water the ferns when I travel? There is no way I can carry the big can, and I don\'t really need the hose for that. It is not on my way.'],
+  ['Is the gate painted?\n\nC&P\n\nAnd what about the hedge?'], ['Did it go?\r\nC and P\r\nthanks'],
+  ['C&P, and yes to Fernwood'], ['C&P all and fix this issue'],
+  ['C&P everything\nHave you seen https://example.test/a?b=1&c=not?'], ['C&P everything https://example.test/a?only=2'],
+  [`${'The ferns are fine. '.repeat(400)}\nC&P`],
+  ['C&P', true, SOUND], ['The ferns, as asked.\nC&P', false, PHOTO],
+  // It says which.
+  ['C&P 1 3', false], ['C&P #2', false], ['C&P one and three', false], ['1. C&P\n2. no', false], ['1. C&P\n2. fine', false],['C&P the ferns', false], ['C&P - ferns', false], ['C&P (ferns)', false], ['The ferns one, C&P', false], ['ferns: C&P', false],
+  // It speaks of one.
+  ['you broke the C&P', false], ['why did you C&P that', false], ['how did Fern C&P that', false], ['I didn\'t C&P that', false], ['C&P is wrong', false],
+  // Another line takes something back.
+  ['C&P\nJust the ferns', false], ['C&P. No hedge', false], ['Actually, C&P all', false], ['C&P\n- oh and please don\u2019t land the hedge', false], ['C&P. The first should not land', false],
+  ['C&P\nThe hedge looks odd, please undo it', false], ['C&P\nThat was great, leave the hedge', false], ['C&P\nthe ferns \u2014 skip the hedge', false], ['C&P\nI changed my mind on the hedge', false], ['never mind the hedge\nC&P', false], ['C&P\n2) hold the hedge', false], ['C&P\nOh and please not the hedge', false], ['C&P\nCan you undo the hedge', false],
+  // Without a C&P.
+  ['Yes'], ['yes to both'], ['Go ahead'], ['go ahead please'], ['approved'], ['yes 2', false], ['B', false], ['(b)', false]
+].map(([text, behind = true, attachments = []]) => ({ text, behind, attachments }));
+const GO = [
+  'C&P?', 'Can you C&P all?', 'C&P but not 2', 'C&P. C&P all?', 'C&P 1. Don\'t C&P 2', 'C&P all, not the ferns\nthanks', 'C&P - no wait', 'C&P... no', 'C&P \u{1F44E}', 'don\u2019t C&P', 'I C&P\'d it', 'the CNPs', 'C/P', 'cp',
+  'yes\nthe ferns are fine', 'yes, the ferns', 'yes?', 'approved, all of it', `yes${' '.repeat(60)}1`, 'go', 'ahead', '1 3', 'all', 'ok then', 'g', 'a b', 'yesno', '', 'how are the ferns'
+];
+
+test('H2: what may wait: a C&P whose own sentence has no limit and no question, whatever stands beside it; a yes or a letter only by itself', () => {
+  for (const m of WAITS) { assert.equal(isPlainOk(m), true, m.text.slice(0, 80)); assert.equal(mayChangeOne(m), !m.behind, `behind another: ${m.text.slice(0, 80)}`); assert.equal(mayBeOk(m), true); }
+  for (const text of GO) assert.equal(isPlainOk({ text }), false, text);
+  for (const text of ['c&p', 'C & P', 'C and P', 'CNP', 'cnp.', 'C&p', 'C&P!!', 'C&P\n', 'yes!', 'b)', '\uFF23&\uFF30']) assert.equal(isPlainOk({ text }), true, text);
+  for (const limit of ['no', 'not 2', 'don\'t', 'don\u2019t', 'dont', 'stop', 'wait', 'hold', 'cancel', 'except 2', 'but', 'only 1', 'just 1', 'skip 2', 'leave 2', 'later', 'until noon', 'after lunch', 'if it rains', 'unless it rains', 'instead', 'when?']) {
+    for (const text of [`C&P ${limit}`, `C&P all, ${limit}`, `The ferns are fine\n${limit.replace('?', '')} C&P${limit === 'when?' ? '?' : ''}\nthanks`]) assert.equal(isPlainOk({ text }), false, text);
+    // In another line of the same message it is read with it; behind another OK it may take that one back.
+    if (limit !== 'when?') { const m = { text: `C&P\n${limit}` }; assert.deepEqual([isPlainOk(m), mayChangeOne(m)], [true, true], m.text); }
+  }
+  for (const text of ['yes', 'B']) assert.equal(isPlainOk({ text, attachments: PHOTO }), false, 'with a photo');
+  for (const m of [null, {}, { text: 7 }]) { assert.equal(isPlainOk(m), false); assert.equal(mayBeOk(m), false); }
+  // The wider one, for what he may be acting on.
+  for (const text of ['C&P the ferns', 'ok', 'sure, the gate', 'yes undo it', 'b', '2 and 3', '\u{1F44D}', 'please land it']) assert.equal(mayBeOk({ text }), true, text);
+  for (const text of ['how are the ferns', 'no', 'thanks', 'bring the gate']) assert.equal(mayBeOk({ text }), false, text);
+});
+
+test('H2: the longest message he can send is read in a moment', () => {
+  const from = performance.now();
+  for (const text of ['c ', 'C&P ', '1', '? ', '. ', 'please ', 'x', ', don\'t ', '1. ', 'https://?'].map(s => s.repeat(Math.floor(31990 / s.length)))) for (const m of [{ text: `${text}\nC&P` }, { text: `C&P ${text}` }, { text: `${text} C&P` }]) { isPlainOk(m); mayChangeOne(m); mayBeOk(m); }
+  assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms for thirty`);
+});
+test('H2: the words decide only when a message goes: nothing but the hold and its count\'s flag reads them', async () => {
+  const lib = new URL('../lib/', import.meta.url);
+  const users = [];
+  for (const name of await readdir(lib)) if (name.endsWith('.mjs') && (await readFile(new URL(name, lib), 'utf8')).includes('ok-words.mjs\'')) users.push(name);
+  assert.deepEqual(users, ['busy-hold.mjs']);
+});
+
+test('a line still being written waits for its end, and a broken one is passed over', async () => {
+  const env = await files();
+  try {
+    await writeFile(env.path, jsonl([prompt(T0)]));
+    const reader = env.reader();
+    await reader.look(SINCE);
+    const last = JSON.stringify(answer(T0 + 5));
+    await appendFile(env.path, last.slice(0, 60));
+    assert.equal((await reader.look(SINCE)).is, 'open');
+    assert.equal((await env.reader().look(SINCE)).is, 'open', 'on a first look too');
+    await appendFile(env.path, `${last.slice(60)}\n`);
+    assert.deepEqual(await reader.look(SINCE), { is: 'over', at: T0 + 5 });
+    await appendFile(env.path, '{"type":"user", oh\n');
+    assert.deepEqual(await reader.look(SINCE), { is: 'over', at: T0 + 5 });
+  } finally { await env.done(); }
+});
+
+test('no file, a link, a pipe, two files, an old session, an empty one: not known, and no look hangs', async () => {
+  const env = await files();
+  const is = async (reader = env.reader(), since = SINCE) => (await reader.look(since)).is;
+  try {
+    assert.equal(await is(), 'unknown', 'missing');
+    await writeFile(env.path, '');
+    assert.equal(await is(), 'unknown', 'empty');
+    await writeFile(env.path, jsonl([prompt(T0)]));
+    assert.equal(await is(), 'open', 'the file itself is good');
+    for (const since of [null, NaN, 'x']) assert.equal(await is(env.reader(), since), 'unknown', 'a channel whose start is not known');
+    await utimes(env.path, 1000, 1000);
+    assert.equal(await is(env.reader(), 2000 * 1000), 'unknown', 'last written before his channel started');
+    assert.equal(await is(env.reader(), 500 * 1000), 'open');
+
+    const other = join(env.dir, 'lead-2.jsonl');
+    await writeFile(other, jsonl([prompt(T0)]));
+    env.leads = [...env.leads, { sessionId: 'lead-2', mains: [other] }];
+    assert.equal(await is(), 'unknown', 'two sessions that could be his');
+    env.leads = [{ sessionId: 'lead-2', mains: [other, env.path] }];
+    assert.equal(await is(), 'unknown', 'two files of one session');
+
+    const linked = join(env.dir, 'linked.jsonl'), pipe = join(env.dir, 'pipe.jsonl');
+    await symlink(other, linked);
+    execFileSync('/usr/bin/mkfifo', [pipe]);
+    for (const path of [linked, pipe, env.dir]) {
+      env.leads = [{ sessionId: 'lead-1', mains: [path] }];
+      assert.equal(await is(), 'unknown', path);
+    }
+    env.leads = [{ sessionId: 'lead-2', mains: [other] }];
+    assert.equal(await is(env.reader({ uid: process.getuid() + 1 })), 'unknown', 'somebody else\'s file');
+    env.leads = null;
+    assert.equal(await is(), 'unknown');
+    env.leads = [null, { sessionId: 3 }, { sessionId: 'x' }];
+    assert.equal(await is(), 'unknown');
+    assert.equal(await is(createTurnReader({ leads: () => { throw new Error('no'); } })), 'unknown');
+  } finally { await env.done(); }
+});
+
+test('a file swapped for a link between the look and the open is not followed', async () => {
+  const env = await files();
+  try {
+    await writeFile(env.path, jsonl([prompt(T0)]));
+    const real = join(env.dir, 'real.jsonl');
+    const st = await (async () => { const fh = await open(env.path); const s = await fh.stat(); await fh.close(); return s; })();
+    await rename(env.path, real);
+    await symlink(real, env.path);
+    const fs = { open, lstat: async () => st };
+    assert.equal((await env.reader({ fs }).look(SINCE)).is, 'unknown');
+  } finally { await env.done(); }
+});
+
+test('a huge file is read from its end only, further back while the end says nothing, and never past the last step', async () => {
+  const env = await files();
+  try {
+    // 3 GB, most of it never written: reading it whole would take the server's memory.
+    await writeFile(env.path, '');
+    await truncate(env.path, 3 * 1024 ** 3);
+    await appendFile(env.path, `\n${jsonl([prompt(T0)])}`);
+    let got = 0;
+    const counting = { lstat: (await import('node:fs/promises')).lstat, open: async (...a) => { const fh = await open(...a); return { stat: () => fh.stat(), close: () => fh.close(), read: async (...r) => { const x = await fh.read(...r); got += x.bytesRead; return x; } }; } };
+    const reader = env.reader({ fs: counting });
+    assert.equal((await reader.look(SINCE)).is, 'open');
+    assert.equal(got, TAILS[0]);
+    got = 0;
+    const more = `${JSON.stringify({ ...base(T0 + 1), type: 'api-request-blob', blob: 'x'.repeat(200 * 1024) })}\n`;
+    await appendFile(env.path, more);
+    assert.equal((await reader.look(SINCE)).is, 'open');
+    assert.equal(got, more.length, 'read on: the new bytes alone');
+    got = 0;
+    assert.equal((await env.reader({ fs: counting }).look(SINCE)).is, 'open', 'found behind a long row that says nothing');
+    assert.equal(got, TAILS[0] + TAILS[1]);
+    // One row longer than the last step: what it says is not known, and it is not read for.
+    got = 0;
+    await appendFile(env.path, `${JSON.stringify({ ...result(T0 + 2), blob: 'y'.repeat(TAILS[2]) })}\n`);
+    assert.equal((await reader.look(SINCE)).is, 'unknown');
+    assert.ok(got <= TAILS[0] + TAILS[1] + TAILS[2]);
+  } finally { await env.done(); }
+});
+
+test('a file cut short or replaced is read anew', async () => {
+  const env = await files();
+  try {
+    await writeFile(env.path, jsonl([prompt(T0), answer(T0 + 1)]));
+    const reader = env.reader();
+    assert.equal((await reader.look(SINCE)).is, 'over');
+    await truncate(env.path, jsonl([prompt(T0)]).length);
+    assert.equal((await reader.look(SINCE)).is, 'open', 'shorter');
+    const next = join(env.dir, 'next');
+    await writeFile(next, jsonl([answer(T0 + 2), { ...base(T0 + 3), type: 'queue-operation', operation: 'enqueue', content: 'x'.repeat(2000) }]));
+    await rename(next, env.path);
+    assert.equal((await reader.look(SINCE)).is, 'over', 'another file, and longer');
+    await rm(env.path);
+    assert.equal((await reader.look(SINCE)).is, 'unknown', 'gone');
+  } finally { await env.done(); }
+});
+
+test('the hooks\' Stop ends a turn the file still shows open, and the Stop of the turn before does not', async () => {
+  const env = await files();
+  try {
+    await writeFile(env.path, jsonl([prompt(T0), uses(T0 + 5000)]));
+    const reader = env.reader();
+    for (const [ended, is] of [[null, 'open'], [NaN, 'open'], [T0 + 4999, 'open'], [T0 + 5000, 'over']]) {
+      env.ended = ended;
+      assert.equal((await reader.look(SINCE)).is, is, String(ended));
+    }
+    // The hook takes its time as it runs: up to a second after a prompt it may be the turn before's.
+    await appendFile(env.path, jsonl([answer(T0 + 6000), prompt(T0 + 6030)]));
+    for (const [ended, is] of [[T0 + 6100, 'open'], [T0 + 6030 + HOOK_SLACK_MS - 1, 'open'], [T0 + 6030 + HOOK_SLACK_MS, 'over']]) {
+      env.ended = ended;
+      assert.equal((await reader.look(SINCE)).is, is, String(ended - T0));
+    }
+    assert.equal((await env.reader({ endedAt: () => { throw new Error('no'); } }).look(SINCE)).is, 'open');
+  } finally { await env.done(); }
+});
+
+test('the hooks\' last end of a session is asked by its id', () => {
+  let t = T0;
+  const turn = createLeadTurn({ isLead: () => true, now: () => t });
+  assert.equal(turn.endedAt('lead-1'), null);
+  turn.note({ event: 'UserPromptSubmit', sessionId: 'lead-1', at: T0, agent: null });
+  assert.equal(turn.endedAt('lead-1'), null);
+  t = T0 + 9;
+  turn.note({ event: 'Stop', sessionId: 'lead-1', at: T0 + 9, agent: 'a-helper' });
+  assert.equal(turn.endedAt('lead-1'), null, 'a helper\'s end is none of his');
+  turn.note({ event: 'Stop', sessionId: 'lead-1', at: T0 + 9, agent: null });
+  assert.equal(turn.endedAt('lead-1'), T0 + 9);
+  assert.equal(turn.endedAt('other'), null);
+});
+
+test('the count is told how each message it looks for arrived, on a first look and while reading on', async () => {
+  const env = await files();
+  try {
+    env.ids = ['m-one', 'm-two', 'm-three'];
+    await writeFile(env.path, jsonl([channelTurn(T0, 'm-one'), uses(T0 + 1), midStep(T0 + 2, 'm-two'), result(T0 + 3)]));
+    const reader = env.reader();
+    await reader.look(SINCE);
+    assert.deepEqual(env.seen, [['m-one', 'own'], ['m-two', 'midStep']]);
+    env.seen.length = 0;
+    await appendFile(env.path, jsonl([{ ...uses(T0 + 4), note: 'm-three' }, channelTurn(T0 + 5, 'm-three'), channelTurn(T0 + 6, 'm-four')]));
+    await reader.look(SINCE);
+    assert.deepEqual(env.seen, [['m-three', 'own']]);
+  } finally { await env.done(); }
+});
+
+// ---- the wait, on a clock of its own ----
+
+// `other`: the turn that is open was begun by something else than him. `out`: [id, waited]; `more`: how
+// many of his each line said come right behind it.
+function rig({ is = 'open', at = T0 - 60e3, other = true, hold = {}, since = T0 - 3600e3 } = {}) {
+  const c = { t: T0, k: 5000, timers: new Set(), out: [], more: {}, why: [], how: {}, shown: [], reading: { is, at, other }, looks: 0, off: false, logs: [], seq: 0, limit: HOLD_MAX_MS, all: [] };
+  c.setTimer = (fn, ms) => { const x = { fn, at: c.k + ms }; c.timers.add(x); return x; };
+  c.reader = { look: async asked => { c.looks += 1; c.asked = asked; return typeof c.reading === 'function' ? c.reading() : c.reading; } };
+  c.hold = createBusyHold({
+    reader: c.reader, off: () => c.off, now: () => c.t, mono: () => c.k, setTimer: c.setTimer, clearTimer: x => c.timers.delete(x), log: l => c.logs.push(l),
+    limit: () => c.limit, lately: t => c.all.filter(m => m.from === 'jeff' && m.kind === 'chat' && m.at >= t),
+    onChange: () => c.shown.push(c.hold.held()), sent: (m, how) => { c.why.push([m.id, how.why]); c.how[m.id] = how; }, ...hold
+  });
+  c.line = c.hold.open({ since, goes: m => m.kind === 'verdict' || m.kind === 'stop' || (m.kind === 'event' && m.dead !== true) || (m.kind === 'chat' && m.from === 'jeff'), deliver: (m, { waited, more }) => { c.out.push([m.id, waited]); if (more > 0) c.more[m.id] = more; } });
+  c.msg = (id, more = {}) => { const m = { seq: ++c.seq, id, at: c.t, from: 'jeff', kind: 'chat', text: `about ${id}`, meta: { tappedAt: c.t }, ...more }; c.all.push(m); return m; };
+  c.ok = (id, text = 'C&P') => c.say(id, { text });
+  c.say = async (id, more) => { c.line.push(c.msg(id, more)); await c.settle(); };
+  c.settle = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
+  c.pass = async ms => {
+    const end = c.k + ms;
+    for (;;) {
+      const next = [...c.timers].filter(x => x.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      c.timers.delete(next);
+      c.t += next.at - c.k; c.k = next.at;
+      next.fn();
+      await c.settle();
+    }
+    c.t += end - c.k; c.k = end;
+  };
+  c.ids = () => c.out.map(([id]) => id);
+  c.over = (when = c.t) => { c.reading = { is: 'over', at: when }; };
+  c.opens = (by = false) => { c.reading = { is: 'open', at: c.t, other: by }; };   // his, unless said
+  return c;
+}
+
+test('with no turn open a message goes at once', async () => {
+  const c = rig({ is: 'over' });
+  await c.say('a');
+  assert.deepEqual(c.out, [['a', false]]);
+  assert.deepEqual(c.why, [['a', 'atOnce']]);
+  assert.equal(c.asked, T0 - 3600e3, 'read for the session his channel belongs to');
+  assert.equal(c.timers.size, 0, 'nothing is left running');
+});
+
+test('with a turn open it waits, and goes once the turn is over, marked as one that waited', async () => {
+  const c = rig();
+  await c.say('a');
+  assert.deepEqual(c.out, []);
+  await c.pass(60e3);
+  assert.deepEqual(c.out, []);
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.out, [['a', true]]);
+  assert.deepEqual(c.why, [['a', 'turnEnd']]);
+  assert.equal(c.timers.size, 0);
+});
+
+test('an end is waited out for a quarter of a second, since a turn that was queued begins right behind it', async () => {
+  const c = rig();
+  await c.say('a');
+  await c.pass(1000);
+  const end = c.k;
+  c.over();
+  await c.pass(SETTLE_MS - 1);
+  assert.deepEqual(c.out, []);
+  c.opens(true);
+  await c.pass(5000);
+  assert.deepEqual(c.out, [], 'the next turn had begun');
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.ids(), ['a']);
+  assert.ok(c.k - end > 5000);
+  // One that comes just behind an end waits the same.
+  const d = rig({ is: 'over', at: T0 - 50 });
+  await d.say('b');
+  assert.deepEqual(d.out, []);
+  await d.pass(SETTLE_MS);
+  assert.deepEqual(d.ids(), ['b']);
+});
+
+test('it goes four minutes after his tap, to the moment, with the turn still open', async () => {
+  const c = rig();
+  await c.say('a', { meta: { tappedAt: T0 - 30e3 } });
+  await c.pass(HOLD_MAX_MS - 30e3 - 1);
+  assert.deepEqual(c.out, []);
+  await c.pass(1);
+  assert.deepEqual(c.out, [['a', true]]);
+  assert.deepEqual(c.why, [['a', 'limit']]);
+  assert.ok(HOLD_MAX_MS + 30e3 < STALE_SEND_MS, 'well inside the late line');
+});
+
+test('no reading that hangs or fails keeps one past its time', async () => {
+  const c = rig();
+  await c.say('a');
+  await c.pass(HOLD_MAX_MS - LOOK_MS - 50);
+  c.reading = () => new Promise(() => {});
+  await c.pass(LOOK_MS + 50);
+  assert.deepEqual(c.why, [['a', 'limit']]);
+  // Hanging from the start: a second, no more.
+  const d = rig();
+  d.reading = () => new Promise(() => {});
+  await d.say('b');
+  assert.deepEqual(d.out, []);
+  await d.pass(LOOK_LIMIT_MS);
+  assert.deepEqual(d.why, [['b', 'atOnce']]);
+  const e = rig();
+  e.reading = () => { throw new Error('no'); };
+  await e.say('c');
+  assert.deepEqual(e.ids(), ['c']);
+});
+
+test('one tapped four minutes ago or more, or late already, is not held at all', async () => {
+  for (const ago of [HOLD_MAX_MS, HOLD_MAX_MS + 1, STALE_SEND_MS + 1, 3 * 3600e3]) {
+    const c = rig();
+    c.line.push(c.msg('a', { meta: { tappedAt: T0 - ago } }));
+    assert.deepEqual(c.why, [['a', 'atOnce']], `${ago} ms`);
+    assert.equal(c.looks, 0);
+  }
+  // No tap known: from when it reached the server. A tap said to be ahead of that counts as none.
+  for (const meta of [null, { tappedAt: T0 + 3600e3 }]) {
+    const c = rig();
+    await c.say('a', { meta });
+    await c.pass(HOLD_MAX_MS - 1);
+    assert.deepEqual(c.out, []);
+    await c.pass(1);
+    assert.deepEqual(c.ids(), ['a']);
+  }
+});
+
+test('a clock set back or on never makes it longer', async () => {
+  const back = rig();
+  await back.say('a');
+  back.t -= 3600e3;
+  await back.pass(LOOK_MS);
+  assert.deepEqual(back.why, [['a', 'unread']]);
+  const on = rig();
+  await on.say('a');
+  on.t += HOLD_MAX_MS;
+  await on.pass(LOOK_MS);
+  assert.deepEqual(on.why, [['a', 'limit']]);
+  // Back by less than it has waited: the other clock ends it in time.
+  const little = rig();
+  await little.say('a');
+  await little.pass(100e3);
+  little.t -= 90e3;
+  await little.pass(HOLD_MAX_MS - 100e3);
+  assert.deepEqual(little.why, [['a', 'limit']]);
+});
+
+test('a reading that is lost lets it go at once', async () => {
+  const c = rig();
+  await c.say('a');
+  await c.pass(1000);
+  c.reading = { is: 'unknown', at: null };
+  await c.pass(LOOK_MS);
+  assert.deepEqual(c.why, [['a', 'unread']]);
+});
+
+test('two OKs that wait keep their order and go one turn at a time, so each begins its own', async () => {
+  const c = rig();
+  await c.ok('a');
+  await c.pass(1000);
+  await c.ok('b', 'yes');
+  await c.pass(1000);
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.ids(), ['a'], 'the second would land in the turn the first begins');
+  c.opens();
+  await c.pass(20e3);
+  assert.deepEqual(c.ids(), ['a']);
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.why, [['a', 'turnEnd'], ['b', 'turnEnd']]);
+  assert.deepEqual(c.more, {}, 'neither line speaks of the other');
+});
+
+test('the second goes too when no turn begins, or when the first one\'s was over in a moment', async () => {
+  const c = rig();
+  await c.ok('a');
+  await c.ok('b');
+  c.over(T0 - 1000);
+  await c.pass(LOOK_MS);
+  assert.deepEqual(c.ids(), ['a']);
+  await c.pass(HANDED_MS - LOOK_MS);
+  assert.deepEqual(c.ids(), ['a']);
+  await c.pass(2 * LOOK_MS);
+  assert.deepEqual(c.ids(), ['a', 'b']);
+  const d = rig({ is: 'over', at: T0 - 5000 });
+  await d.say('a');
+  assert.deepEqual(d.ids(), ['a']);
+  await d.pass(30);
+  await d.ok('b');
+  assert.deepEqual(d.ids(), ['a'], 'sent right behind one that has just gone');
+  d.over(d.t + 10);
+  await d.pass(SETTLE_MS + 2 * LOOK_MS);
+  assert.deepEqual(d.ids(), ['a', 'b']);
+  assert.ok(d.t - T0 < HANDED_MS);
+});
+
+test('each OK has its own four minutes: the first one\'s end does not let the second go', async () => {
+  const c = rig();
+  await c.ok('a');
+  await c.pass(50e3);
+  await c.ok('b');
+  await c.pass(HOLD_MAX_MS - 50e3);
+  assert.deepEqual(c.ids(), ['a']);
+  await c.pass(50e3 - 1);
+  assert.deepEqual(c.ids(), ['a']);
+  await c.pass(1);
+  assert.deepEqual(c.why, [['a', 'limit'], ['b', 'limit']]);
+  // Nor does a look the first one's end cuts short.
+  const d = rig();
+  await d.ok('a');
+  await d.pass(100);
+  await d.ok('b');
+  await d.pass(HOLD_MAX_MS - 250);
+  d.reading = () => new Promise(r => d.setTimer(() => r({ is: 'open', at: d.t, other: true }), 300));
+  await d.pass(150);
+  assert.deepEqual(d.ids(), ['a']);
+});
+
+test('L1: one whose time is over goes to the moment, also behind one with longer to go', async () => {
+  // The second tapped earlier than the first (it was longer on the network).
+  const c = rig();
+  await c.ok('a');
+  await c.ok('b', 'yes');
+  const d = rig();
+  await d.ok('a');
+  await d.say('b', { text: 'yes', meta: { tappedAt: T0 - 90e3 } });
+  await d.pass(HOLD_MAX_MS - 90e3 - 1);
+  assert.deepEqual(d.ids(), []);
+  await d.pass(1);
+  assert.deepEqual(d.ids(), ['a', 'b'], 'and the one in front of it goes too, first');
+  assert.deepEqual(d.more, { a: 1 });
+  await c.pass(HOLD_MAX_MS - 90e3);
+  assert.deepEqual(c.ids(), []);
+});
+
+// ---- H2: whose turn it is, and an OK that may be taken back ----
+
+test('H2: in a turn that his own message began, a plain OK waits and counts, and all else goes at once', async () => {
+  const c = rig({ other: false });
+  await c.say('a');
+  assert.deepEqual(c.why, [['a', 'hisTurn']]);
+  assert.deepEqual(c.out, [['a', false]]);
+  await c.pass(24e3);
+  await c.ok('b', 'C&P and yes');
+  await c.pass(60e3);
+  assert.deepEqual(c.ids(), ['a'], 'the one of 18:12 waits');
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.why.at(-1), ['b', 'turnEnd']);
+  assert.deepEqual(c.how.b, { why: 'turnEnd', waited: true, ok: true });
+  assert.deepEqual(c.more, {});
+  // The same words in any turn he did not begin: held as before, OK or not.
+  const d = rig({ other: true });
+  await d.say('a');
+  await d.pass(60e3);
+  assert.deepEqual(d.ids(), []);
+});
+
+test('H2: a take-back behind an OK that waits goes with it at once in his own turn, the OK first and saying so', async () => {
+  for (const text of ['no, not that one', 'actually leave the ferns', 'C&P but not 2', 'and what of the gate?']) {
+    const c = rig({ other: false });
+    await c.ok('ok');
+    await c.pass(5000);
+    c.line.push(c.msg('back', { text }));
+    await c.settle();
+    assert.deepEqual(c.ids(), ['ok', 'back'], text);
+    assert.deepEqual(c.more, { ok: 1 }, text);
+    assert.equal(c.k, 10000, 'with no time passing');
+    assert.deepEqual(c.why, [['ok', 'hisTurn'], ['back', 'hisTurn']]);
+  }
+});
+
+test('H2: in a turn he did not begin the two wait, and go in one go at its end, at the limit, for a stop, or when the reading is lost', async () => {
+  const ends = {
+    turnEnd: async c => { c.over(); await c.pass(SETTLE_MS + LOOK_MS); },
+    limit: async c => { await c.pass(HOLD_MAX_MS); },
+    passed: async c => { c.line.push(c.msg('x', { kind: 'event', from: 'system' })); },
+    typed: async c => { c.line.push(c.msg('halt', { text: 'stop' })); },
+    unread: async c => { c.reading = { is: 'unknown', at: null }; await c.pass(LOOK_MS); },
+    off: async c => { c.off = true; await c.pass(LOOK_MS); },
+    his: async c => { c.over(c.t - 5000); c.opens(); await c.pass(LOOK_MS); }
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const c = rig();
+    await c.ok('ok');
+    await c.pass(5000);
+    await c.say('back', { text: 'no, leave it' });
+    await c.pass(5000);
+    assert.deepEqual(c.ids(), [], name);
+    await end(c);
+    assert.deepEqual(c.ids().slice(0, 2), ['ok', 'back'], name);
+    assert.equal(c.more.ok, name === 'typed' ? 2 : 1, name);
+    assert.equal(c.more.back, name === 'typed' ? 1 : undefined, name);
+  }
+});
+
+test('H2: once he was handed something that may be an OK, a take-back waits nowhere, also in the turn after', async () => {
+  // Handed a moment ago, and the file does not show its turn yet.
+  const a = rig({ is: 'over', at: T0 - 5000 });
+  await a.ok('ok');
+  assert.deepEqual(a.ids(), ['ok']);
+  await a.pass(30);
+  await a.say('back', { text: 'no, leave it' });
+  assert.deepEqual(a.ids(), ['ok', 'back']);
+  const plain = rig({ is: 'over', at: T0 - 5000 });
+  await plain.say('ask');
+  await plain.pass(30);
+  await plain.say('more');
+  assert.deepEqual(plain.ids(), ['ask', 'more'], 'nothing like an OK: the turn that begins is his all the same');
+  // Its own turn.
+  a.opens();
+  await a.pass(2000);
+  await a.say('again', { text: 'really, leave it' });
+  assert.equal(a.ids().length, 3);
+  // The turn after, which a run's report began.
+  for (const text of ['C&P', 'yes do 2 and 3 please, the gate first', 'B', 'ok', '2']) {
+    const c = rig({ is: 'over', at: T0 - 5000 });
+    await c.say('ok', { text });
+    c.opens(true);
+    await c.pass(60e3);
+    await c.say('back', { text: 'no, leave it' });
+    assert.deepEqual(c.why.at(-1), ['back', 'hisTurn'], text);
+    await c.ok('second');
+    await c.pass(60e3);
+    assert.equal(c.ids().length, 2, 'another OK waits for its own turn all the same');
+  }
+  // Long after, or with nothing like an OK before it: held.
+  const d = rig({ is: 'over', at: T0 - 5000 });
+  await d.ok('ok');
+  d.opens(true);
+  await d.pass(OK_LATELY_MS + 1);
+  await d.say('later');
+  assert.deepEqual(d.ids(), ['ok']);
+  const e = rig({ is: 'over', at: T0 - 5000 });
+  await e.say('ask', { text: 'how are the ferns' });
+  e.opens(true);
+  await e.pass(60e3);
+  await e.say('more', { text: 'and the gate' });
+  assert.deepEqual(e.ids(), ['ask']);
+  // His last messages can't be read: taken as if there had been one.
+  const f = rig({ hold: { lately: () => { throw new Error('no'); } } });
+  await f.say('a');
+  assert.deepEqual(f.ids(), ['a']);
+  assert.equal(f.logs.length, 1);
+});
+
+test('H2: a take-back behind two OKs, one of them handed over, takes the other with it', async () => {
+  const c = rig();
+  await c.ok('one');
+  await c.ok('two');
+  c.over(T0 - 1000);
+  await c.pass(LOOK_MS);
+  assert.deepEqual(c.ids(), ['one']);
+  await c.say('back', { text: 'not the second' });
+  assert.deepEqual(c.ids(), ['one', 'two', 'back']);
+  assert.deepEqual(c.more, { two: 1 });
+  // And one between two OKs: the first two go together, the last keeps its own turn.
+  const d = rig();
+  await d.ok('one');
+  await d.say('mid', { text: 'not the ferns' });
+  await d.ok('two');
+  d.over();
+  await d.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(d.ids(), ['one', 'mid']);
+  assert.deepEqual(d.more, { one: 1 });
+  d.opens();
+  await d.pass(5000);
+  assert.deepEqual(d.ids(), ['one', 'mid']);
+  d.over();
+  await d.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(d.ids(), ['one', 'mid', 'two']);
+});
+
+test('H2: an OK that says which waits by itself, and behind another OK goes at once, since it may change that one', async () => {
+  for (const text of ['b', '(b)', 'C&P 1']) {
+    const alone = rig({ other: false });
+    await alone.say('ask');
+    await alone.ok('one', text);
+    await alone.pass(5000);
+    assert.deepEqual(alone.ids(), ['ask'], `${text} by itself`);
+    for (const first of ['a', 'C&P all', 'yes, the ferns']) for (const other of [false, true]) {
+      const c = rig({ is: 'over', at: T0 - 5000 });
+      await c.ok('one', first);
+      c.opens(other);
+      await c.pass(30e3);
+      await c.ok('two', text);
+      assert.deepEqual(c.ids(), ['one', 'two'], `${first}, then ${text}, ${other ? 'in a report\'s turn' : 'in its own turn'}`);
+      assert.deepEqual(c.how.two, { why: 'hisTurn', waited: false, ok: true });
+    }
+    // Behind one that waits itself: both together.
+    const both = rig();
+    await both.ok('one', 'a');
+    await both.pass(1000);
+    await both.ok('two', text);
+    both.over();
+    await both.pass(SETTLE_MS + LOOK_MS);
+    assert.deepEqual(both.ids(), ['one', 'two']);
+    assert.deepEqual(both.more, { one: 1 });
+  }
+});
+
+test('H2: at every moment of an OK\'s way, a take-back is never left waiting once the OK has gone', async () => {
+  // Every order of: the turn's end, the next turn (his, or something else's), the take-back; at every
+  // tenth of a second round them.
+  for (const own of [true, false]) for (const next of [null, false, true]) for (let when = 0; when <= 2000; when += 50) {
+    const c = rig({ other: !own });
+    await c.ok('ok');
+    let took = null;
+    for (let t = 0; t < 4000; t += 10) {
+      if (t === 500) c.over();
+      if (t === 700 && next !== null) c.opens(next);
+      if (c.ids().includes('ok') && c.reading.is === 'over' && next === null && t > 1000 && t % 1000 === 0) c.opens();
+      if (t === when) await c.say('back', { text: 'no, leave it' });
+      await c.pass(10);
+      const [gone, back] = [c.ids().includes('ok'), c.ids().includes('back')];
+      if (gone && t >= when && !back) took = (took ?? 0) + 10;
+    }
+    const label = `${own ? 'his' : 'another'} turn, then ${next}, take-back at ${when}`;
+    assert.ok((took ?? 0) <= SETTLE_MS + LOOK_MS, `${label}: ${took} ms`);
+    if (c.ids()[1] === 'back' && when <= 400) assert.equal(c.more.ok, 1, label);
+  }
+});
+
+test('H2: the same with every shape: one that may wait does in his own turn, and gets its own; behind an OK that has gone, one that may change it never waits', async () => {
+  for (const m of WAITS) {
+    const c = rig({ other: false });
+    await c.say('ask');
+    await c.say('ok', m);
+    await c.pass(30e3);
+    assert.deepEqual(c.ids(), ['ask'], m.text.slice(0, 80));
+    c.over();
+    await c.pass(SETTLE_MS + LOOK_MS);
+    assert.deepEqual([c.why.at(-1), c.more], [['ok', 'turnEnd'], {}], m.text.slice(0, 80));
+  }
+  for (const text of GO.filter(t => t !== '')) {
+    const c = rig({ other: false });
+    await c.say('one', { text });
+    assert.deepEqual(c.ids(), ['one'], text);
+  }
+  // Each as the second message, at moments round the first one's hand-over (half a second in).
+  const ok = WAITS.filter(m => m.behind && m.attachments.length === 0)[6];
+  for (const m of [...WAITS, ...GO.filter(t => t !== '').map(text => ({ text, behind: false }))]) for (const next of [false, true]) for (const when of [0, 300, 700, 800, 860, 900, 1500, 3000]) {
+    const c = rig();
+    await c.say('ok', { text: ok.text });
+    let late = 0;
+    for (let t = 0; t < 4000; t += 20) {
+      if (t === 500) c.over();
+      if (t === 900) c.opens(next);
+      if (t === when) await c.say('back', { text: m.text, attachments: m.attachments ?? [] });
+      await c.pass(20);
+      if (t >= when && c.ids().includes('ok') && !c.ids().includes('back')) late += 20;
+    }
+    const label = `${m.text.slice(0, 60)} at ${when}, then ${next ? 'a report\'s' : 'his'} turn`;
+    if (m.behind) assert.deepEqual(c.ids(), ['ok'], `${label}: waits for a turn of its own`);
+    else { assert.ok(late <= SETTLE_MS + LOOK_MS, `${label}: ${late} ms`); if (when <= 300) assert.equal(c.more.ok, 1, label); }
+  }
+});
+
+// ---- M1 and the log ----
+
+test('M1: while an older page is open one waits a hundred seconds at the most, and a change counts for one that waits already', async () => {
+  assert.ok(OLD_PAGE_MAX_MS + LOOK_LIMIT_MS + LOOK_MS < 2 * 60e3 - 10e3, 'well before that page calls it stuck');
+  const c = rig();
+  c.limit = OLD_PAGE_MAX_MS;
+  await c.say('a');
+  await c.pass(OLD_PAGE_MAX_MS - 1);
+  assert.deepEqual(c.out, []);
+  await c.pass(1);
+  assert.deepEqual(c.why, [['a', 'limit']]);
+  // Opened when one has waited longer than that already.
+  const d = rig();
+  await d.say('a');
+  await d.pass(OLD_PAGE_MAX_MS + 30e3);
+  assert.deepEqual(d.out, []);
+  d.limit = OLD_PAGE_MAX_MS;
+  await d.pass(LOOK_MS);
+  assert.deepEqual(d.why, [['a', 'limit']]);
+  // Never more than four minutes, and the shorter time when it can't be told.
+  const e = rig();
+  e.limit = 3600e3;
+  await e.say('a');
+  await e.pass(HOLD_MAX_MS);
+  assert.deepEqual(e.ids(), ['a']);
+  for (const limit of [() => { throw new Error('no'); }, () => undefined]) {
+    const f = rig({ hold: { limit } });
+    await f.say('a');
+    await f.pass(OLD_PAGE_MAX_MS);
+    assert.deepEqual(f.ids(), ['a']);
+  }
+});
+
+test('L3: a hand-over that throws stops nothing, on the timer or off it, and is said once without a word of it', async () => {
+  const c = rig();
+  c.line = c.hold.open({ since: 1, goes: () => true, deliver: m => { c.out.push([m.id]); throw new TypeError('about a'); } });
+  await c.say('a');
+  await c.pass(HOLD_MAX_MS);
+  assert.deepEqual(c.ids(), ['a']);
+  c.line.push(c.msg('x', { kind: 'event', from: 'system' }));
+  assert.deepEqual(c.ids(), ['a', 'x']);
+  assert.deepEqual(c.logs, ['chat: handing a message to the lead failed (TypeError)']);
+});
+
+test('L4: the log says whether the hold is on, when that changes, and when the reading has been lost for five minutes', async () => {
+  const c = rig();
+  await c.hold.check();
+  await c.hold.check();
+  assert.equal(c.logs.length, 1);
+  assert.match(c.logs[0], /^busy hold: on;/);
+  c.off = true;
+  await c.hold.check();
+  assert.equal(c.logs[1], 'busy hold: off (the file busy-hold-off is there); each message goes to the lead at once');
+  c.off = false;
+  await c.hold.check();
+  assert.match(c.logs[2], /^busy hold: on;/);
+  c.logs.length = 0;
+  c.reading = { is: 'unknown', at: null };
+  await c.hold.check();
+  c.t += UNKNOWN_SAY_MS - 1;
+  await c.hold.check();
+  assert.deepEqual(c.logs, []);
+  c.t += 1;
+  await c.hold.check();
+  await c.hold.check();
+  assert.equal(c.logs.length, 1);
+  assert.match(c.logs[0], /not been known whether a turn of the lead's is open/);
+  c.over();
+  await c.hold.check();
+  await c.hold.check();
+  assert.deepEqual(c.logs.slice(1), ['busy hold: whether a turn of the lead\'s is open is known again']);
+  // No channel is there: nothing is read, and nothing said.
+  c.line.stop();
+  const looks = c.looks;
+  c.t += 3600e3;
+  await c.hold.check();
+  assert.equal(c.looks, looks);
+  const none = rig({ hold: { on: false } });
+  await none.hold.check();
+  assert.deepEqual(none.logs, ['busy hold: off (HOLD_ON is false); each message goes to the lead at once']);
+});
+
+test('a typed stop goes at once, and what waits in front of it goes first', async () => {
+  const c = rig();
+  await c.say('a');
+  await c.pass(1000);
+  await c.say('b');
+  c.line.push(c.msg('halt', { text: 'Stop. Not that one' }));
+  assert.deepEqual(c.ids(), ['a', 'b', 'halt'], 'in that very moment, and in his order');
+  assert.deepEqual(c.why.at(-1), ['halt', 'atOnce']);
+  assert.deepEqual(c.why[0], ['a', 'passed']);
+  await c.pass(HANDED_MS);
+  await c.say('d');
+  await c.pass(5000);
+  assert.deepEqual(c.ids(), ['a', 'b', 'halt'], 'one after it waits again, in the turn that goes on');
+});
+
+test('a card\'s answer, a stop by Face ID and an event never wait, and nothing overtakes', async () => {
+  for (const [kind, from] of [['verdict', 'jeff'], ['stop', 'jeff'], ['event', 'system']]) {
+    const free = rig();
+    free.line.push(free.msg('x', { kind, from }));
+    assert.deepEqual(free.ids(), ['x'], `${kind}: with nothing waiting, no look is made`);
+    assert.equal(free.looks, 0);
+    const c = rig();
+    await c.say('a');
+    await c.pass(2000);
+    c.line.push(c.msg('x', { kind, from }));
+    assert.deepEqual(c.ids(), ['a', 'x'], kind);
+    assert.deepEqual(c.why, [['a', 'passed']]);
+    assert.deepEqual(c.hold.held(), []);
+  }
+});
+
+test('what has no line of its own moves nobody, and keeps its place', async () => {
+  const c = rig();
+  await c.say('a');
+  c.line.push(c.msg('reply', { from: 'jarvis' }));
+  c.line.push(c.msg('note', { from: 'system', kind: 'notice' }));
+  c.line.push(c.msg('gone', { from: 'system', kind: 'event', dead: true }));
+  await c.ok('b');
+  await c.pass(5000);
+  assert.deepEqual(c.out, []);
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.ids(), ['a', 'reply', 'note', 'gone']);
+  c.over();
+  await c.pass(HANDED_MS + LOOK_MS);
+  assert.deepEqual(c.ids(), ['a', 'reply', 'note', 'gone', 'b']);
+  const alone = rig();
+  alone.line.push(alone.msg('reply', { from: 'jarvis' }));
+  assert.deepEqual(alone.ids(), ['reply']);
+});
+
+test('switched off, by the constant or the kill file, each goes at once; so does one that waits already', async () => {
+  assert.equal(HOLD_ON, true);
+  assert.equal(BUSY_HOLD_KILL_FILE, 'busy-hold-off');
+  const c = rig({ hold: { on: false } });
+  c.line.push(c.msg('a'));
+  assert.deepEqual(c.ids(), ['a']);
+  assert.equal(c.looks, 0);
+  const d = rig();
+  await d.say('a');
+  await d.pass(1000);
+  d.off = true;
+  await d.pass(LOOK_MS);
+  assert.deepEqual(d.ids(), ['a']);
+  d.line.push(d.msg('b'));
+  assert.deepEqual(d.ids(), ['a', 'b']);
+  const e = rig({ hold: { off: () => { throw new Error('no'); } } });
+  e.line.push(e.msg('a'));
+  assert.deepEqual(e.ids(), ['a'], 'a switch that can\'t be read is off');
+});
+
+test('the page is told which ones wait, once they have for a moment, and that they went', async () => {
+  const c = rig();
+  await c.say('a');
+  await c.pass(SHOW_MS - 50);
+  assert.deepEqual(c.shown, []);
+  await c.pass(LOOK_MS);
+  assert.deepEqual(c.shown, [['a']]);
+  await c.ok('b');
+  await c.pass(SHOW_MS + LOOK_MS);
+  assert.deepEqual(c.hold.held(), ['a', 'b']);
+  c.over(c.t - 1000);
+  await c.pass(LOOK_MS);
+  assert.deepEqual(c.hold.held(), ['b']);
+  c.line.stop();
+  assert.deepEqual(c.shown, [['a'], ['a', 'b'], ['b'], []]);
+  // A listener that throws costs nobody else.
+  const d = rig();
+  d.hold.subscribe(() => { throw new Error('no'); });
+  let heard = 0;
+  const leave = d.hold.subscribe(() => { heard += 1; });
+  await d.say('a');
+  await d.pass(1000);
+  assert.equal(heard, 1);
+  leave();
+  d.line.stop();
+  assert.equal(heard, 1);
+});
+
+test('a stream that ends drops what waits, unsent, and a stream of before ends nothing of the new one', async () => {
+  const c = rig();
+  await c.say('a');
+  const old = c.line;
+  c.line = c.hold.open({ since: 1, goes: () => true, deliver: (m, { waited }) => c.out.push([`new-${m.id}`, waited]) });
+  old.stop();
+  await c.say('b');
+  await c.pass(SHOW_MS + LOOK_MS);
+  assert.deepEqual(c.hold.held(), ['b'], 'the page still hears of the new one');
+  c.over(T0 - 1);
+  await c.pass(5000);
+  assert.deepEqual(c.ids(), ['new-b']);
+  old.push(c.msg('z'));
+  assert.deepEqual(c.ids(), ['new-b']);
+  assert.equal(c.asked, 1);
+});
+
+test('should the wait itself fail, all that waits goes, and one line says so without a word of it', async () => {
+  const c = rig();
+  await c.say('a');
+  await c.say('b');
+  c.reading = { get is() { throw new Error('about a'); } };
+  await c.pass(LOOK_MS);
+  assert.deepEqual(c.ids(), ['a', 'b']);
+  assert.equal(c.logs.length, 1);
+  assert.doesNotMatch(c.logs[0], /about/);
+  const d = rig();
+  d.reading = null;
+  await d.say('a');
+  assert.deepEqual(d.ids(), ['a'], 'no answer at all');
+});
+
+// ---- over the socket, with the real store and a file ----
+
+const call = ({ socketPath, method = 'GET', path, headers = {}, body }) => new Promise((resolve, reject) => {
+  const raw = body === undefined ? null : Buffer.from(JSON.stringify(body));
+  const req = request({ socketPath, method, path, headers: { ...(raw ? { 'Content-Type': 'application/json', 'Content-Length': raw.length } : {}), ...headers } }, res => {
+    const chunks = [];
+    res.on('data', c => chunks.push(c));
+    res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+  });
+  req.on('error', reject);
+  if (raw) req.write(raw);
+  req.end();
+});
+const until = async (fn, what, ms = 2000) => {
+  const from = Date.now();
+  while (!fn()) {
+    if (Date.now() - from > ms) throw new Error(`timed out waiting for ${what}`);
+    await new Promise(r => setTimeout(r, 5));
+  }
+  return Date.now() - from;
+};
+const rest = ms => new Promise(r => setTimeout(r, ms));
+
+async function world({ rows = [prompt(Date.now())] } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'busy-'));
+  const file = join(dir, 'lead-1.jsonl');
+  await writeFile(file, jsonl(rows));
+  const w = { dir, file, ahead: 0, streams: [], sent: [], token: null };
+  const now = () => Date.now() + w.ahead;
+  w.store = createChatStore({ dir: join(dir, 'chat'), now });
+  await w.store.load();
+  w.make = () => {
+    w.hold = createBusyHold({ reader: createTurnReader({ leads: () => [{ sessionId: 'lead-1', mains: [file] }] }), now, mono: () => performance.now() + w.ahead, lately: t => w.store.ownerSince(t), sent: (m, how) => w.sent.push([m.text, how.why]), log: () => {} });
+    w.router = createSocketRouter({ store: w.store, now, log: () => {}, pingMs: 60e3, busy: w.hold, verifyRestart: async () => ({ ok: true }) });
+  };
+  w.make();
+  w.srv = createServer((req, res) => w.router.handler(req, res));
+  const socketPath = join(dir, 's.sock');
+  await new Promise(r => w.srv.listen(socketPath, r));
+  w.call = opts => call({ socketPath, ...opts, headers: w.token ? { [SESSION_HEADER]: w.token } : {} });
+  w.hello = async (pid = 100, more = {}) => { const h = await w.call({ method: 'POST', path: '/v1/hello', body: { pid, startedAt: Date.now() - 60e3, capabilities: ['events', 'stop'], ...more } }); w.token = h.json.token; return h.json; };
+  // As the released channel does: a line at or below the last number it had is dropped.
+  w.listen = async after => {
+    const s = { lines: [], taken: [], last: after };
+    {
+      s.req = request({ socketPath, path: `/v1/inbound?after=${after}`, headers: { [SESSION_HEADER]: w.token } }, res => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', c => { text += c; const cut = text.lastIndexOf('\n') + 1; for (const l of text.slice(0, cut).split('\n').filter(Boolean)) { const line = JSON.parse(l); s.lines.push(line); if (line.seq > s.last) { s.last = line.seq; s.taken.push(line); } } text = text.slice(cut); });
+      });
+      s.req.on('error', () => {});
+      s.req.end();
+    }
+    // (The headers come with the first line, so there is nothing to wait for but the request itself.)
+    await rest(80);
+    w.streams.push(s);
+    return s;
+  };
+  w.ack = seq => w.call({ method: 'POST', path: '/v1/ack', body: { seq, epoch: w.store.epoch } });
+  w.jeff = (text, more = {}) => w.store.append({ from: 'jeff', text, device: 'a tablet', state: 'queued', meta: { tappedAt: now() }, ...more });
+  w.write = rowsNow => appendFile(file, jsonl(rowsNow));
+  w.done = async () => { for (const s of w.streams) s.req.destroy(); await new Promise(r => { w.srv.close(r); w.srv.closeAllConnections?.(); }); await rm(dir, { recursive: true, force: true }); };
+  return w;
+}
+
+test('over the socket: not streamed while the file shows a turn open, and streamed as an ordinary line within two seconds of its end', async () => {
+  const w = await world();
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const m = await w.jeff('the garden gate is fine');
+    await until(() => w.router.held().length === 1, 'the page to be told');
+    assert.deepEqual(w.router.held(), [m.id]);
+    await rest(300);
+    assert.deepEqual(s.lines, []);
+    assert.equal(w.store.get(m.id).state, 'queued');
+    await w.write([answer(Date.now()), turnOver(Date.now())]);
+    const took = await until(() => s.lines.length === 1, 'the line');
+    assert.ok(took < 2000, `${took} ms`);
+    assert.deepEqual(s.lines[0], { type: 'message', seq: m.seq, id: m.id, at: m.at, text: 'the garden gate is fine', replyTo: null, device: 'a tablet', attachments: [] }, 'his words, device and time, and no late mark');
+    assert.deepEqual(w.router.held(), []);
+    assert.equal((await w.ack(m.seq)).json.deliveredSeq, m.seq);
+    assert.equal(w.store.get(m.id).state, 'delivered');
+    assert.deepEqual(w.sent, [['the garden gate is fine', 'turnEnd']]);
+  } finally { await w.done(); }
+});
+
+test('over the socket: with the turn left open it goes at four minutes, and still not marked late', async () => {
+  const w = await world();
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const m = await w.jeff('the garden gate');
+    await rest(150);
+    w.ahead = HOLD_MAX_MS - 5000;
+    await rest(300);
+    assert.deepEqual(s.lines, []);
+    w.ahead = HOLD_MAX_MS;
+    await until(() => s.lines.length === 1, 'the line');
+    assert.equal(s.lines[0].at, m.at);
+    assert.equal(s.lines[0].composedAt, undefined);
+    assert.equal(s.lines[0].text, 'the garden gate');
+  } finally { await w.done(); }
+});
+
+test('over the socket: no ack passes a message that waits, and a card\'s answer behind it comes after it, so the channel drops neither', async () => {
+  const w = await world();
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const m = await w.jeff('the garden gate');
+    const reply = await w.store.append({ from: 'jarvis', text: 'the ferns are done' });
+    await rest(200);
+    assert.equal((await w.ack(reply.seq)).json.deliveredSeq, 0, 'the lead\'s own words behind it move no cursor past it');
+    assert.equal(w.store.get(m.id).state, 'queued');
+    await w.store.append({ from: 'jeff', kind: 'verdict', text: 'allow', device: 'a tablet', meta: { requestId: 'abcde', behavior: 'allow', answeredAt: Date.now() } });
+    await until(() => s.taken.length === 2, 'both');
+    assert.deepEqual(s.taken.map(l => l.type), ['message', 'verdict']);
+    assert.deepEqual(w.sent, [['the garden gate', 'passed']]);
+  } finally { await w.done(); }
+});
+
+test('a stream that opens again, and a server that starts again, send what waited at once: nothing is lost', async () => {
+  const w = await world();
+  try {
+    await w.hello();
+    const first = await w.listen(0);
+    const m = await w.jeff('the garden gate');
+    await until(() => w.router.held().length === 1, 'it waits');
+    const again = await w.listen(0);
+    await until(() => again.taken.length === 1, 'the replay');
+    assert.equal(again.taken[0].id, m.id);
+    assert.deepEqual(w.router.held(), []);
+    assert.deepEqual(first.taken, []);
+    assert.deepEqual(w.sent, [['the garden gate', 'catchUp']]);
+    await w.ack(m.seq);
+    // The server goes with one waiting; the channel's process lives on and says hello to the next.
+    const n = await w.jeff('and the ferns');
+    await until(() => w.router.held().length === 1, 'it waits');
+    w.hold = null;
+    w.token = null;
+    w.make();
+    const hello = await w.hello();
+    assert.equal(hello.cursor, m.seq);
+    const after = await w.listen(Math.max(hello.cursor, again.last));
+    await until(() => after.taken.length === 1, 'the one that waited');
+    assert.equal(after.taken[0].id, n.id);
+  } finally { await w.done(); }
+});
+
+test('sent while the channel is away it waits in the store as before, and goes as it is back', async () => {
+  const w = await world();
+  try {
+    const m = await w.jeff('the garden gate');
+    assert.deepEqual(w.router.held(), []);
+    await w.hello();
+    const s = await w.listen(0);
+    await until(() => s.taken.length === 1, 'the line');
+    assert.equal(s.taken[0].id, m.id);
+  } finally { await w.done(); }
+});
+
+test('a channel that does not say when it started gets each message at once', async () => {
+  const w = await world();
+  try {
+    await w.hello(100, { startedAt: undefined });
+    const s = await w.listen(0);
+    await w.jeff('the garden gate');
+    await until(() => s.taken.length === 1, 'the line', 500);
+    assert.deepEqual(w.sent, [['the garden gate', 'atOnce']]);
+  } finally { await w.done(); }
+});
+
+test('what the lead wrote while one waited is no answer to it: the catch-up after a restart still has it, and a new server knows', async () => {
+  const w = await world();
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const m = await w.jeff('the garden gate');
+    const reply = await w.store.append({ from: 'jarvis', text: 'the ferns are done' });
+    await w.write([answer(Date.now()), turnOver(Date.now())]);
+    await until(() => s.taken.length === 1, 'the line');
+    await w.ack(m.seq);
+    const { json } = await w.call({ path: '/v1/unanswered' });
+    assert.deepEqual(json.messages.map(x => x.id), [m.id]);
+    assert.equal('readAfter' in json.messages[0], false, 'the page\'s field stays the page\'s');
+    // H1: on the stream and in the catch-up, what he wrote meanwhile is named; the history has his words.
+    for (const text of [s.taken[0].text, json.messages[0].text]) {
+      assert.ok(text.includes(`before 1 of your messages to Jeff (${reply.id}) was written`), text);
+      assert.ok(text.endsWith('the garden gate'));
+    }
+    assert.equal((await w.call({ path: '/v1/history' })).json.messages[0].text, 'the garden gate');
+    assert.equal(w.store.get(m.id).readAfter, reply.seq);
+    const next = createChatStore({ dir: join(w.dir, 'chat') });
+    await next.load();
+    assert.deepEqual(next.unanswered().map(x => x.id), [m.id]);
+    await w.store.append({ from: 'jarvis', text: 'the gate too' });
+    assert.deepEqual(w.store.unanswered(), [], 'an answer after it is one');
+    // One that never waited has no such field, on file or off.
+    const plain = await w.jeff('thanks');
+    await until(() => s.taken.length === 2, 'the next one');
+    assert.equal(w.store.get(plain.id).readAfter, undefined);
+  } finally { await w.done(); }
+});
+
+test('H2, over the socket: an OK and its take-back, from two devices, reach him in one go, the OK first, saying what follows; the history shows it at once', async () => {
+  // In a turn of his own: the take-back lets both go. In a report's: its end does.
+  for (const [who, end] of [[t => channelTurn(t, 'm_ask'), null], [prompt, w => w.write([answer(Date.now()), turnOver(Date.now())])]]) {
+    const w = await world({ rows: [who(Date.now())] });
+    try {
+      await w.hello();
+      const s = await w.listen(0);
+      const ok = await w.jeff('C&P');
+      await until(() => w.router.held().length === 1, 'the OK to wait');
+      const back = await w.jeff('no, leave the ferns', { device: 'a phone' });
+      if (end) { await rest(250); assert.deepEqual(s.lines, []); await end(w); }
+      await until(() => s.taken.length === 2, 'both');
+      assert.deepEqual(s.taken.map(l => l.id), [ok.id, back.id]);
+      assert.match(s.taken[0].text, /^\[1 more message of Jeff's follows this one\..*\]\n\nC&P$/);
+      assert.equal(s.taken[1].text, 'no, leave the ferns');
+      assert.ok((await w.call({ path: '/v1/history' })).json.messages.some(m => m.id === back.id));
+    } finally { await w.done(); }
+  }
+});
+
+test('H1, H2 and L2, over the socket: a replay says the same, and marks what was read by then, before any ack', async () => {
+  const w = await world();
+  try {
+    const ok = await w.jeff('C&P');
+    const reply = await w.store.append({ from: 'jarvis', text: 'the ferns are done' });
+    const back = await w.jeff('no, leave the ferns');
+    const states = [];
+    w.store.subscribe(e => { if (e.type === 'state') states.push([e.message.id, e.message.state, e.message.readAfter]); });
+    await w.hello();
+    const s = await w.listen(0);
+    await until(() => s.taken.length === 2, 'both');
+    assert.match(s.taken[0].text, new RegExp(`^\\[Sent [^\\]]* \\(${reply.id}\\) was written[^\\]]*\\]\\n\\n\\[1 more message of Jeff's follows[^\\]]*\\]\\n\\nC&P$`));
+    assert.equal(s.taken[1].text, 'no, leave the ferns');
+    assert.deepEqual(states, [[ok.id, 'queued', back.seq]], 'the page hears it now, and only of the one he wrote behind');
+    await w.ack(back.seq);
+    assert.deepEqual(w.store.unanswered().map(m => m.id), [ok.id, back.id]);
+  } finally { await w.done(); }
+});
+
+test('the chat\'s status names what waits, and says nothing of it otherwise', async () => {
+  // (`held` is added by the routes, beside the state itself.)
+  const src = await readFile(new URL('../lib/chat-routes.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const heldNow = \(\) => \{ const ids = socket\.held\?\.\(\) \?\? \[\]; return ids\.length > 0 \? \{ held: ids \} : \{\}; \};/);
+  assert.match(src, /socket\.onHeld\?\.\(\(\) => \{ const s = state\(\); for \(const entry of streams\) sendStatus\(entry, s\); \}\);/);
+  const store = { openPermissions: () => [], lastJarvisAt: () => null, lastJeffAt: () => null };
+  assert.equal('held' in chatState({ socket: { channelConnected: true }, store, now: T0 }), false);
+});
+
+test('server.mjs reads the lead\'s own files, hears his hooks\' end, and has the kill file', async () => {
+  const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
+  assert.ok(src.includes('reader: createTurnReader({ leads: () => leadFilesNow, endedAt: id => leadTurn.endedAt(id), watch: handedCount }),'));
+  assert.ok(src.includes('off: killSwitch(join(stateDir, BUSY_HOLD_KILL_FILE), { name: BUSY_HOLD_KILL_FILE }),'));
+  assert.match(src, /createSocketRouter\(\{ store: chatStore,[^\n]* busy: busyHold,/);
+  assert.ok(src.includes('limit: () => (chat?.oldPageOpen() === false ? HOLD_MAX_MS : OLD_PAGE_MAX_MS),'), 'M1');
+  assert.ok(src.includes('lately: t => chatStore.ownerSince(t),'), 'H2');
+  assert.match(src, /\n {2}void busyHold\.check\(\);\n {2}setInterval\(\(\) => void busyHold\.check\(\), 60e3\)\.unref\(\);/, 'L4');
+});
+
+
+test('two devices, through the real routes: both pages hear that it waits and that it went, whoever sent it', async t => {
+  const LOGIN = 'owner@example.test';
+  const dir = await mkdtemp(join(tmpdir(), 'busy-two-'));
+  const store = createChatStore({ dir: join(dir, 'chat') });
+  await store.load();
+  const devices = createDeviceStore({ path: join(dir, 'devices.json') });
+  await devices.load();
+  const cookies = [];
+  for (const name of ['ipad', 'iphone']) {
+    const paired = await devices.start(name);
+    await devices.approve(paired.code);
+    cookies.push(`${COOKIE_NAME}=${(await devices.status(`${PAIR_COOKIE_NAME}=${paired.pairToken}`)).token}`);
+  }
+  let ids = [], changed = () => {};
+  const socket = { status: () => ({ channelConnected: true, lastHeartbeatAt: Date.now(), helloAt: 1 }), held: () => ids, onHeld: fn => { changed = fn; } };
+  const chat = createChatRoutes({ store, devices, socket, config: { chat: { login: LOGIN } }, log: () => {} });
+  const server = createServer((req, res) => chat.handler(req, res));
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const stop = new AbortController();
+  t.after(async () => { stop.abort(); server.closeAllConnections(); await new Promise(r => server.close(r)); await rm(dir, { recursive: true, force: true }); });
+  const pages = [];
+  assert.equal(chat.oldPageOpen(), false, 'M1: no page is no older one');
+  const asks = ['?holds=1', ''];
+  for (const cookie of cookies) {
+    const page = { text: '' }, ask = asks[pages.length], signal = ask === '' ? AbortSignal.any([stop.signal, (page.gone = new AbortController()).signal]) : stop.signal;
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/chat/stream${ask}`, { headers: { cookie, 'Tailscale-User-Login': LOGIN }, signal });
+    assert.equal(chat.oldPageOpen(), ask === '', 'M1: one that does not say that it knows of the wait');
+    (async () => { for await (const b of res.body) page.text += Buffer.from(b).toString(); })().catch(() => {});
+    page.last = () => [...page.text.matchAll(/event: status\ndata: (.*)\n/g)].map(m => JSON.parse(m[1])).at(-1);
+    pages.push(page);
+  }
+  await until(() => pages.every(p => p.last()), 'both pages');
+  for (const p of pages) assert.equal('held' in p.last(), false);
+  const m = await store.append({ from: 'jeff', text: 'the garden gate', device: 'a tablet', state: 'queued' });
+  ids = [m.id];
+  changed();
+  await until(() => pages.every(p => p.last().held?.[0] === m.id), 'both to hear that it waits');
+  await store.append({ from: 'jarvis', text: 'the ferns are done' });
+  store.noteHanded(m.id);
+  await store.ack(2);
+  ids = [];
+  changed();
+  await until(() => pages.every(p => !('held' in p.last())), 'both to hear that it went');
+  // L2: as it is handed over, and again with the ack.
+  for (const p of pages) for (const state of ['queued', 'delivered']) assert.match(p.text, new RegExp(`event: state\\ndata: \\{"id":"${m.id}","state":"${state}","readAfter":2\\}`));
+  pages[1].gone.abort();
+  await until(() => chat.oldPageOpen() === false, 'the older page to be gone');
+});

@@ -436,6 +436,54 @@ drops a verdict for a request that is no longer open.
   minutes reads as not working until the next request. After this server starts, nothing shows until the next prompt with
   today's hooks, or until the turn's next step with hooks that send `agent_id`. To turn it off,
   set `TURN_ON` in `lib/lead-turn.mjs` to false: the field goes, and the page is as before.
+- **A message sent while Jarvis is busy** (2026-12-30). A chat message of the owner's that comes while a turn of the lead's own runs
+  can wait on the server until the turn ends, so that it begins a turn and counts as his word. Under it the page says "Jarvis is in the middle of
+  a step. He reads this when it ends. To reach him now, start a message with stop.", gone with the tick. `lib/busy-hold.mjs`; the chat's status
+  names what waits in `held`, by id, and has no such key when nothing does.
+
+  | What | When it goes |
+  |---|---|
+  | A chat message, no turn open | at once |
+  | One that is plainly an OK, a turn open | about a third of a second after the turn's last line, or four minutes after his tap, whichever is first |
+  | Any other, in a turn that something else began (a run's report, an event) | the same |
+  | Any other, in a turn that his own message began, or in any turn for twenty minutes after something like an OK | at once, in the middle of the step, with what waits in front of it |
+  | A second OK behind one that waits | when the turn that the first one began has ended, or at its own four minutes |
+  | Any other behind one that waits | together with it, the first one first |
+  | One whose first word is "stop" or "wait" (any case) | at once, after any that wait in front of it |
+  | An approval card's answer, a stop by Face ID, an event | the same |
+  | Anything the channel's stream catches up on, as after a restart | at once |
+
+  **Plainly an OK** (`lib/ok-words.mjs`):
+  - **With a C&P** (also "c and p", CNP): the line or sentence that holds it has no limiting word (no, not, don't, never, stop, wait, hold, cancel,
+    except, but, only, just, skip, leave, later, until, after, if, unless, without, instead) and no question mark. Its other lines, its length and a
+    photo are nothing against it: the message is read as one, so a limit in it is read together with its C&P.
+  - **Without one:** a yes, a go ahead, an approved or one letter alone, in at most 60 characters with no photo and nothing beside it but "and", "all",
+    "both", "to", "please", "thanks", "Jarvis" and numbers.
+  - **Within twenty minutes of another OK** it must not be able to change that one, so it is none when it says which (a letter, numbers, "the first", a
+    name right behind the C&P), when it only speaks of a C&P ("why did you C&P that"), when any line or sentence begins as a take-back does ("just…",
+    "actually…", "please don't…"), gives such an order behind a comma, undoes something or says that something should not land, or when it comes with a photo.
+
+  **These words decide only when a message goes. They never decide whether it approves anything:** that stays the lead's to read, by his own rules.
+  Whatever is unsure goes at once.
+
+  **What the lead reads in front of it** (`lib/waited-note.mjs`; on the stream and in the catch-up after a restart, never on the page or in the history).
+  When he wrote or edited a message after the tap: "[Sent 1:05 PM EST, before 1 of your messages to Jeff (its id) was written or last edited. He had not
+  seen it, and this answers nothing in it. If it approves anything, that covers only what you had asked him before that time, as it stood then. For
+  anything in it, ask him again.]" When more of the owner's messages go right behind it: "[1 more message of Jeff's follows this one. Read it first:
+  fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. …]" Both stand in front of his words, and words of
+  his that copy either get a line that says so.
+
+  Whether a turn is open, and what began it, is read from the lead's own session file (its last rows, never a word kept), found by the sessions pass, so
+  for up to a minute after Jarvis or the server starts nothing is held. The hooks' `Stop` can end a wait sooner and nothing else can lengthen one. A file
+  that is missing, a link, too long to read, or one of two: not known, and the message goes at once; the log says so after five minutes, as it says when
+  the hold is on or off. The late rule still has a minute to spare. The page says `holds=1` on its stream. While one that doesn't is open on any device,
+  a message waits 100 seconds at the most: that page would call it stuck after two minutes.
+
+  **Does it work:** `node server/handed-over.mjs` prints a line a day: how many of his messages began a turn of their own, how many arrived in the
+  middle of a step and why, how many waited, and of the plain OKs how many counted the first time. Kept in `server/data/handed-over.json`, sixty days of
+  numbers, no id and no word.
+
+  **To turn it off:** `touch ~/.local/state/jarvis-os/busy-hold-off` (at once, for one that waits too; delete the file to turn it on again), or `HOLD_ON` in `lib/busy-hold.mjs` set to false and a restart.
 - **"Bring Jarvis Back", the run sheet, from the page** (board 52ee3f17, 2026-11-19). The
   run sheet for a Jarvis outage is a private claude.ai page; its address is
   `RUNBOOK_URL` in `web/src/lib/orbit/runbook.js` and nowhere else (a test walks

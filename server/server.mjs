@@ -70,6 +70,8 @@ import { createWatchdog } from './lib/watchdog.mjs';
 import { readAllowedHosts, allowedHostSet, loopbackHostSet, withHostGuard } from './lib/host-guard.mjs';
 import { createNeedsYouStore } from './lib/needs-you.mjs';
 import { createLeadTurn } from './lib/lead-turn.mjs';
+import { createBusyHold, createTurnReader, BUSY_HOLD_KILL_FILE, HOLD_MAX_MS, OLD_PAGE_MAX_MS } from './lib/busy-hold.mjs';
+import { createHandedCount, HANDED_FILE_MAX_BYTES } from './lib/handed-count.mjs';
 import { createChatStore, isOwnerChat, ATTACHMENT_MAX_BYTES } from './lib/chat-store.mjs';
 import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
 import { createDeviceStore, isPairedApprover } from './lib/chat-devices.mjs';
@@ -1524,7 +1526,21 @@ if (chatSettings.on && socketsReady) {
   // (Before the chat routes are there, `chat` is null and the question throws: somebody may be here.)
   const nightCard = createNightCard({ devices: () => chatDevices.list(), lastStream: id => chat.lastStream(id), counted: () => countedDevices(), offered: () => chatStore.awayLimit !== null, log: line => console.log(line) });
   setInterval(() => nightCard.look(), 60e3).unref();
-  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), nobodyHere: nightCard.nobodyHere, standing: m => cardFindings?.standing(m) ?? null });
+  // A message he sends in the middle of a turn of the lead's waits until it ends (lib/busy-hold.mjs), and
+  // how each one arrived is counted (lib/handed-count.mjs), both by the lead's own session file.
+  const handedCount = createHandedCount({ store: createReminderFile(join(HERE, 'data', 'handed-over.json'), { maxBytes: HANDED_FILE_MAX_BYTES }), look: () => busyHold.read(), log: line => console.log(oneLine(line)) });
+  await handedCount.load();
+  const busyHold = createBusyHold({
+    reader: createTurnReader({ leads: () => leadFilesNow, endedAt: id => leadTurn.endedAt(id), watch: handedCount }),
+    off: killSwitch(join(stateDir, BUSY_HOLD_KILL_FILE), { name: BUSY_HOLD_KILL_FILE }),
+    // (Before the chat routes are there no page is known, so the shorter wait.)
+    limit: () => (chat?.oldPageOpen() === false ? HOLD_MAX_MS : OLD_PAGE_MAX_MS),
+    lately: t => chatStore.ownerSince(t),
+    sent: (m, how) => handedCount.sent(m, how), log: line => console.log(oneLine(line))
+  });
+  void busyHold.check();
+  setInterval(() => void busyHold.check(), 60e3).unref();
+  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, busy: busyHold, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), nobodyHere: nightCard.nobodyHere, standing: m => cardFindings?.standing(m) ?? null });
   channelLine = socketRouter.channelLine;
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.

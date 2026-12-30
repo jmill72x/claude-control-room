@@ -53,7 +53,7 @@ import { usePlace } from './usePlace.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { cardLines, answerUntilLine } from '../lib/orbit/card-line.js';
 import {
-  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
+  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
   isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
@@ -354,10 +354,11 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
 
   // When this page first saw each of the owner's messages queued, on this device's
   // clock, while the stream is open and the channel connected (lib/orbit/runbook.js,
-  // noteQueued); the stuck banner measures from there, never from the server's `at`.
+  // noteQueued); the stuck banner measures from there, never from the server's `at`. One the server
+  // itself keeps back until Jarvis's turn ends is not stuck.
   const queuedRef = useRef(null);
   const watching = chat.stream === 'open' && chat.status?.channelConnected === true && chat.status?.state !== 'offline';
-  queuedRef.current = noteQueued(queuedRef.current, messages, now, watching);
+  queuedRef.current = noteQueued(queuedRef.current, messages.filter(m => !waitsTurn(m, chat.status)), now, watching);
   const banner = bannerFor(effectiveStatus(chat.status, chat.permissions, now), now, messages, queuedRef.current);
   // Every card but a closed one past its time (lib/orbit/chat.js, cardGone): an
   // answered card says what was sent, and goes by itself (PermissionCard).
@@ -433,7 +434,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} during={duringWords(row.message, tickFor(row.message, messages), chat.status, now)} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} during={duringWords(row.message, tickFor(row.message, messages, waitsTurn(row.message, chat.status)), chat.status, now)} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         <RefusedHere line={refused} now={now} onGrow={onGrow} rest={() => bottom.current} />
         {storyUp && <StoryRow view={tale.view} stale={tale.stale} spoke={tale.spoke} onGrow={onGrow} rest={() => bottom.current} />}
@@ -589,7 +590,7 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
     return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span>{word}{m.device ? ` from ${m.device}` : ''}</span><time className="o-mono">{hhmm(m.at)}</time></li>;
   }
   const mine = m.from === 'jeff';
-  const tick = tickFor(m, list);
+  const tick = tickFor(m, list, waitsTurn(m, chat.status));
   const quote = m.replyTo ? quoted(list, m.replyTo) : null;
   const pending = !Number.isInteger(m.seq);
   // A message that arrived late says when it was written (lib/orbit/chat.js).

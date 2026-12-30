@@ -155,6 +155,7 @@ export function mergeFresh(list, page) {
     if (!old || old.id !== m.id) return m;
     let out = m;
     if (SETTLED.has(old.state) && m.state === 'queued') out = { ...out, state: old.state };
+    if (old.readAfter > (m.readAfter ?? 0)) out = { ...out, readAfter: old.readAfter };
     if (Number.isFinite(old.editedAt) && !(Number.isFinite(m.editedAt) && m.editedAt >= old.editedAt)) out = { ...out, text: old.text, editedAt: old.editedAt };
     if (old.refused && !m.refused) out = { ...out, refused: old.refused };
     return out;
@@ -167,8 +168,10 @@ export function mergeFresh(list, page) {
 export function applyEdit(list, { id, text, editedAt, refused }) {
   return list.map(m => (m.id === id ? { ...m, text, editedAt: editedAt ?? m.editedAt ?? null, ...(refused ? { refused } : {}) } : m));
 }
-export function applyState(list, { id, state }) {
-  return list.map(m => (m.id === id && m.state !== state ? { ...m, state } : m));
+// (`readAfter` comes as the message is handed over, before the channel's word that it has it: tickFor.)
+export function applyState(list, { id, state, readAfter }) {
+  const read = Number.isInteger(readAfter) ? { readAfter } : {};
+  return list.map(m => (m.id === id && (m.state !== state || (read.readAfter ?? m.readAfter) !== m.readAfter) ? { ...m, state, ...read } : m));
 }
 
 // The seq to resume a stream from: the highest the page holds (0 for none).
@@ -186,12 +189,16 @@ export const oldestId = list => { const first = list.find(m => Number.isInteger(
 // The lead's reply to an event (its replyTo names one) answers the event, not the
 // owner, as the server's unanswered() reads it; a routine's message (the morning
 // brief, the weekly digest: `meta.routine`) answers nothing either.
-export function tickFor(m, list) {
+// Nor does one the lead wrote while the message waited for his turn to end: with `held` (waitsTurn, below)
+// it has not reached him, and `readAfter` is the thread's last seq when it did (server lib/busy-hold.mjs).
+export function tickFor(m, list, held = false) {
   if (!m || m.from !== 'jeff' || m.kind !== 'chat') return null;
   if (m.failed) return 'failed';
   if (!Number.isInteger(m.seq)) return 'sending';
+  if (held && m.state === 'queued') return 'queued';
+  const read = Number.isInteger(m.readAfter) && m.readAfter > m.seq ? m.readAfter : m.seq;
   const toEvent = x => Boolean(x.replyTo) && list.some(e => e.id === x.replyTo && e.kind === 'event');
-  if (list.some(x => x.from === 'jarvis' && x.kind === 'chat' && Number.isInteger(x.seq) && x.seq > m.seq && !toEvent(x) && !x.meta?.routine)) return 'answered';
+  if (list.some(x => x.from === 'jarvis' && x.kind === 'chat' && Number.isInteger(x.seq) && x.seq > read && !toEvent(x) && !x.meta?.routine)) return 'answered';
   return m.state === 'delivered' ? 'delivered' : 'queued';
 }
 
@@ -271,7 +278,12 @@ function workingWords(status, now) {
 // has not answered: it was taken in, and he is in the middle of something. Gone once that turn ends
 // (the next one is about the message) and never there for a turn whose start is not known.
 export const DURING_WORDS = 'Delivered while Jarvis was in the middle of something';
+// Before that, while the server keeps the message back until the turn ends (server lib/busy-hold.mjs):
+// the status names it in `held`, and it has no tick yet.
+export const HELD_WORDS = 'Jarvis is in the middle of a step. He reads this when it ends. To reach him now, start a message with stop.';
+export const waitsTurn = (m, status) => Array.isArray(status?.held) && status.held.includes(m?.id);
 export function duringWords(m, tick, status, now = Date.now()) {
+  if (tick === 'queued' && status?.state !== 'offline' && waitsTurn(m, status)) return HELD_WORDS;
   if (tick !== 'delivered' || status?.state === 'offline' || !turnRuns(status, now)) return null;
   const { since } = status.turn;
   return Number.isFinite(since) && Number.isFinite(m?.at) && since < m.at ? DURING_WORDS : null;

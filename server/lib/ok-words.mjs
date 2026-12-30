@@ -1,0 +1,102 @@
+// Whether a message of the owner's holds a plain OK, for WHEN it is handed to the lead and nothing else
+// (lib/busy-hold.mjs). THESE WORDS NEVER DECIDE WHETHER ANYTHING IS APPROVED. The lead reads the message
+// itself, by his own rules, whatever is found here; no other file may ask this one.
+//
+// Three questions, each answered so that what is unsure goes at once, as it did before anything was held:
+//
+// - isPlainOk: may it wait for the end of a turn that his own message began? With a C&P: yes, when no
+//   sentence that holds one has a limiting word or a question mark. What its other lines say, and how
+//   long it is, is nothing against it: it is read as one, so a limit in it is read with its C&P. A yes, a
+//   go ahead, an approved or a letter: only when every word of the message is on a short list.
+// - mayChangeOne: might such a message change an OK that came shortly before it, and that the lead may be
+//   acting on by now? Then it must not wait behind that one.
+// - mayBeOk: may the lead be acting on this one? One word that could be an OK is enough.
+export const PLAIN_OK_MAX = 60;
+
+const plain = text => text.normalize('NFKC').toLowerCase().replace(/[\u2018\u2019]/g, '\'');
+const word = list => new RegExp(`(?<![\\p{L}\\p{N}'])(?:${list})(?![\\p{L}\\p{N}']|&)`, 'u');
+// "C&P" as he types and dictates it: C&P, C & P, C and P, C n P, CNP. "C&P'd" tells of one, and is none.
+const CP = /(?<![\p{L}\p{N}])c\s*(?:&|\+|and|n)\s*p(?!'?[\p{L}\p{N}])/gu;
+const AHEAD = /(?<![\p{L}\p{N}])go ahead(?![\p{L}\p{N}])/gu;
+const CORE = new Set(['candp', 'goahead', 'yes', 'approved']);
+const FILL = new Set(['and', 'all', 'both', 'to', 'please', 'thanks', 'jarvis']);
+// A choice's letter alone: b, (b), b). As many letters as a choice has (lib/choice-rule.mjs).
+const LETTER = /^\s*\(?[a-f]\)?[.!]?\s*$/;
+
+const LIMITS = 'no|nope|not|don\'?t|never|stop|wait|hold|cancel|except|but|only|just|skip|leave|later|until|till|after|if|unless|without|instead';
+const LIMITED = word(LIMITS);
+const NO_SIGN = /[?\u{1F44E}\u274C\u{1F6D1}\u270B]/u;
+
+// ---- the sentences ----
+
+// A link is no word of his: only the marks that end it are.
+const linkOut = url => { let n = url.length; while (n > 0 && '?!.,;)'.includes(url[n - 1])) n -= 1; return `link${url.slice(n)}`; };
+// The lines and sentences, "C&P" written `candp`. Only a full stop, a question mark or an exclamation mark
+// parts two in a line: what follows a dash, a comma or "..." still belongs to the C&P in front of it. The
+// number of a list's row stays with its row.
+function sentences(text) {
+  const out = [];
+  for (const line of plain(text).replace(/https?:\/\/\S+/g, linkOut).replace(CP, 'candp').split(/[\n\r\u2028\u2029]+/)) {
+    let kept = '';
+    for (const part of line.split(/(?<=[^.\s][.!?]|[!?])\s+/)) {
+      kept = kept === '' ? part : `${kept} ${part}`;
+      if (/^\s*\(?\d{1,2}[.)]\s*$/.test(kept)) continue;
+      out.push(kept);
+      kept = '';
+    }
+    if (kept.trim() !== '') out.push(kept);
+  }
+  return out.filter(s => s.trim() !== '');
+}
+const holdsCp = s => /(?<![\p{L}\p{N}])candp(?![\p{L}\p{N}])/u.test(s);
+
+export function isPlainOk(m) {
+  if (typeof m?.text !== 'string') return false;
+  const withCp = sentences(m.text).filter(holdsCp);
+  if (withCp.length > 0) return withCp.every(s => !LIMITED.test(s) && !NO_SIGN.test(s));
+  if (m.text.length > PLAIN_OK_MAX || (m.attachments?.length ?? 0) > 0) return false;
+  const text = plain(m.text);
+  if (LETTER.test(text)) return true;
+  // Only these marks part words. Any other (a question mark, a dash) may turn it round, and stays in its word.
+  const words = text.replace(AHEAD, ' goahead ').split(/[\s,.;:()&#!]+/).filter(Boolean);
+  return words.some(w => CORE.has(w)) && words.every(w => CORE.has(w) || FILL.has(w) || /^\d{1,2}$/.test(w));
+}
+
+// ---- behind another OK ----
+
+// How a line that takes something back may begin, behind any "and", "oh" or "please".
+const TAKES_BACK = new RegExp(`^(?:${LIMITS}|actually|undo|revert|scratch|never ?mind|sorry|forget|drop|on second thought|i changed my mind)(?![\\p{L}\\p{N}'])`, 'u');
+const LEAD_IN = /^(?:[^\p{L}\p{N}]+|\d{1,2}(?=[.)\s])|(?:and|also|then|or|so|oh|ok|okay|well|hey|hm+|um+|uh+|yes|yeah|please|thanks|maybe|jarvis)(?![\p{L}\p{N}']))/u;
+// Behind a comma or a dash only what is an order: "that was great, leave the hedge". "I don't really need
+// it" is none.
+const ORDERS = /^(?:leave|skip|hold|cancel|stop|wait|undo|revert|forget|drop|don'?t(?! (?:really|need|know|think|like|care|mind|get|see|understand|have)(?![\p{L}\p{N}])))(?![\p{L}\p{N}'])/u;
+const strip = s => { let at = s; for (let cut = LEAD_IN.exec(at); cut !== null; cut = LEAD_IN.exec(at)) at = at.slice(cut[0].length); return at; };
+const begins = s => TAKES_BACK.test(strip(s)) || s.split(/[,;:()\u2013\u2014]|\s-+\s/).slice(1).some(p => ORDERS.test(strip(p)));
+// The same in the middle of a sentence, when it is plainly about a landing: "the first should not land".
+const UNDOES = word('undo|revert|roll (?:it|that|this) back|take (?:it|that|this) back|changed my mind|second thoughts?');
+const HOLDS_BACK = word('don\'?t|do not|shouldn\'?t|should not|mustn\'?t|must not|stop|wait|hold|cancel|skip|leave|except|only|until|unless|before');
+const LANDING = word('land|landed|landing|merged?|merging|commit|committed|committing|ship|shipped|shipping|deploy|deployed|publish|published');
+// The C&P's own sentence says which one, or only speaks of a C&P. (A number of times or minutes is no choice.)
+const TIMES = /(?<!\d)\d{1,4}(?:st|nd|rd|th)?\s*(?:x|times?|min|mins|minutes?|hours?|hrs?|days?|am|pm)(?![\p{L}\p{N}])/gu;
+const WHICH = word('ones?|two|three|four|five|six|seven|eight|nine|ten|first|second|third|last|former|latter|rest|others?|half');
+const GOES_ON = /candp\s*(?:$|[.,!]|(?:all|everything|both|it|them|this|that|these|those|and|too|again|now|please|thanks|thank|yes|jarvis)(?![\p{L}\p{N}']))/u;
+const SPEAKS_OF = /(?:^|[^\p{L}\p{N}'])(?:(?:the|an?|your|my|this|that|every|to|you|i|we|did|of|about|with|for|on|by|from|\p{L}+n'?t)\s+candp|\p{L}+\s*:\s*candp)/u;
+const ASKS = /^[^\p{L}\p{N}]*(?:why|how|what|when|where|who|which|did|does|do|is|are|was|were|has|have|should|could|can|would|will)(?![\p{L}\p{N}'])/u;
+const changes = s => /\d/.test(s.replace(TIMES, ' ')) || WHICH.test(s) || s.split(/(?=candp)/).some(p => p.startsWith('candp') && !GOES_ON.test(p)) || SPEAKS_OF.test(s) || ASKS.test(s);
+
+// Asked of a message that isPlainOk is true of. A picture may show what its words don't say; a voice
+// note's sound is its words.
+export function mayChangeOne(m) {
+  const all = sentences(m.text);
+  if (!all.some(holdsCp)) return LETTER.test(plain(m.text)) || /\d/.test(m.text);
+  if ((m.attachments ?? []).some(a => typeof a?.type !== 'string' || !a.type.startsWith('audio/'))) return true;
+  return all.some(s => begins(s) || (holdsCp(s) ? changes(s) : UNDOES.test(s) || (HOLDS_BACK.test(s) && LANDING.test(s))));
+}
+
+const MAYBE = /(?<![\p{L}\p{N}])(?:yes|yep|yeah|yup|ok|okay|sure|approved?|land|merge|ship|go ahead|go for it|do (?:it|that|both|all))(?![\p{L}\p{N}])|\u{1F44D}|\u{1F44C}|\u2705/u;
+const NUMBERS = /^[\s\d,.&#]*\d[\s\d,.&#]*(?:and[\s\d,.&#]+)*$/;
+export function mayBeOk(m) {
+  if (typeof m?.text !== 'string') return false;
+  const text = plain(m.text);
+  return LETTER.test(text) || text.search(CP) !== -1 || MAYBE.test(text) || (text.length <= PLAIN_OK_MAX && NUMBERS.test(text));
+}

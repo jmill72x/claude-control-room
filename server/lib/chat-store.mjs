@@ -195,6 +195,7 @@ export const publicMessage = m => ({
   replyTo: m.replyTo ?? null, device: m.device ?? null,
   attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })),
   editedAt: m.editedAt ?? null, state: m.state ?? null, meta: m.meta ?? null,
+  ...(m.readAfter ? { readAfter: m.readAfter } : {}),
   ...(m.refused ? { refused: { at: m.refused.at, as: m.refused.as } } : {})
 });
 
@@ -279,6 +280,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
           m.editedAt = rec.editedAt;
         } else if (rec.op === 'state' && byId.has(rec.id)) {
           byId.get(rec.id).state = rec.state;
+          if (Number.isSafeInteger(rec.readAfter) && rec.readAfter > byId.get(rec.id).seq) byId.get(rec.id).readAfter = rec.readAfter;
         } else if (rec.op === 'verdict' && byId.get(rec.id)?.kind === 'verdict' && Number.isFinite(rec.relayedAt)) {
           fates.set(rec.id, { taken: rec.taken === true, relayedAt: rec.relayedAt });
         } else if (rec.op === 'refused' && byId.get(rec.id)?.kind === 'permission' && Number.isSafeInteger(rec.at) && REFUSED_AS.has(rec.as)) {
@@ -361,11 +363,28 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // Inside the queue already: never call through `serial` from here.
   async function applyState(m, state) {
     if (!m || m.state === state) return m ?? null;
-    await appendLine(join(dir, monthFile(m.at)), JSON.stringify({ op: 'state', id: m.id, state }));
+    await appendLine(join(dir, monthFile(m.at)), JSON.stringify({ op: 'state', id: m.id, state, ...(m.readAfter ? { readAfter: m.readAfter } : {}) }));
     m.state = state;
     emit({ type: 'state', message: m });
     return m;
   }
+  // One of the owner's messages goes to the lead now, and the lead has written since it came (it waited for
+  // his turn to end, lib/busy-hold.mjs, or for a stream): `readAfter`, the thread's last seq by then. What
+  // he wrote before that is no answer to it, on the page's ticks and in the catch-up after a restart. The
+  // open pages hear it at once. On file with its `delivered` line; a server from before it skips the field.
+  function noteHanded(id) {
+    const m = byId.get(id);
+    if (!isOwnerChat(m) || !messages.some(x => x.seq > m.seq && x.from === 'jarvis')) return;
+    m.readAfter = seq;
+    emit({ type: 'state', message: m });
+  }
+  // The ids of the lead's own chat messages written, or last edited, at `t` or after it, oldest first.
+  // (An edit gets no new seq. A routine's message is not the lead's own.)
+  const leadWroteSince = t => messages.filter(m => m.from === 'jarvis' && m.kind === 'chat' && !isRoutineMessage(m) && (m.at >= t || m.editedAt >= t)).map(m => m.id);
+  // The owner's chat messages that came at `t` or after it.
+  const ownerSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (isOwnerChat(messages[i])) out.unshift(messages[i]); return out; };
+  // How many of the owner's chat messages are behind this one.
+  const ownerAfter = n => messages.filter(m => m.seq > n && isOwnerChat(m)).length;
   const setState = (id, state) => serial(() => applyState(byId.get(id), state));
 
   // When the lead's channel took an event, and in which line (lib/chat-socket.mjs, at its
@@ -434,7 +453,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     const at = now();
     let lastJarvis = 0;
     for (const m of messages) if (answersOwner(m) && m.seq > lastJarvis) lastJarvis = m.seq;
-    return messages.filter(m => m.seq > lastJarvis && m.from === 'jeff' && m.kind === 'chat' && at - m.at <= UNANSWERED_WINDOW_MS);
+    return messages.filter(m => (m.seq > lastJarvis || m.readAfter >= lastJarvis) && m.from === 'jeff' && m.kind === 'chat' && at - m.at <= UNANSWERED_WINDOW_MS);
   }
 
   const lastFrom = (who, ok = () => true) => messages.reduce((best, m) => (m.from === who && ok(m) && m.at > best ? m.at : best), 0) || null;
@@ -1313,7 +1332,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
 
   return {
-    load, append, edit, setState, noteTold, list, unanswered, ack,
+    load, append, edit, setState, noteTold, noteHanded, leadWroteSince, ownerSince, ownerAfter, list, unanswered, ack,
     get: id => byId.get(id) ?? null,
     byClientId: id => byClientId.get(id) ?? null,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },

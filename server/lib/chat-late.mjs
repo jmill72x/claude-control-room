@@ -38,6 +38,7 @@ import { askAgainNote } from './refused-note.mjs';
 import { hourNote } from './coming-note.mjs';
 import { readyImitationNote, readyNote } from './ready-note.mjs';
 import { choiceImitationNote, choiceNote } from './choice-note.mjs';
+import { moreNote, waitedImitationNote, waitedNote } from './waited-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -271,11 +272,18 @@ export function tappedAtOf(m) {
 //
 // A tap on a choice under the lead's newest message (lib/choice-note.mjs, "Answer here") is choiceNote
 // alone too: which message, which letter, and that it is no OK for a step that needs his own words.
-export function leadText(m, sentAt = m?.at, standing = null) {
+//
+// `came` ({ wrote, more }, lib/chat-socket.mjs, cameOf) is given for one that was some time on its way:
+// what the lead wrote to him since its tap, and how many of his follow it right away. Its lines
+// (lib/waited-note.mjs) stand right after the late note, in front of everything that could be read as
+// an answer, with an imitation note of their own.
+export function leadText(m, sentAt = m?.at, standing = null, came = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
   const notes = [];
   if (composedAt !== null) notes.push(lateNote(composedAt, at));
+  const waited = [waitedNote({ wrote: came?.wrote, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }), moreNote(came?.more)].filter(Boolean);
+  notes.push(...waited);
   const answer = answerNote(m, { when: t => when(t, at), tappedAt: tappedAtOf(m) });
   if (answer) notes.push(answer);
   let stands = null;
@@ -291,7 +299,7 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
   // Every line that is real before any note on one that is not, so a note never stands first.
-  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m), choiceImitationNote(m)]) if (fake) notes.push(fake);
+  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m), choiceImitationNote(m), waitedImitationNote(m, waited.length > 0)]) if (fake) notes.push(fake);
   if (notes.length === 0) return m.text;
   return [...notes, ...(m.text && plainOf(m) === null && storyOf(m)?.swap !== true ? [m.text] : [])].join('\n\n');
 }

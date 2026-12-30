@@ -123,6 +123,8 @@ export function createLeadTurn({ isLead = () => false, now = () => Date.now(), o
       const t = now(), was = sessions.get(sessionId) ?? null, next = noteActive(was, at, t);
       if (next !== was) put(sessionId, next, t);
     },
+    // When the hooks last said a turn of this session ended, or null (lib/busy-hold.mjs).
+    endedAt: sessionId => sessions.get(sessionId)?.endedAt ?? null,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   };
 }

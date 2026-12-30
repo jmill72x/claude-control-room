@@ -52,11 +52,11 @@
 // Errors are `{error}` with fixed words: never the text of a message.
 import { json, readBody, HttpError } from '../routes.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { publicMessage, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
+import { publicMessage, isOwnerChat, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
 import { cardLimit, readRefusal } from './refused-cards.mjs';
 import { awayLimit } from './night-card.mjs';
-import { leadTimes, leadText } from './chat-late.mjs';
+import { leadTimes, leadText, tappedAtOf } from './chat-late.mjs';
 import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { readFile } from 'node:fs/promises';
@@ -129,12 +129,27 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // server. `at` stays when it reached the server either way; the note carries both times.
 //
 // `standing` (lib/findings.mjs) goes with `sentAt`: how the failure a Go ahead was for stands
-// as it is handed over (leadText).
-export const leadMessage = (m, sentAt, standing = null) => {
-  const out = { ...publicMessage(m), text: leadText(m, sentAt, standing) };
+// as it is handed over (leadText). `came` is cameOf's, for the catch-up alone too.
+export const leadMessage = (m, sentAt, standing = null, came = null) => {
+  // (`readAfter` is the page's: lib/chat-store.mjs, noteHanded.)
+  const { readAfter: _page, ...fields } = publicMessage(m);
+  const out = { ...fields, text: leadText(m, sentAt, standing, came) };
   return isRoutineMessage(m) ? { ...out, from: 'system' } : out;
 };
 export const historyMessage = m => leadMessage(m);
+
+// What the lead's copy of an owner's message says of its way to him (leadText's `came`; Ultron's H1 and
+// H2 on the busy hold, 2026-12-30): the lead's messages written or edited since its tap, which the owner
+// had not seen, and how many of his own follow it right away. The first is for one that was some time on
+// its way: held until the lead's turn ended, replayed, in the catch-up, or this long on the network. On a
+// message that came straight through nothing is said, since the tap is by the device's clock.
+export const ON_ITS_WAY_MS = 5e3;
+export function cameOf(m, { store, sentAt, waited = false, more = 0 }) {
+  if (!isOwnerChat(m)) return null;
+  const tap = tappedAtOf(m);
+  const wrote = waited || sentAt - tap >= ON_ITS_WAY_MS ? store.leadWroteSince?.(tap) ?? [] : [];
+  return wrote.length > 0 || more > 0 ? { wrote, more } : null;
+}
 
 // The owner's chat messages in `list` whose arrival is after `sentAt`: the server's clock
 // was set back since they were stored, so their wait can't be measured and none of them
@@ -161,8 +176,8 @@ export const clockBehindLine = (where, { count, most }) =>
 // never an alert key or a label beyond what the words say (README, "Events").
 // `sentAt` is when the line goes (the stream passes its clock; left out, the message's
 // own `at`), so a chat message that waited in the store is marked late (leadTimes).
-// `standing` as in leadMessage.
-export function toInbound(m, { eventOk = () => false, stopOk = () => false, sentAt, standing = null } = {}) {
+// `standing` and `came` as in leadMessage.
+export function toInbound(m, { eventOk = () => false, stopOk = () => false, sentAt, standing = null, came = null } = {}) {
   if (m.kind === 'event') {
     if (m.from !== 'system' || !eventOk(m)) return null;
     const ev = m.meta?.event ?? {};
@@ -184,7 +199,7 @@ export function toInbound(m, { eventOk = () => false, stopOk = () => false, sent
   // An old message read as new misleads the lead: a late one is never a go.
   if (m.from === 'jeff' && m.kind === 'chat') {
     const { at, composedAt } = leadTimes(m, sentAt ?? m.at);
-    return { type: 'message', seq: m.seq, id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at, standing), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
+    return { type: 'message', seq: m.seq, id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at, standing, came), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
   }
   // A verdict only from the owner's side and naming its request (L8): the store makes
   // them from a device's tap alone, and anything else in the store is never one.
@@ -240,6 +255,9 @@ export function createSocketRouter({
   bundles = null,
   // Whether it is night and no paired device is in use (lib/night-card.mjs); without one, never.
   nobodyHere = () => false,
+  // Holds the owner's messages while a turn of the lead's own runs (lib/busy-hold.mjs,
+  // createBusyHold); without one, each goes as it comes.
+  busy = null,
   verifyRestart = async () => ({ ok: false, reason: 'no verifier' }),
   // Check every hello without the current token, not only after a bye (set once
   // config's chat.channelServer is).
@@ -502,7 +520,8 @@ export function createSocketRouter({
         let timer = null;
         let unsubscribe = () => {};
         let wake = null;  // ends a replay's wait for 'drain'
-        const stop = () => { closed = true; clearInterval(timer); unsubscribe(); wake?.(); };
+        let live = null;  // where a live message goes: straight out, or behind the lead's turn (below)
+        const stop = () => { closed = true; clearInterval(timer); unsubscribe(); live?.stop?.(); wake?.(); };
         const entry = { res, stop };
         inbound = entry;
         noteHearing();
@@ -566,15 +585,19 @@ export function createSocketRouter({
         // Once per stream, the first owner message it sends with an arrival after the
         // clock (Ultron's L3): a clock set back hides a wait from leadTimes.
         let toldBehind = false;
-        const deliver = m => {
+        // (`waited`, `more`: lib/busy-hold.mjs, for one of his that was held until now. All that a
+        // replay finds goes in one go.)
+        const deliver = (m, { waited = catchingUp, more = catchingUp ? store.ownerAfter?.(m.seq) ?? 0 : 0 } = {}) => {
           if (m.seq <= done) return true;
           done = m.seq;
           const sentAt = now();
+          const came = busy ? cameOf(m, { store, sentAt, waited, more }) : null;
+          if (busy) store.noteHanded?.(m.id);
           if (!toldBehind) {
             const behind = clockBehind([m], sentAt);
             if (behind.count) { toldBehind = true; log(clockBehindLine('the inbound stream (logged once per stream)', behind)); }
           }
-          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt, standing });
+          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt, standing, came });
           if (!ev) skipped(m);
           let ok = true;
           // A bundle offer is never folded into a summary (Run B, spec section 3): a
@@ -586,8 +609,16 @@ export function createSocketRouter({
           else if (ev?.type === 'event' && !isBundleLine(ev)) { ok = flushGathered(); ok = sendEvent(ev) && ok; }
           else if (ev) { ok = flushGathered(); ok = send(ev, isBundleLine(ev) ? () => session.bundleSent.add(m.id) : null) && ok; }
           if (done > session.sentSeq) session.sentSeq = done;
+          if (ev?.type === 'message' && catchingUp) live?.caughtUp?.(m);
           return ok;
         };
+        // Until a held message has gone, nothing behind it does and `done` stays in front of it, so no
+        // ack can pass it; a stream that ends with one waiting leaves it to the next one's replay.
+        live = busy?.open({
+          since: Number.isFinite(session.startedAt) ? Math.min(session.startedAt, session.helloAt) : null,
+          goes: m => toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk }) !== null,
+          deliver
+        }) ?? { push: m => deliver(m) };
         req.on('close', () => {
           if (inbound !== entry) return;
           inbound = null;
@@ -603,7 +634,7 @@ export function createSocketRouter({
         unsubscribe = store.subscribe(event => {
           if (event.type !== 'message') return;
           if (held) held.push(event.message);
-          else deliver(event.message);
+          else live.push(event.message);
         });
         // The whole backlog, a page at a time, until the store has nothing after it,
         // waiting for 'drain' whenever the buffer fills.
@@ -657,7 +688,7 @@ export function createSocketRouter({
         const list = store.unanswered();
         const behind = clockBehind(list.filter(m => m.seq <= store.deliveredSeq), at);
         if (behind.count) log(clockBehindLine('the restart catch-up', behind));
-        return json(res, 200, fitCatchUp(list.map(m => leadMessage(m, at, standing)), { upTo: store.deliveredSeq }));
+        return json(res, 200, fitCatchUp(list.map(m => leadMessage(m, at, standing, busy ? cameOf(m, { store, sentAt: at, waited: true }) : null)), { upTo: store.deliveredSeq }));
       }
       if (req.method === 'POST' && path === '/v1/reply') {
         const body = await readBody(req, REPLY_BODY_MAX);
@@ -789,5 +820,9 @@ export function createSocketRouter({
 
   // Whether a stop can go now: a fresh channel that said at hello it takes stops.
   const stopsOk = () => fresh(now()) && client?.stops === true;
-  return { handler, status, channelLine, stopsOk, isAttachmentId };
+  // The owner's messages that wait for the lead's turn to end, for the page (their ids), and who hears
+  // when that changes.
+  const held = () => busy?.held() ?? [];
+  const onHeld = fn => busy?.subscribe(fn);
+  return { handler, status, channelLine, stopsOk, held, onHeld, isAttachmentId };
 }

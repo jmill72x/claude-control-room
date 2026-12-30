@@ -344,7 +344,9 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false }), ...cardLineOf(cardLines, p) });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines, turn: turn ? turn.view(now()) : null }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines, turn: turn ? turn.view(now()) : null }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null, ...heldNow() });
+  // The owner's messages that wait for the lead's turn to end (lib/busy-hold.mjs), by id; no key with none.
+  const heldNow = () => { const ids = socket.held?.() ?? []; return ids.length > 0 ? { held: ids } : {}; };
   // A status to one open page. Each stream keeps the approvals part of the last status it
   // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
   // permissionView), so the Deny-only line below can say what each page shows.
@@ -355,6 +357,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   choices?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
   // So does the lead's own turn, as it opens or ends (never a step of it).
   turn?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
+  // So does a message of his that starts to wait for that turn's end, or goes.
+  socket.onHeld?.(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
   // So does a line about a card that refused itself.
   store.subscribe?.(event => { if (event.type === 'refused-cards') { const s = state(); for (const entry of streams) sendStatus(entry, s); } });
   // Every time a card goes out Deny only on a page, the log says on which and why, in
@@ -413,7 +417,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     if (event.type === 'message') return ['message', event.message.seq, publicMessage(event.message)];
     // (`row`: a request's own row says how it ended, lib/chat-store.mjs, markRefused.)
     if (event.type === 'edit' || event.type === 'row') return ['edit', null, publicMessage(event.message)];
-    if (event.type === 'state') return ['state', null, { id: event.message.id, state: event.message.state }];
+    if (event.type === 'state') return ['state', null, { id: event.message.id, state: event.message.state, ...(event.message.readAfter ? { readAfter: event.message.readAfter } : {}) }];
     if (event.type === 'permission') return ['permission', null, pubPermission(event.request)];
     if (event.type === 'permission-closed') return ['permission-closed', null, pubPermission(event.request)];
     return null;
@@ -826,8 +830,9 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         const lastId = Number.parseInt(req.headers?.['last-event-id'] ?? url.searchParams.get('after') ?? '', 10);
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
         res.write(`retry: 3000\n\n`);
-        // (`approvals`: what the last status sent here said, sendStatus.)
-        const entry = { res, deviceId: device.id, approvals: null, stop: () => { clearInterval(timer); unsubscribe(); } };
+        // (`approvals`: what the last status sent here said, sendStatus. `holds`: the page says that it
+        // knows a message may wait for the lead's turn to end, oldPageOpen.)
+        const entry = { res, deviceId: device.id, approvals: null, holds: url.searchParams.get('holds') === '1', stop: () => { clearInterval(timer); unsubscribe(); } };
         sendStatus(entry, state());
         if (Number.isInteger(lastId)) {
           for (const m of store.list({ after: lastId, limit: 100 })) writeEvent(res, 'message', m.seq, publicMessage(m));
@@ -1001,7 +1006,10 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   const lastStream = id => ([...streams].some(s => s.deviceId === id) ? 'open' : streamClosedAt.get(id) ?? null);
 
   // `uploadsWaiting`: how many files wait here for their message, which a restart would forget.
-  return { handler, owns, streaming, lastStream, sweepUploads, uploadsWaiting: () => pendingUploads.size, chatState: () => state(), HEARTBEAT_FRESH_MS };
+  // Whether a page from before lib/busy-hold.mjs is open anywhere: it calls a message stuck after two
+  // minutes, on whichever device it was sent, and offers to restart the lead.
+  const oldPageOpen = () => [...streams].some(s => !s.holds);
+  return { handler, owns, streaming, lastStream, oldPageOpen, sweepUploads, uploadsWaiting: () => pendingUploads.size, chatState: () => state(), HEARTBEAT_FRESH_MS };
 }
 
 // The admin socket's router: `bin/chat-pair <code>` on the machine approves the
