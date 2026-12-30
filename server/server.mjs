@@ -55,6 +55,7 @@ import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
 import { createAnsweredHere } from './lib/answered-here.mjs';
 import { createCardWatch, createHoldAlert, seedOf, leadFiles, askWindow } from './lib/card-watch.mjs';
 import { createCardLines, goingNow, whoNow, namesOn } from './lib/card-line.mjs';
+import { createCardAsker } from './lib/card-asker.mjs';
 import { createCardCount, CARD_COUNT_FILE_MAX_BYTES } from './lib/card-count.mjs';
 import { createCardWeek, CARD_WEEK_PASS_MS } from './lib/card-week.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
@@ -1460,9 +1461,17 @@ if (chatSettings.on && socketsReady) {
     const row = subs.length === 1 ? runIdsNow.get(subs[0].sessionId)?.get(subs[0].agent) ?? null : null;
     return row === null ? null : liveRunsNow().find(r => r?.id === row)?.kind ?? null;
   };
+  // Before that pass, who asked by the lead's own prompt hook, which wrote it down as the card
+  // opened (lib/card-asker.mjs): for these lines only, and the transcripts' word ends it.
+  const cardAsker = createCardAsker({
+    dir: join(homedir(), '.local', 'state', 'jarvis', 'prompt-wait'), nameOf: rosterName, onChange: () => cardLines.refresh(),
+    sessions: () => [...leadFilesNow].sort((a, b) => (b.writtenAt ?? 0) - (a.writtenAt ?? 0)).map(s => s.sessionId)
+  });
+  chatStore.subscribe(e => { if (e?.type === 'permission' && e.redraw !== true && e.request?.state === 'open' && e.request.restored !== true) cardAsker.look(e.request); });
   cardLines = createCardLines({
     store: chatStore, lead: LEAD_NAME,
-    who: p => whoNow(cardWaits([p], { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })[0], { kindOf: () => cardRunKind(p) }),
+    who: p => cardAsker.whose(p, answeredElsewhere?.refsOf(p.requestId) ?? null, whoNow(cardWaits([p], { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })[0], { kindOf: () => cardRunKind(p) })),
+    askerWait: p => cardAsker.pushWait(p),
     going: () => goingNow(cache.get('sessions', Date.now()), { mayHide: sessionsMayHideRun }),
     // What a card is called (NEXT §205): on unless config says `chat.cardNames: false`. An
     // agent is named only by its own roster key, to the letter. Each card's kind is counted

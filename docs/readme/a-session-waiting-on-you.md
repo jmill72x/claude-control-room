@@ -131,6 +131,9 @@ back, in a terminal, with that name for the stamp:
 
     cp -p ~/.claude/settings.json.bak-YYYYMMDD-HHMMSS ~/.claude/settings.json
 
+The script is not needed for the name of who asked on a card: that comes from Jarvis's own
+prompt-wait hook ("What this card is", For).
+
 Tested on fixture copies (`server/test/add-needs-you-matching.test.mjs`), never on the
 real file:
 

@@ -379,7 +379,7 @@ export function createPushService({
   const cardWait = p => { try { const ms = cardWords?.wait?.(p); return Number.isFinite(ms) && ms > 0 ? Math.min(ms, CARD_TEXT_MAX_MS) : 0; } catch { return 0; } };
   // What a chat push says as it is made: that the message asks him something, or null for "New message".
   const askBody = () => { try { const body = chatWords?.(); return isAskPush(body) ? body : null; } catch { return null; } };
-  const heldForText = new Map();      // card id -> the timer of a push that waits for the card's exact text
+  const heldForText = new Map();      // card id -> the timer of a push that waits for the card's exact text, or who asked
   // A list, or a function asked at each send: a device counted from its own page counts at once.
   const countedIds = typeof countedDevices === 'function' ? countedDevices : () => countedDevices;
   // An approval, reminder or chat push reached a device (`{ kind: 'approval' | 'reminder'
@@ -790,9 +790,18 @@ export function createPushService({
         const later = p.restored === true ? NOBODY : whoWaits({ cards: [id], since: p.relayedAt, targets, send: lateApproval });
         for (const target of targets) if (!later.has(target.id)) considerApproval(target);
       };
+      const holdFor = ms => {
+        const timer = setTimer(() => {
+          heldForText.delete(id);
+          // Still open: one answered or ended in the meantime needs no push.
+          if (store.openPermissions().some(q => cardId(q) === id)) go();
+        }, ms);
+        timer?.unref?.();
+        heldForText.set(id, timer);
+      };
       if (event.redraw === true) {
-        // The redraw of a card whose push waits for its exact text: the text is here, or
-        // will not come. The push goes now.
+        // The redraw of a card whose push waits for its exact text or for who asked: that is
+        // here, or will not come. The push goes now, or waits on for the other of the two.
         const held = heldForText.get(id);
         if (held === undefined) {
           // Short until now, and some devices did not ring for it: it waits as long as any other
@@ -802,19 +811,15 @@ export function createPushService({
         }
         clearTimer(held);
         heldForText.delete(id);
-        go();
+        const more = cardWait(p);
+        if (more > 0) holdFor(more);
+        else go();
         return;
       }
       if (heldForText.has(id)) return;
       const ms = cardWait(p);
-      if (ms === 0) { go(); return; }
-      const timer = setTimer(() => {
-        heldForText.delete(id);
-        // Still open: one answered or ended in the meantime needs no push.
-        if (store.openPermissions().some(q => cardId(q) === id)) go();
-      }, ms);
-      timer?.unref?.();
-      heldForText.set(id, timer);
+      if (ms === 0) go();
+      else holdFor(ms);
     }
   }
 

@@ -42,7 +42,7 @@ const call = ({ port, socketPath, method = 'GET', path, headers = {}, body }) =>
 });
 
 // The chat's parts with a push service whose sends the test reads and whose timers it runs.
-async function setup({ exactMode = true, cardWords = undefined, who = () => null, going = () => null, mode = 'on' } = {}) {
+async function setup({ exactMode = true, cardWords = undefined, who = () => null, going = () => null, mode = 'on', askerWait = () => 0, names = false } = {}) {
   const env = { clock: { t: 1794380000000 }, logs: [], sent: [], timers: [], said: [], storeEvents: [], who, going };
   env.dir = await mkdtemp(join(tmpdir(), 'card-line-'));
   const now = () => env.clock.t;
@@ -51,7 +51,7 @@ async function setup({ exactMode = true, cardWords = undefined, who = () => null
   env.devices = createDeviceStore({ path: join(env.dir, 'devices.json'), now, onEvent: () => {} });
   await env.devices.load();
   env.approvals = createApprovals({ mode, killPath: '/k/approvals-off', exists: () => false, now, onEvent: () => {}, home: HOME, realpath: () => null, isLead: () => true, isLink: () => false, isExecutable: () => false, cards: env.store, bash: 'exact', rules: 'parity', isLeadSession: id => id === 'lead' });
-  env.lines = createCardLines({ store: env.store, lead: 'Jarvis', who: p => env.who(p), going: () => env.going(), exactMode: () => exactMode, now, log: l => env.said.push(l) });
+  env.lines = createCardLines({ store: env.store, lead: 'Jarvis', who: p => env.who(p), going: () => env.going(), exactMode: () => exactMode, askerWait, names: () => names, home: HOME, now, log: l => env.said.push(l) });
   env.store.subscribe(e => { env.storeEvents.push(e); if (e?.type === 'permission-closed') env.lines.ended(e.request); });
   env.socket = createSocketRouter({ store: env.store, now, onEvent: () => {}, log: () => {}, pingMs: 60, approvals: env.approvals, verifyRestart: async () => ({ ok: true }) });
   env.routes = createChatRoutes({ store: env.store, devices: env.devices, socket: env.socket, config: { allowedHosts: [PAGE_HOST] }, now, onEvent: () => {}, log: l => env.logs.push(l), pingMs: 60, approvals: env.approvals, cardLines: env.lines });
@@ -78,7 +78,7 @@ async function setup({ exactMode = true, cardWords = undefined, who = () => null
     vapid: { ...vapidKeys(newVapidKeys().privateKey), subject: 'mailto:owner@example.com' }, now, log: l => env.logs.push(l), startedAt: env.clock.t, checkMs: 3600e3,
     fetchImpl: async (url, init) => { env.sent.push({ url, init }); return { status: 201, arrayBuffer: async () => new ArrayBuffer(0) }; },
     setTimer: (fn, ms) => { const t = { fn, ms, at: env.clock.t + ms, done: false }; env.timers.push(t); return t; },
-    clearTimer: t => { t.done = true; },
+    clearTimer: t => { t.done = true; }, mono: now,
     cardWords: cardWords === undefined ? { body: () => env.lines.pushBody(), wait: p => env.lines.pushWait(p) } : cardWords
   });
   env.pushes = async () => { await env.push.idle(); return env.sent.map(x => ({ ...JSON.parse(decrypt({ body: x.init.body, uaPrivate: e.getPrivateKey(), authSecret: auth })), headers: x.init.headers })); };
@@ -242,6 +242,122 @@ test('no wait where no text can still come: a report that already spoke, another
   } finally { await off.close(); }
 });
 
+// Who asked, by the lead's prompt hook (lib/card-asker.mjs), comes a moment after the card, as
+// the exact text does: the one notification waits for both, whichever is first.
+test('the push waits for who asked as well as for the exact text, in either order, and goes without the name after half a second', async () => {
+  for (const first of ['text', 'name']) {
+    let wait = 500;
+    const env = await setup({ askerWait: () => wait });
+    const name = () => { wait = 0; env.who = () => ({ own: false, run: 'Builder' }); assert.equal(env.lines.refresh(), 1); };
+    const text = () => assert.equal(env.report(READ), 'kept');
+    try {
+      await env.open('abcde', { command: READ });
+      await env.status();
+      (first === 'text' ? text : name)();
+      assert.deepEqual(await env.pushes(), [], `${first} alone does not send it`);
+      (first === 'text' ? name : text)();
+      assert.deepEqual((await env.pushes()).map(p => p.notification.body), ['Only reads. Only Builder waits until you answer.'], first);
+      await env.advance(EXACT_WINDOW_AFTER_MS + APPROVAL_REPEAT_MS);
+      assert.equal((await env.pushes()).length, 1, 'one notification a card');
+    } finally { await env.close(); }
+  }
+  const env = await setup({ askerWait: () => 500 });
+  try {
+    await env.open('abcde', { command: READ });
+    await env.status();
+    env.report(READ);
+    await env.advance(499);
+    assert.deepEqual(await env.pushes(), []);
+    await env.advance(1);
+    assert.deepEqual((await env.pushes()).map(p => p.notification.body), ['Only reads. It waits until you answer.'], 'no name: the push goes as before');
+    // A name that comes only now is drawn, and rings nothing.
+    env.who = () => ({ own: false, run: 'Builder' });
+    assert.equal(env.lines.refresh(), 1);
+    await env.advance(APPROVAL_REPEAT_MS);
+    assert.equal((await env.pushes()).length, 1);
+  } finally { await env.close(); }
+  // A wait that fails is no wait, and the one for the text stays.
+  for (const exactMode of [false, true]) {
+    const bad = await setup({ exactMode, askerWait: () => { throw new Error('invented'); } });
+    try {
+      await bad.open('abcde', { command: READ });
+      assert.equal((await bad.pushes()).length, exactMode ? 0 : 1);
+    } finally { await bad.close(); }
+  }
+});
+
+// A night card refuses itself after two minutes, and may turn back into an ordinary one while its
+// notification still waits: one notification all the same, and with the time the card then has.
+test('a card with the night\'s two minutes: one push, with the name and its time, also when it gets the ordinary time while the push waits', async () => {
+  const LIMIT = 15 * MIN, SHORT = 2 * MIN;
+  for (const back of [false, true]) {
+    let wait = 500;
+    const env = await setup({ askerWait: () => wait });
+    try {
+      env.store.setPermissionHold(LIMIT, { refuses: LIMIT, away: SHORT });
+      await env.advance(61 * MIN);
+      env.store.noteChannelAlive();
+      const p = await env.store.openPermission({ requestId: 'abcde', tool: 'Bash', description: 'Invented', inputPreview: JSON.stringify({ command: READ }), relayedAt: env.clock.t }, { nobodyHere: () => true });
+      assert.equal(p.away, true);
+      await env.status();
+      if (back) {
+        env.store.setPermissionHold(LIMIT, { refuses: LIMIT, away: SHORT });
+        assert.equal(p.away, false);
+        assert.deepEqual(await env.pushes(), [], 'its redraw does not end the wait');
+      }
+      env.report(READ);
+      assert.deepEqual(await env.pushes(), []);
+      wait = 0;
+      env.who = () => ({ own: false, run: 'Builder' });
+      assert.equal(env.lines.refresh(), 1);
+      const got = await env.pushes();
+      assert.equal(got.length, 1);
+      assert.match(got[0].notification.body, /^Only reads\. Only Builder waits on it until \d+:\d\d [ap]m\.$/);
+      assert.equal(got[0].notification.body, env.lines.pushBody());
+      assert.equal(env.store.publicPermission(p).refusesAt - p.relayedAt, back ? LIMIT : SHORT);
+      env.who = () => null;
+      env.lines.refresh();
+      if (!back) env.store.setPermissionHold(LIMIT, { refuses: LIMIT, away: SHORT });
+      await env.advance(MIN);
+      assert.equal((await env.pushes()).length, 1, 'one notification a card');
+    } finally { await env.close(); }
+  }
+});
+
+test('a landing card: the push waits for its text and its name, once, and says what it is and who waits', async () => {
+  let wait = 500;
+  const env = await setup({ askerWait: () => wait, names: true });
+  try {
+    const LAND = `${HOME}/Projects/jarvis/bin/commit-check-card ${HOME}/Projects/app --commit 'Invented words' --tree ${'0'.repeat(40)} --land main`;
+    await env.open('abcde', { command: LAND });
+    await env.status();
+    wait = 0;
+    env.who = () => ({ own: true });
+    assert.equal(env.lines.refresh(), 1);
+    assert.deepEqual(await env.pushes(), [], 'the name alone does not send it');
+    assert.equal(env.report(LAND), 'kept');
+    assert.deepEqual((await env.pushes()).map(p => p.notification.body), ['Lands and pushes a commit. Jarvis waits until you answer.']);
+    await env.advance(EXACT_WINDOW_AFTER_MS + APPROVAL_REPEAT_MS);
+    assert.equal((await env.pushes()).length, 1);
+  } finally { await env.close(); }
+});
+
+test('who asked is a label: with it, without it or with a wrong one, the card asks the same, offers the same and takes the same answer', async () => {
+  const seen = [];
+  for (const who of [null, { own: true }, { own: false, run: 'Builder' }, { own: false, run: null }]) {
+    const env = await setup({ who: () => who });
+    try {
+      env.report(READ);
+      await env.open('abcde', { command: READ });
+      const { line, messageId: _messageId, ...rest } = (await env.status()).openPermission;
+      seen.push({ rest, shown: env.shown('abcde'), kind: line.kind });
+      assert.equal((await env.tap('abcde', 'allow')).status, 200);
+      assert.equal(env.store.permission('abcde').state, 'allowed');
+    } finally { await env.close(); }
+  }
+  for (const s of seen.slice(1)) assert.deepEqual(s, seen[0]);
+});
+
 test('while the rule is on, the push and the line say when the card refuses itself, and while it is off neither names a time', async () => {
   const env = await setup();
   try {
@@ -370,7 +486,7 @@ test('whose card: the lead\'s own only when no subagent may be it too, a subagen
 test('server.mjs joins the parts: the routes and the push get the lines, a card\'s end is logged, and the restart sign is this service\'s own label', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
   assert.match(src, /cardLines = createCardLines\(\{\s*store: chatStore, lead: LEAD_NAME,/);
-  assert.match(src, /who: p => whoNow\(cardWaits\(\[p\], \{ threadsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null, leadName: LEAD_NAME, typeOf: [^\n]*, rosterName \}\)\[0\], \{ kindOf: \(\) => cardRunKind\(p\) \}\),/);
+  assert.match(src, /who: p => cardAsker\.whose\(p, answeredElsewhere\?\.refsOf\(p\.requestId\) \?\? null, whoNow\(cardWaits\(\[p\], \{ threadsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null, leadName: LEAD_NAME, typeOf: [^\n]*, rosterName \}\)\[0\], \{ kindOf: \(\) => cardRunKind\(p\) \}\)\),/);
   assert.match(src, /going: \(\) => goingNow\(cache\.get\('sessions', Date\.now\(\)\), \{ mayHide: sessionsMayHideRun \}\),/);
   assert.match(src, /exactMode: \(\) => approvals\.bashMode === 'exact' && approvals\.serverMode\(\) !== 'off',/);
   assert.match(src, /ownLabel: process\.ppid === 1 \? process\.env\.XPC_SERVICE_NAME \?\? null : null\s*\}\);/);

@@ -15,7 +15,7 @@ Before bed's line on the day's approval cards now says who asked and for what, h
 
 **Open**
 
-- **The asker, from a card's first second.** The `PermissionRequest` hook is handed `agent_id` for a subagent. Neither the exact-command hook nor any other live entry passes it on; `deploy/add-needs-you-matching.py` (never applied) would. With it the "isn't known" part goes, and so does the same gap in the For row and the first notification.
+- **The asker, from a card's first second:** a build of its own, with no change to a hook: [2026-12-30-who-asked-from-the-first-second.md](2026-12-30-who-asked-from-the-first-second.md).
 - **The weekly event** (the three pairs of who and what that asked most) waits for the build that is in `events.mjs` first. The rows for it are in `card-count.json`.
 - **A quiet evening shows no line,** since Before bed only comes up when something could stop the night. The time is still in Used it all?'s days.
 

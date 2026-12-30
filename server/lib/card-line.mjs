@@ -826,10 +826,10 @@ export function endLine(p, line, now) {
 
 // A card that ended, for the day's count by who and what (lib/card-count.mjs): { who, run, family,
 // end, minutes }, fixed words, a roster name and a number.
-// - Who asked: what is known as it ends, else what its line last said. A sessions pass finds
-//   the asker, once a minute, by the card's open call; a card answered before the next one has
-//   none, and once its call has run no later pass can tell it from another thread's. So it is
-//   `unknown`, and never guessed from what the card asks.
+// - Who asked: what is known as it ends, else what its line last said. The lead's prompt hook
+//   says it as the card opens (lib/card-asker.mjs), and a sessions pass finds it, once a minute,
+//   by the card's open call. A card with neither is `unknown`, since once its call has run no
+//   later pass can tell it from another thread's; it is never guessed from what the card asks.
 // - How long it stood: whole minutes from its relay to its answer, or to the time the channel
 //   refuses it when nobody answered. None for one answered elsewhere: it closes here only once
 //   its call has run, so when it was answered is not known; nor for one that just closed.
@@ -850,7 +850,8 @@ export function askOf(p, line, who, lead, now) {
 //   pushBody()    the approval push's words for the cards open now, or null (the old line)
 //   pushWait(p)   how long a new card's push may wait for the hook's exact text: only a
 //                 Bash card that has none yet, and never past the moment after which no
-//                 report can still be this card's (EXACT_WINDOW_AFTER_MS from its relay)
+//                 report can still be this card's (EXACT_WINDOW_AFTER_MS from its relay);
+//                 and for who asked (`askerWait(p)`: lib/card-asker.mjs, half a second at most)
 //   refresh()     after a sessions pass: every open card whose line changed since a page
 //                 last got it is sent again (a redraw: no second push)
 //   ended(p)      the log line, once
@@ -860,7 +861,7 @@ export function askOf(p, line, who, lead, now) {
 // as before), `home` the folder `~/` stands for, `agentName(type)` the roster name of the
 // agent whose key is exactly `type`, or null; `counted(key, card)` is told each card's kind once,
 // as it ends, and who asked for what (askOf; the day's count: lib/card-count.mjs).
-export function createCardLines({ store = null, lead = null, who = () => null, going = () => null, exactMode = () => false, ownLabel = null, names = () => false, home = null, agentName = () => null, counted = null, now = () => Date.now(), log = console.log } = {}) {
+export function createCardLines({ store = null, lead = null, who = () => null, going = () => null, exactMode = () => false, ownLabel = null, names = () => false, home = null, agentName = () => null, counted = null, askerWait = () => 0, now = () => Date.now(), log = console.log } = {}) {
   const told = new Map();   // card -> the line a page last got, as JSON
   const said = new Set();   // the cards whose end is logged
   const idOf = p => `${p.requestId}:${p.relayedAt}`;
@@ -888,6 +889,11 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
     if (told.size > 600) told.delete(told.keys().next().value);
     return line;
   }
+  const textWait = p => {
+    if (p.tool !== 'Bash' || typeof p.exact === 'string' || p.exactSettled === true || safe(exactMode) !== true) return 0;
+    if (markerReasons(p.inputPreview).length > 0 || !Number.isFinite(p.relayedAt)) return 0;
+    return Math.max(0, Math.min(EXACT_WINDOW_AFTER_MS, p.relayedAt + EXACT_WINDOW_AFTER_MS - now()));
+  };
   return {
     lineOf,
     kindOf,
@@ -898,9 +904,7 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
       return pushWords(open.map(p => { const l = build(p); return { ...l, refusesAt: safe(() => store.publicPermission(p).refusesAt) ?? null }; }), at, { lead: leadName });
     },
     pushWait(p) {
-      if (!isObject(p) || p.tool !== 'Bash' || typeof p.exact === 'string' || p.exactSettled === true || safe(exactMode) !== true) return 0;
-      if (markerReasons(p.inputPreview).length > 0 || !Number.isFinite(p.relayedAt)) return 0;
-      return Math.max(0, Math.min(EXACT_WINDOW_AFTER_MS, p.relayedAt + EXACT_WINDOW_AFTER_MS - now()));
+      return isObject(p) ? Math.max(textWait(p), safe(askerWait, p) ?? 0) : 0;
     },
     refresh() {
       let n = 0;
