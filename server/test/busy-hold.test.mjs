@@ -361,7 +361,7 @@ function rig({ is = 'open', at = T0 - 60e3, other = true, hold = {}, since = T0 
   c.reader = { look: async asked => { c.looks += 1; c.asked = asked; return typeof c.reading === 'function' ? c.reading() : c.reading; } };
   c.hold = createBusyHold({
     reader: c.reader, off: () => c.off, now: () => c.t, mono: () => c.k, setTimer: c.setTimer, clearTimer: x => c.timers.delete(x), log: l => c.logs.push(l),
-    limit: () => c.limit, lately: t => c.all.filter(m => m.from === 'jeff' && m.kind === 'chat' && m.at >= t),
+    limit: () => c.limit, lately: t => c.all.filter(m => m.from === 'jeff' && m.at >= t),
     onChange: () => c.shown.push(c.hold.held()), sent: (m, how) => { c.why.push([m.id, how.why]); c.how[m.id] = how; }, ...hold
   });
   c.line = c.hold.open({ since, goes: m => m.kind === 'verdict' || m.kind === 'stop' || (m.kind === 'event' && m.dead !== true) || (m.kind === 'chat' && m.from === 'jeff'), deliver: (m, { waited, more }) => { c.out.push([m.id, waited]); if (more > 0) c.more[m.id] = more; } });
@@ -676,7 +676,7 @@ test('H2: once he was handed any message of his, a take-back waits nowhere for t
     c.opens(true);
     await c.pass(60e3);
     await c.say('back', { text: 'no, leave it' });
-    assert.deepEqual(c.why.at(-1), ['back', 'hisTurn'], text);
+    assert.deepEqual(c.why.at(-1), ['back', 'lately'], text);
     await c.ok('second');
     await c.pass(60e3);
     assert.equal(c.ids().length, 2, 'another OK waits for its own turn all the same');
@@ -712,6 +712,46 @@ test('H2: once he was handed any message of his, a take-back waits nowhere for t
   await f.say('a');
   assert.deepEqual(f.ids(), ['a']);
   assert.equal(f.logs.length, 1);
+});
+
+test('M1: his answer to a card, allow or deny, and his stop by Face ID count like a message of his for twenty minutes', async () => {
+  const did = { allow: { kind: 'verdict', text: 'allow' }, deny: { kind: 'verdict', text: 'deny' }, stop: { kind: 'stop', text: 'Stop the run: ship the ferns' } };
+  for (const [name, m] of Object.entries(did)) for (const [ms, ids] of [[LATELY_MS, ['did', 'back']], [LATELY_MS + 1, ['did']]]) {
+    const c = rig();
+    await c.say('did', m);
+    await c.pass(ms);
+    await c.say('back', { text: 'no, leave it' });
+    assert.deepEqual(c.ids(), ids, `${name}, ${ms}`);
+    if (ids.length === 2) assert.deepEqual(c.how.back, { why: 'lately', waited: false, ok: false });
+  }
+  // The stop's own words are the server's: no OK that says which has anything to change there.
+  assert.equal(mayBeOk(did.stop), true);
+  const d = rig();
+  await d.say('did', did.stop);
+  await d.pass(60e3);
+  await d.ok('which', 'b');
+  await d.pass(60e3);
+  assert.deepEqual(d.ids(), ['did'], 'it waits for a turn of its own');
+});
+
+test('M1: the store gives what he did since a time: messages, answers to cards and stops, and nobody else\'s', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'busy-did-'));
+  let t = T0;
+  const store = createChatStore({ dir, now: () => t });
+  try {
+    await store.load();
+    await store.append({ from: 'jeff', text: 'too early' });
+    t += 1000;
+    for (const id of ['abcde', 'fghij']) await store.openPermission({ requestId: id, tool: 'Bash', description: 'water the ferns', inputPreview: '{}', relayedAt: t });
+    assert.equal((await store.answerPermission('abcde', 'allow', 'a tablet')).ok, true);
+    assert.equal((await store.answerPermission('fghij', 'deny', 'a tablet')).ok, true);
+    await store.append({ from: 'jeff', kind: 'stop', text: 'stop', device: 'a tablet' });
+    await store.append({ from: 'jeff', text: 'no, leave it' });
+    await store.append({ from: 'jarvis', text: 'done' });
+    await store.append({ from: 'system', kind: 'event', text: 'a run ended' });
+    assert.deepEqual(store.ownerDidSince(T0 + 1000).map(m => [m.kind, m.text]), [['verdict', 'allow'], ['verdict', 'deny'], ['stop', 'stop'], ['chat', 'no, leave it']]);
+    assert.deepEqual(store.ownerSince(T0 + 1000).map(m => m.text), ['no, leave it'], 'the chat alone, for the one-screen rule');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('H2: a take-back behind two OKs, one of them handed over, takes the other with it', async () => {
@@ -755,7 +795,7 @@ test('H2: an OK that says which waits by itself, and behind another OK goes at o
       await c.pass(30e3);
       await c.ok('two', text);
       assert.deepEqual(c.ids(), ['one', 'two'], `${first}, then ${text}, ${other ? 'in a report\'s turn' : 'in its own turn'}`);
-      assert.deepEqual(c.how.two, { why: 'hisTurn', waited: false, ok: true });
+      assert.deepEqual(c.how.two, { why: other ? 'lately' : 'hisTurn', waited: false, ok: true });
     }
     // Behind one that waits itself: both together.
     const both = rig();
@@ -1073,7 +1113,7 @@ async function world({ rows = [prompt(Date.now())] } = {}) {
   w.store = createChatStore({ dir: join(dir, 'chat'), now });
   await w.store.load();
   w.make = () => {
-    w.hold = createBusyHold({ reader: createTurnReader({ leads: () => [{ sessionId: 'lead-1', mains: [file] }] }), now, mono: () => performance.now() + w.ahead, lately: t => w.store.ownerSince(t), sent: (m, how) => w.sent.push([m.text, how.why]), log: () => {} });
+    w.hold = createBusyHold({ reader: createTurnReader({ leads: () => [{ sessionId: 'lead-1', mains: [file] }] }), now, mono: () => performance.now() + w.ahead, lately: t => w.store.ownerDidSince(t), sent: (m, how) => w.sent.push([m.text, how.why]), log: () => {} });
     w.router = createSocketRouter({ store: w.store, now, log: () => {}, pingMs: 60e3, busy: w.hold, verifyRestart: async () => ({ ok: true }) });
   };
   w.make();
@@ -1321,7 +1361,7 @@ test('server.mjs reads the lead\'s own files, hears his hooks\' end, and has the
   assert.ok(src.includes('off: killSwitch(join(stateDir, BUSY_HOLD_KILL_FILE), { name: BUSY_HOLD_KILL_FILE }),'));
   assert.match(src, /createSocketRouter\(\{ store: chatStore,[^\n]* busy: busyHold,/);
   assert.ok(src.includes('limit: () => (chat?.oldPageOpen() === false ? HOLD_MAX_MS : OLD_PAGE_MAX_MS),'), 'M1');
-  assert.ok(src.includes('lately: t => chatStore.ownerSince(t),'), 'H2');
+  assert.ok(src.includes('lately: t => chatStore.ownerDidSince(t),'), 'M1');
   assert.match(src, /\n {2}void busyHold\.check\(\);\n {2}setInterval\(\(\) => void busyHold\.check\(\), 60e3\)\.unref\(\);/, 'L4');
 });
 

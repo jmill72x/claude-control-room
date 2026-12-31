@@ -1,4 +1,4 @@
-# A take-back never waits, whatever it takes back (built 2026-12-30, staged, not committed; needs a restart, no web build)
+# For twenty minutes after anything of his, a take-back doesn't wait (built 2026-12-30; needs a restart, no web build)
 
 It finishes [a message sent while Jarvis is busy](2026-12-30-a-message-while-he-is-busy.md). There a "no" went at once for twenty minutes after something like an OK, by a list of words. "Publish it", "send it", "sounds good" and a typed stop were not on the list, so a "no, not that page" sent in the turn of a run's report could wait up to four minutes while the page went out. How it works now: [The chat](../readme/the-chat-with-the-lead-agent.md), "A message sent while Jarvis is busy".
 
@@ -22,14 +22,21 @@ It finishes [a message sent while Jarvis is busy](2026-12-30-a-message-while-he-
 
 Take-backs held five seconds or more behind something he had been handed: 14 of 190 before, none now.
 
+**The second part, the same day: a go need not be typed.** An answer to an approval card (allow or deny) and a stop by Face ID now count like a message of his, by a store call of its own (`ownerDidSince`); no words are asked. In the count, "soon after something else of his" is no longer mixed with "during a turn of his own", and "of these no OK" says how many that waited were no plain OK ("-" on a day from before). A server from before this part sets the count's file aside once it holds the new reason, and starts again.
+
 **Known and left**
 
+- After his go, by how he gave it, as it stands after the second part:
+  - Allow on a card, or Deny: a "no" goes at once for twenty minutes. Closed.
+  - A stop by Face ID: the same. Closed.
+  - A go older than twenty minutes, however he gave it: open. In a turn that something else began, a "no" can wait up to four minutes. The twenty minutes run from his go, not from the end of what it started.
+- A go typed in the terminal or in Discord is not on file here, so it doesn't count.
 - Words sent behind a C&P that waits still take it along, now also after "how is it going". Nothing may overtake, so the C&P arrives mid-step and does not count.
 - "C&P. No hedge" waits as before when what came before it was no OK by the words ("publish it").
 - "C&P" beside a take-back in words of no list waits as before. That is the other open point of the review, to be decided by the count.
 - One of his that a stream dropped before handing it over counts as handed. Then more goes at once, not less.
 - Digits for letters ("fo11ows") in a copied line are not seen. The server's own lines always stand first.
 
-**Next:** in the two weeks' look at `node server/handed-over.mjs`, "during a turn of his own" now also holds these.
+**Next:** in the two weeks' look at `node server/handed-over.mjs`, read "of these no OK" first: near none, and the older go can stay open.
 
 **Checked:** the server suite (names of the failures compared with the commit it stands on), breakages of each rule, the real `server.mjs` on a scratch port with a pretend channel, an invented session file and two pages, the same run on the build before. **Not checked:** the released channel with a real session, a phone.

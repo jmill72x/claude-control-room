@@ -11,6 +11,8 @@
 //   own, midStep   how it arrived
 //   notSeen        no row named it within LOOK_FOR_MS (a session the file is not known of, a restart)
 //   waited         how many of the day's were held at all
+//   waitedNoOk     of waited, the ones that were no plain OK: a "no" among them is what must not wait. Not
+//                  there on a day from before it was counted
 //   okOwn, okMid   of own and midStep, the ones that were plainly an OK (lib/ok-words.mjs): the ones that
 //                  counted the first time, and the ones he had to send again
 //   why            for the ones that arrived mid-step, why they had gone when they did (WHYS)
@@ -27,13 +29,13 @@ export const LOOKED_FOR_MAX = 50;
 // This many in a row that no row names, and the log says so, once until one is found: the same kinds of row
 // say what began a turn (lib/busy-hold.mjs, beganByOther), so a Claude Code that writes them otherwise shows here.
 export const MISSED_SAY = 5;
-export const WHYS = Object.freeze(['atOnce', 'hisTurn', 'turnEnd', 'together', 'limit', 'passed', 'unread', 'catchUp']);
+export const WHYS = Object.freeze(['atOnce', 'hisTurn', 'lately', 'turnEnd', 'together', 'limit', 'passed', 'unread', 'catchUp']);
 const NUMBERS = Object.freeze(['own', 'midStep', 'notSeen', 'waited', 'okOwn', 'okMid']);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isCount = n => Number.isSafeInteger(n) && n >= 0;
-const newDay = () => ({ ...Object.fromEntries(NUMBERS.map(k => [k, 0])), why: {} });
-const isDay = d => isObject(d) && NUMBERS.every(k => isCount(d[k])) && isObject(d.why) && Object.entries(d.why).every(([k, n]) => WHYS.includes(k) && isCount(n));
+const newDay = () => ({ ...Object.fromEntries(NUMBERS.map(k => [k, 0])), waitedNoOk: 0, why: {} });
+const isDay = d => isObject(d) && NUMBERS.every(k => isCount(d[k])) && (d.waitedNoOk === undefined || isCount(d.waitedNoOk)) && isObject(d.why) && Object.entries(d.why).every(([k, n]) => WHYS.includes(k) && isCount(n));
 export const validDays = raw => isObject(raw) && raw.v === 1 && isObject(raw.days) && Object.entries(raw.days).every(([k, d]) => DAY.test(k) && isDay(d));
 
 // `store` is createReminderFile's (lib/reminders.mjs). `look()` reads the session file on
@@ -88,7 +90,7 @@ export function createHandedCount({ store, look = () => null, now = () => Date.n
     // One of his messages has gone to the lead's channel (createBusyHold's `sent`).
     sent(m, { why, waited = false, ok = false } = {}) {
       const at = now();
-      if (waited) add(at, d => { d.waited += 1; });
+      if (waited) add(at, d => { d.waited += 1; if (!ok) d.waitedNoOk = (d.waitedNoOk ?? 0) + 1; });
       open.delete(m.id);
       open.set(m.id, { at, why: WHYS.includes(why) ? why : 'atOnce', ok });
       if (open.size > LOOKED_FOR_MAX) close(open.keys().next().value, 'notSeen');
@@ -103,16 +105,16 @@ export function createHandedCount({ store, look = () => null, now = () => Date.n
 }
 
 // The table `node server/handed-over.mjs` prints, newest day last.
-const WHY_WORDS = { atOnce: 'sent at once', hisTurn: 'during a turn of his own', turnEnd: 'the next turn had begun', together: 'right behind another', limit: 'had waited its longest', passed: 'let go for a stop, a card or an event', unread: 'the reading was lost', catchUp: 'after a restart' };
+const WHY_WORDS = { atOnce: 'sent at once', hisTurn: 'during a turn of his own', lately: 'soon after something else of his', turnEnd: 'the next turn had begun', together: 'right behind another', limit: 'had waited its longest', passed: 'let go for a stop, a card or an event', unread: 'the reading was lost', catchUp: 'after a restart' };
 export function handedTable(days, last = 14) {
   const rows = Object.entries(days).slice(-last);
   if (rows.length === 0) return 'No message of his has been counted yet.';
   const cell = (v, n) => String(v).padStart(n);
   return [
-    `${'day'.padEnd(10)}  own turn  mid-step  not seen  held first  OKs: own/mid`,
+    `${'day'.padEnd(10)}  own turn  mid-step  not seen  held first  of these no OK  OKs: own/mid`,
     ...rows.map(([day, d]) => {
       const why = WHYS.filter(k => d.why[k] > 0).map(k => `${d.why[k]} ${WHY_WORDS[k]}`).join(', ');
-      return `${day}  ${cell(d.own, 8)}  ${cell(d.midStep, 8)}  ${cell(d.notSeen, 8)}  ${cell(d.waited, 10)}  ${cell(`${d.okOwn}/${d.okMid}`, 12)}${why ? `   mid-step: ${why}` : ''}`;
+      return `${day}  ${cell(d.own, 8)}  ${cell(d.midStep, 8)}  ${cell(d.notSeen, 8)}  ${cell(d.waited, 10)}  ${cell(d.waitedNoOk ?? '-', 14)}  ${cell(`${d.okOwn}/${d.okMid}`, 12)}${why ? `   mid-step: ${why}` : ''}`;
     })
   ].join('\n');
 }

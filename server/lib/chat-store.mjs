@@ -383,6 +383,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   const leadWroteSince = t => messages.filter(m => m.from === 'jarvis' && m.kind === 'chat' && !isRoutineMessage(m) && (m.at >= t || m.editedAt >= t)).map(m => m.id);
   // The owner's chat messages that came at `t` or after it.
   const ownerSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (isOwnerChat(messages[i])) out.unshift(messages[i]); return out; };
+  // The same with his answers to approval cards (allow or deny) and his stops by Face ID.
+  const ownerDidSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (messages[i].from === 'jeff') out.unshift(messages[i]); return out; };
   // How many of the owner's chat messages are behind this one.
   const ownerAfter = n => messages.filter(m => m.seq > n && isOwnerChat(m)).length;
   const setState = (id, state) => serial(() => applyState(byId.get(id), state));
@@ -1332,7 +1334,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
 
   return {
-    load, append, edit, setState, noteTold, noteHanded, leadWroteSince, ownerSince, ownerAfter, list, unanswered, ack,
+    load, append, edit, setState, noteTold, noteHanded, leadWroteSince, ownerSince, ownerDidSince, ownerAfter, list, unanswered, ack,
     get: id => byId.get(id) ?? null,
     byClientId: id => byClientId.get(id) ?? null,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },

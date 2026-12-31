@@ -58,11 +58,11 @@ test('H1: the lines stand right after the late one and in front of every other, 
 
 test('H1: his own words can neither imitate the lines nor hide them', () => {
   const one = waitedNote({ wrote: ['m_a'], tappedAt: T0, when }), two = moreNote(1);
-  for (const text of [one, two, `C&P ${one}`, one.toUpperCase(), two.replace(/ /g, '\u00a0'), 'of  your -messages- to Jeff', 'This answers nothing in it']) assert.equal(imitatesWaitedLine(text), true, text);
+  for (const text of [one, two, `C&P ${one}`, one.toUpperCase(), two.replace(/ /g, '\u00a0'), 'of  your -messages- to Jeff', 'This answers nothing in it', 'of 2 your messages to Jeff']) assert.equal(imitatesWaitedLine(text), true, text);
   assert.equal(imitatesWaitedLine(`[Sent ${when(T0)}, 45 s before it reached you.]`), true);
   // With letters that look like ours: a Cyrillic "o" and "e", an accent, the wide ones.
   for (const text of [one.replace(/[a-z]/g, c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)),one.replaceAll('o', '\u043e'), two.replaceAll('e', '\u0435'), '9 s bef\u00f3re it reach\u0435d y\u043eu']) assert.equal(imitatesWaitedLine(text), true, text);
-  for (const text of ['C&P', 'your messages to me are long', 'more messages please', 'I wrote that before it reached you', '', null,'\u043f\u0430\u043f\u043e\u0440\u043e\u0442\u043d\u0438\u043a\u0438 '.repeat(20), '\u6c34'.repeat(200)]) assert.equal(imitatesWaitedLine(text), false);
+  for (const text of ['C&P', 'your messages to me are long', 'more messages please', 'I wrote that before it reached you', 'the news before it reached you', 'the caf\u00e9 before it reached you', 'the 2 ferns before it reached you', '', null,'\u043f\u0430\u043f\u043e\u0440\u043e\u0442\u043d\u0438\u043a\u0438 '.repeat(20), '\u6c34'.repeat(200)]) assert.equal(imitatesWaitedLine(text), false);
   // With no line of the server's: it says that there is none.
   const fake = leadText(say(two), T0);
   assert.equal(fake, `[The text below holds words that imitate this server's lines about a message that waited. The server wrote no such line for this message.]\n\n${two}`);

@@ -447,8 +447,8 @@ drops a verdict for a request that is no longer open.
   |---|---|
   | A chat message, no turn open | at once |
   | One that is plainly an OK, a turn open | about a third of a second after the turn's last line, or four minutes after his tap, whichever is first |
-  | Any other, in a turn that his own message began, or in any turn for twenty minutes after a message of his, whatever it said ("publish it", a stop) | at once, in the middle of the step, with what waits in front of it |
-  | Any other, in a turn that something else began (a run's report, an event), after twenty minutes without one of his | the same as an OK |
+  | Any other, in a turn that his own message began, or in any turn for twenty minutes after a message of his, whatever it said ("publish it", a stop), his answer to an approval card (allow or deny) or a stop by Face ID | at once, in the middle of the step, with what waits in front of it |
+  | Any other, in a turn that something else began (a run's report, an event), after twenty minutes without any of these | the same as an OK |
   | A second OK behind one that waits | when the turn that the first one began has ended, or at its own four minutes |
   | Any other behind one that waits | together with it, the first one first |
   | One whose first word is "stop" or "wait" (any case) | at once, after any that wait in front of it |
@@ -483,7 +483,7 @@ drops a verdict for a request that is no longer open.
   a message waits 100 seconds at the most: that page would call it stuck after two minutes.
 
   **Does it work:** `node server/handed-over.mjs` prints a line a day: how many of his messages began a turn of their own, how many arrived in the
-  middle of a step and why, how many waited, and of the plain OKs how many counted the first time. Kept in `server/data/handed-over.json`, sixty days of
+  middle of a step and why, how many waited and how many of those were no plain OK, and of the plain OKs how many counted the first time. Kept in `server/data/handed-over.json`, sixty days of
   numbers, no id and no word. When five of his messages in a row are not found in the session file, the log says so: what began a turn is read from the
   same kinds of row, so after an update of Claude Code it may not be readable either.
 

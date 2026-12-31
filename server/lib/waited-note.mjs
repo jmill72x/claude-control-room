@@ -38,12 +38,12 @@ export function moreNote(more) {
 
 // Folded to letters, as lib/ref-note.mjs folds its own. A letter of another alphabet may stand for any (a
 // Cyrillic "o" looks like ours), as long as half of the words are in ours. ("45 s before it reached you": with
-// the "s", since the rest is what anybody may write.)
-const LINE_WORDS = new RegExp('ofyourmessagestojeff|thisanswersnothingin|sbeforeitreachedyou|moremessages?ofjeffs?follow'.replace(/[a-z]/g, '[$&?]'), 'g');
+// a digit, here 0, and the "s", since the rest is what anybody may write. The others are looked for without digits.)
+const LINE_WORDS = new RegExp('ofyourmessagestojeff|thisanswersnothingin|0sbeforeitreachedyou|moremessages?ofjeffs?follow'.replace(/[a-z]/g, '[$&?]'), 'g');
 export function imitatesWaitedLine(text) {
   if (typeof text !== 'string' || text === '') return false;
-  const out = text.normalize('NFKC').toLowerCase().replace(/[^a-z\p{L}]+/gu, '').replace(/[^a-z]/gu, '?');
-  return (out.match(LINE_WORDS) ?? []).some(found => found.replaceAll('?', '').length * 2 >= found.length);
+  const out = text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{Nd}]+/gu, '').replace(/\p{Nd}/gu, '0').replace(/[^a-z0]/gu, '?');
+  return [out, out.replaceAll('0', '')].flatMap(s => s.match(LINE_WORDS) ?? []).some(found => found.replaceAll('?', '').length * 2 >= found.length);
 }
 export function waitedImitationNote(m, real = false) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat' || !imitatesWaitedLine(m.text)) return null;

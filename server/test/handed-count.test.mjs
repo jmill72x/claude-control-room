@@ -11,7 +11,7 @@ import { createReminderFile } from '../lib/reminders.mjs';
 import { createHandedCount, handedTable, validDays, DAYS_KEPT, HANDED_FILE_MAX_BYTES, LOOK_FOR_MS, LOOKED_FOR_MAX, MISSED_SAY, WHYS } from '../lib/handed-count.mjs';
 
 const T0 = new Date(2026, 11, 30, 9, 0).getTime();
-const day = { own: 0, midStep: 0, notSeen: 0, waited: 0, okOwn: 0, okMid: 0, why: {} };
+const day = { own: 0, midStep: 0, notSeen: 0, waited: 0, okOwn: 0, okMid: 0, waitedNoOk: 0, why: {} };
 const atOnce = { why: 'atOnce', waited: false, ok: false };
 
 async function rig() {
@@ -42,11 +42,31 @@ test('each message is counted once, by how it arrived, and one mid-step by why i
     c.count.saw('b', 'midStep');
     c.count.saw('d', 'midStep');
     c.count.saw('nobody', 'own');
-    assert.deepEqual(c.count.view(), { '2026-12-30': { own: 2, midStep: 1, notSeen: 0, waited: 2, okOwn: 1, okMid: 1, why: { limit: 1 } } });
+    assert.deepEqual(c.count.view(), { '2026-12-30': { own: 2, midStep: 1, notSeen: 0, waited: 2, okOwn: 1, okMid: 1, waitedNoOk: 0, why: { limit: 1 } } });
     assert.equal(c.tick, null, 'nothing left to look for');
     await c.count.settled();
     await c.make();
     assert.equal(c.count.view()['2026-12-30'].own, 2, 'kept over a restart');
+  } finally { await c.done(); }
+});
+
+test('L4: one that waited and was no plain OK is counted by itself, and a day saved before that still reads and counts on', async () => {
+  const c = await rig();
+  try {
+    const { waitedNoOk, ...old } = { ...day, waited: 3, why: { hisTurn: 1 } };
+    await writeFile(c.path, JSON.stringify({ v: 1, days: { '2026-12-29': old, '2026-12-30': old } }));
+    await c.make();
+    assert.deepEqual(c.logs, []);
+    c.count.sent({ id: 'a' }, { why: 'turnEnd', waited: true, ok: true });
+    assert.deepEqual(c.count.view()['2026-12-30'], { ...old, waited: 4 }, 'an OK is none');
+    c.count.sent({ id: 'b' }, { why: 'lately', waited: false, ok: false });
+    c.count.sent({ id: 'd' }, { why: 'limit', waited: true, ok: false });
+    c.count.saw('b', 'midStep');
+    assert.deepEqual(c.count.view()['2026-12-30'], { ...old, waited: 5, waitedNoOk: 1, midStep: 1, why: { hisTurn: 1, lately: 1 } });
+    const [, before, now] = handedTable(c.count.view()).split('\n');
+    assert.match(before, /^2026-12-29 .* 3 +- +0\/0/, 'not counted is not none');
+    assert.match(now, / 5 +1 +0\/0 +mid-step: 1 during a turn of his own, 1 soon after something else of his$/);
+    assert.equal(validDays({ v: 1, days: { '2026-12-30': { ...day, waitedNoOk: 'one' } } }), false);
   } finally { await c.done(); }
 });
 
@@ -137,7 +157,7 @@ test('the command prints a line a day, own turn against mid-step', async () => {
     await c.count.settled();
     const { code, out } = await run(c.path);
     assert.equal(code, 0);
-    assert.equal(out, 'day         own turn  mid-step  not seen  held first  OKs: own/mid\n2026-12-30         2         1         0           2           2/1   mid-step: 1 had waited its longest\n');
+    assert.equal(out, 'day         own turn  mid-step  not seen  held first  of these no OK  OKs: own/mid\n2026-12-30         2         1         0           2               0           2/1   mid-step: 1 had waited its longest\n');
     assert.equal(handedTable({}), 'No message of his has been counted yet.');
     const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`2026-12-${String(i + 1).padStart(2, '0')}`, day]));
     assert.equal(handedTable(many).split('\n').length, 15);

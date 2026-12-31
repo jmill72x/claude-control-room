@@ -8,7 +8,7 @@
 //
 //   waits            one that is plainly an OK (lib/ok-words.mjs), in any turn; any other of the owner's
 //                    chat messages only in a turn that something else began (a report, an event), and
-//                    when he was handed none in the last LATELY_MS. In their order
+//                    when nothing of his reached him in the last LATELY_MS. In their order
 //   never waits      one whose first word is "stop" or "wait"; an approval card's answer; a stop by Face
 //                    ID; an event; anything a stream sends as it catches up. What waits in front of one
 //                    of these goes first, right then: the channel drops a line whose number is below one
@@ -21,9 +21,9 @@
 //   plain OKs ever stay behind, each for a turn of its own.
 // - One that more of his follow in the same go says so to the lead (lib/waited-note.mjs, moreNote): he
 //   does nothing that needs an OK before he has read them.
-// - For LATELY_MS after any message of his, a "stop" too, only plain OKs wait, whoever began the turn: what
-//   it let start may go on in the turn after its own. Its words are not asked: "publish it" starts as much
-//   as a C&P does.
+// - For LATELY_MS after any message of his, a "stop" too, his answer to an approval card or his stop by
+//   Face ID, only plain OKs wait, whoever began the turn: what it let start may go on in the turn after its
+//   own. Its words are not asked: "publish it" starts as much as a C&P does.
 // - Within LATELY_MS of one that may be an OK, an OK that may change that one (it says which, or a line of
 //   it begins as a take-back does) is no plain one. Here the words are asked, or a "b" or a "C&P 2" that
 //   answers a question of a minute ago would never wait.
@@ -251,12 +251,13 @@ const STOP_WORD = /^[^\p{L}\p{N}]*(?:stop|wait)(?![\p{L}\p{N}])/iu;
 export const isTypedStop = m => typeof m?.text === 'string' && STOP_WORD.test(m.text);
 
 // `reader` is createTurnReader's. `off()` true: every message goes at once. `limit()`: how long one may
-// wait now, at most HOLD_MAX_MS. `lately(t)`: his messages that reached the server since `t` (the
-// store's). `onChange()` hears when the messages the page is told of (`held()`) change; `sent(m, { why,
+// wait now, at most HOLD_MAX_MS. `lately(t)`: what of his reached the server since `t`, his
+// answers to cards and his stops by Face ID too (the store's ownerDidSince). `onChange()` hears when the messages the page is told of (`held()`) change; `sent(m, { why,
 // waited, ok })` as each message of his has gone: whether it waited, whether it is plainly an OK, and
 // `why` it went then:
 //   'atOnce'    no turn was open, or no reading
-//   'hisTurn'   a turn that his own message began was open, or he was handed another one lately
+//   'hisTurn'   a turn that his own message began was open
+//   'lately'    something else began the turn, and the lead may still be acting on something of his
 //   'turnEnd'   it waited, and the turn ended
 //   'together'  it went right behind one before it
 //   'limit'     it waited as long as one may
@@ -318,7 +319,7 @@ export function createBusyHold({
       let more = all.filter(e => e.his).length;
       all.forEach((e, i) => {
         if (e.his) more -= 1;
-        go(e, i > 0 && why === 'turnEnd' ? 'together' : e.waited || why === 'hisTurn' ? why : 'atOnce', more);
+        go(e, i > 0 && why === 'turnEnd' ? 'together' : e.waited || why === 'hisTurn' || why === 'lately' ? why : 'atOnce', more);
       });
     }
     // How many go when `n` do: nothing that is no plain OK stays behind one that goes.
@@ -328,10 +329,12 @@ export function createBusyHold({
     function hadLately(is) {
       try { return lately(now() - LATELY_MS).some(is); } catch (err) { trouble('his last messages could not be read', err); return true; }
     }
-    // The lead may still be acting on one that he was handed, whatever it says. (One that waits here he was not.)
+    // The lead may still be acting on one that he was handed, whatever it says, or on a card's answer or a
+    // stop. (One that waits here he was not handed.)
     const actsOnOne = () => hadLately(m => !queue.some(e => e.m.id === m.id));
-    // No plain OK here: one that may change another.
-    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && hadLately(x => x.id !== m.id && mayBeOk(x)));
+    // No plain OK here: one that may change another. (Of chat messages alone: a stop's text is the server's
+    // own, and may name a run by a word that reads as an OK.)
+    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && hadLately(x => x.kind === 'chat' && x.id !== m.id && mayBeOk(x)));
     // Where the lead is: 'free'; 'his', in a turn that his message began; 'other', in one that something
     // else did; 'settling', at the end of one.
     function where(r) {
@@ -349,7 +352,8 @@ export function createBusyHold({
       if (r.is === 'unknown' || isOff() || ours().some(e => now() < e.m.at)) { release(queue.length, 'unread'); return true; }
       const at = where(r);
       if (at === 'free') { release(reach(1), 'turnEnd'); return true; }
-      if (reach(0) > 0 && (at === 'his' || (at === 'other' && actsOnOne()))) { release(reach(0), 'hisTurn'); return true; }
+      if (reach(0) > 0 && at === 'his') { release(reach(0), 'hisTurn'); return true; }
+      if (reach(0) > 0 && at === 'other' && actsOnOne()) { release(reach(0), 'lately'); return true; }
       return false;
     }
     function judge(r) {
