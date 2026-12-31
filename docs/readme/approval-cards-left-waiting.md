@@ -93,7 +93,8 @@ his subagents'.
   card there though the hooks' wait closed seconds in; `needsYou` then gives only the
   other kinds of wait (a question, an idle prompt). The card says where to answer from
   the wait's `chat`: "Answer it on the Chat tab." while the chat can take it, "It can't be
-  allowed on this page, so answer it in the terminal at the Mac mini." when it can't, and for a prompt that
+  allowed on this page, so answer it in the Claude app or at the Mac mini." when it can't (the app shows a card only of a session with Remote Control; the lead's is started with it, unless that is turned off by hand,
+  and for no session does anything tell this server, so both places are named), and for a prompt that
   never had a card (`noCard`) that it has none, and where. A server from before `approvalWaits` sends none, and
   the tile reads `needsYou` as before.
 - **A subagent's card the chat keeps open is a wait too** (board 3af59c93, 2026-12-01;

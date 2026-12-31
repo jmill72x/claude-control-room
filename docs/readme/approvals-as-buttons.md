@@ -74,8 +74,8 @@ hello (`permHoldMs`), and expiry is that less a minute, at most 12 hours, from `
 a request after 11 minutes) gets 10 minutes. The start log says which: `chat: the page can
 answer a permission request for <N> min (…)`. A request keeps the window in force when it
 opened, but for a card limit switched on or off while it waits ("A card that refuses itself").
-A request more than 2 minutes old on arrival is `late`, shown with "answer at the
-terminal" and no buttons. Requests are keyed by the channel session and id: a hello from a
+A request more than 2 minutes old on arrival is `late`, shown with no buttons and, for a
+phone, where to answer it: the Claude app, or wait until it refuses itself (`notHereLine`, `web/src/lib/orbit/chat.js`). Requests are keyed by the channel session and id: a hello from a
 new channel process, or the channel's bye, expires every open one (the holder's own
 re-hello keeps them, and the same process meeting a restarted server gets them back, held
 until a sessions pass judges them), and so does a channel that has sent nothing (no heartbeat, no

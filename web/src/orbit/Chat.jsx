@@ -58,7 +58,7 @@ import { usePlace } from './usePlace.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { cardLines, answerUntilLine } from '../lib/orbit/card-line.js';
 import {
-  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
+  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, NOT_HERE_LABEL, notHereLine, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
   isPhotoType, fileLabel, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
@@ -715,7 +715,7 @@ function AskedCard({ p, chat, now, hold, rest }) {
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
   const lines = tried('approvalline', () => cardLines(p, now), LOST_LINES);
   const problem = tapErrorLine(p, refused?.error, refused?.wait, now);
-  const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
+  const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: NOT_HERE_LABEL[p.state], closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
     <section ref={card} tabIndex={-1} {...mark} data-waits={p.view === 'open' ? p.requestId : undefined} className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}${canClear(p) ? ' o-chat-card-over' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
       <div className="o-chat-card-head">
@@ -739,7 +739,7 @@ function AskedCard({ p, chat, now, hold, rest }) {
       )}
       {p.view === 'terminal' && (
         <div className="o-chat-card-expired-note">
-          <span>{p.state === 'late' ? 'This one reached the page late.' : 'This request repeats an earlier one.'} It can only be answered at the terminal.</span>
+          <span>{notHereLine(p, now)}</span>
           <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
         </div>
       )}

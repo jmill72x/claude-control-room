@@ -8,6 +8,7 @@ import { stuckSince } from './runbook.js';
 import { clock } from './page.js';
 import { refBody } from './ask-about.js';
 import { rowRefused } from './refused.js';
+import { APP_OR_MINI } from './live.js';
 
 // A card's window when the server sends no `expiresAt` (an older server): the old
 // 10 minutes. A server now sends how long the channel holds the request, up to 12 h.
@@ -309,7 +310,7 @@ export function effectiveStatus(status, permissions, now = Date.now()) {
 //   expired   at `expiresAt` (as long as the channel holds it, up to 12 hours after
 //             it relayed it), on the page too; or ended by the server: `ended` says
 //             why (`timeout`, `channel` or `crowded`; `expiredLine` words it)
-//   terminal  late on arrival or a repeated id: shown, answered only at the terminal
+//   terminal  late on arrival or a repeated id: shown, never answered here (`notHereLine`)
 //   closed    allowed or denied: the "sent" line (`sentLine`), and the card goes by
 //             itself (`leavesIn`). Also
 //             `elsewhere`: the server heard Jarvis's session move on, so the request
@@ -451,8 +452,8 @@ export function sentLine(p) {
   if (p?.state === 'refused') {
     const late = p.tapped === 'allow' ? ' Your Allow came too late.' : p.tapped === 'deny' ? ' Your Deny came after that.' : '';
     const what = p.refusedAs === 'other' ? 'Jarvis\'s channel refused it' : 'It refused itself';
-    if (p.refusedAs === 'open') return `${what} at ${clock(p.refusedAt)}, but its call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there.`;
-    return `${what} at ${clock(p.refusedAt)}.${late} Nothing in it ran${p.refusedAs === 'sure' ? '' : ', unless you had already answered it at the Mac mini'}.`;
+    if (p.refusedAs === 'open') return `${what} at ${clock(p.refusedAt)}, but its call still looks open: it is running, or still waiting for your answer in ${APP_OR_MINI}.`;
+    return `${what} at ${clock(p.refusedAt)}.${late} Nothing in it ran${p.refusedAs === 'sure' ? '' : `, unless you had already answered it in ${APP_OR_MINI}`}.`;
   }
   const word = p?.state === 'allowed' ? 'Allow' : 'Deny';
   const from = p?.answeredBy ? ` from ${p.answeredBy}` : '';
@@ -470,7 +471,7 @@ export const MOVED_SHOWN_MS = 4000;
 const OUTCOME = { allow: 'allowed', deny: 'denied' };
 // Those milliseconds for a card as permissionView gives it, or null for one that stays until
 // he taps Dismiss: one that ended with no answer (it refused itself, its time ran out, it can
-// only be answered at the terminal), and one his own tap failed on, unless what he tapped is
+// only be answered in Claude Code), and one his own tap failed on, unless what he tapped is
 // what became of it.
 export function leavesIn(p) {
   if (p?.view !== 'closed') return null;
@@ -576,16 +577,30 @@ const ELSEWHERE_HINT = 'If Jarvis is still waiting on it, answer in the terminal
 export function expiredLine(p, now = Date.now()) {
   if (p?.ended === 'channel') return 'Jarvis\'s session or its channel ended, so this page can no longer answer it. If a prompt is still open, answer it in Claude Code.';
   if (p?.ended === 'crowded') return `Too many requests were waiting at once, so this page let the oldest go. ${ELSEWHERE_HINT}`;
-  // One the channel refuses by itself: refused only once the server says so, never by this clock.
+  // One the channel refuses by itself.
   if (Number.isFinite(p?.refusesAt)) {
     return now < p.refusesAt
       ? `Too late to answer here. It refuses itself at ${clock(p.refusesAt)}, and nothing in it runs then. Until then you can answer it in the terminal at the Mac mini.`
-      : `Its time was up at ${clock(p.refusesAt)}. No word has come yet that it was refused.`;
+      : timeUpLine(p);
   }
   const from = p?.relayedAt ?? p?.openedAt;
   const span = Number.isFinite(p?.expiresAt) && Number.isFinite(from) && p.expiresAt > from ? p.expiresAt - from : PERMISSION_TTL_MS;
   return `This page could answer it for ${spanWords(span)}. ${ELSEWHERE_HINT}`;
 }
+
+// A card that can't be answered here from the start: it reached the server too late, or repeats an id. It
+// names what he can do from a phone: the Claude app shows the prompt too, and only a card with a time
+// of its own (`refusesAt`) refuses itself, after which Ask me again stands in Chat and in Needs you.
+export const NOT_HERE_LABEL = Object.freeze({ late: 'Too late to answer here', repeat: 'Answer it in the Claude app' });
+export function notHereLine(p, now = Date.now()) {
+  const app = `${p?.state === 'repeat' ? 'This request repeats an earlier one. ' : ''}Answer it in the Claude app`;
+  if (!Number.isFinite(p?.refusesAt)) return `${app}.`;
+  return now < p.refusesAt
+    ? `${app}, or wait: it refuses itself at ${clock(p.refusesAt)}, and Ask me again then brings a new card if the step is still needed.`
+    : timeUpLine(p);
+}
+// Refused only once the server says so, never by this clock.
+const timeUpLine = p => `Its time was up at ${clock(p.refusesAt)}. No word has come yet that it was refused.`;
 
 // How long a closed card stays at most, by the page's clock. An answered one is gone long
 // before (leavesIn); this is for one nobody was there to see. One that refused itself stays as
@@ -609,7 +624,7 @@ export function cardGone(p, now = Date.now()) {
 // And one whose call still looks open at the Mac mini after all may be waiting there: news once more.
 const openMark = requestId => `${requestId}:open`;
 const refusedMark = requestId => `${requestId}:refused`;
-// A second request under an id already used, or a late one, still waits at the terminal: it is
+// A second request under an id already used, or a late one, still waits in Claude Code: it is
 // never hidden either (`stillWaits`; the server sends such a one once, so a Dismiss holds).
 export const stillWaits = p => ['open', 'repeat', 'late'].includes(p?.state);
 export const keepCard = (p, dismissed) => Boolean(p?.requestId) && (stillWaits(p) ||!dismissed?.has?.(p.state !== 'refused' ? p.requestId : p.refusedAs === 'open' ? openMark(p.requestId) : refusedMark(p.requestId)));

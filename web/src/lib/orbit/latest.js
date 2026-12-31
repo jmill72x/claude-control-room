@@ -15,7 +15,8 @@
 // `take()` starts a read by hand and answers its ticket; `claim(ticket)` says whether
 // its answer applies now, and if so counts it as applied. `run(read, apply)` does both
 // around one read: `apply(answer)` only when it may, and a read that fails applies
-// nothing and moves nothing.
+// nothing and moves nothing. `past(ticket)` says whether a read is overtaken, by a newer
+// answer or by a reset, so that its failure means nothing any more. It moves nothing either.
 export function latestReads() {
   let taken = 0;
   let applied = 0;
@@ -27,9 +28,10 @@ export function latestReads() {
     return true;
   };
   const reset = () => { floor = taken; };
+  const past = ticket => ticket <= applied || ticket <= floor;
   const run = (read, apply) => {
     const ticket = take();
     return Promise.resolve().then(read).then(answer => { if (claim(ticket)) apply(answer); }, () => {});
   };
-  return { take, claim, reset, run };
+  return { take, claim, reset, past, run };
 }

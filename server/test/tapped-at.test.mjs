@@ -1,14 +1,15 @@
 // When he tapped Send, when it arrived, and which lines of the server's stand in front of his words, as
 // fields of their own beside the text (board 1b2a0e06; lib/chat-late.mjs tapTimes, lib/chat-socket.mjs
 // wayOf): what they hold, that they decide nothing, and that a channel which doesn't know them works as
-// before. The channel's own code is run where it is on this machine: the released one, and any other
-// version staged in a worktree of its own. Every word and id here is invented; nothing touches :8322 or data/.
+// before. The channel's own code is run where it is on this machine: the released one, and no other unless
+// CCR_CHANNEL_SRC names its server.mjs by its full path, since a half-built channel is not this repo's to pass.
+// Every word and id here is invented; nothing touches :8322 or data/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,9 +77,9 @@ test('whatever time a device gives, the three fields stand beside what the line 
 
 // ---- a channel that doesn't know the fields ----
 
-const TREES = join(homedir(), 'Projects/.worktrees');
-const PLUGIN = 'jarvis-local/plugins/jarvis-channel/server.mjs';
-const CHANNELS = (existsSync(TREES) ? readdirSync(TREES) : []).filter(d => /^jarvis-(?:release|channel-\d+)$/.test(d)).map(d => join(TREES, d, PLUGIN)).filter(existsSync);
+const RELEASED = join(homedir(), 'Projects/.worktrees/jarvis-release/jarvis-local/plugins/jarvis-channel/server.mjs');
+// One named on purpose that isn't there fails the import below, and so the file: it is never skipped in silence.
+const CHANNELS = [...(existsSync(RELEASED) ? [RELEASED] : []), ...(process.env.CCR_CHANNEL_SRC ? [process.env.CCR_CHANNEL_SRC] : [])];
 const NONE = CHANNELS.length > 0 ? false : 'no jarvis channel on this machine';
 const channels = await Promise.all(CHANNELS.map(async file => ({ file, code: await importAway(pathToFileURL(file).href) })));
 

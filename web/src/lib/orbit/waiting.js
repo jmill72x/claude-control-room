@@ -16,7 +16,7 @@ import { placeOf, placeLine, placeChips, pickedPlace, placeFilter, startLine } f
 import { linksFit } from './links.js';
 import { isWord, askedAt, NONE_RECORDED } from './your-word.js';
 import { ageState, sureCount, unsureEmpty, asOfLine } from './list-age.js';
-import { isSent, unsureWords, noCardWords, refusesWords, AT_THE_MINI } from './live.js';
+import { isSent, unsureWords, noCardWords, refusesWords, APP_OR_MINI } from './live.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -196,7 +196,7 @@ export function approvalTitle(w) {
   const what = [tool, run ? `in ${who}'s session` : null].filter(Boolean).join(', ');
   const call = what ? ` (${what})` : '';
   // Its card refused itself, and its call did not end with it (NEXT §180).
-  if (w?.answer?.how === 'refused') return `${run ?? who}'s call${call} is still open at the Mac mini, though its card refused itself`;
+  if (w?.answer?.how === 'refused') return `${run ?? who}'s call${call} is still open, though its card refused itself`;
   return `${run ?? who} is waiting on an approval card${call}`;
 }
 
@@ -215,7 +215,7 @@ export function waitCard(w, now, leadName = null) {
     look: 'hot',
     chip: 'Waiting',
     title: card ? approvalTitle(w) : `${who} is waiting on ${KIND_WORDS[w.kind] ?? 'an answer'}`,
-    what: `${card ? 'Answer it on the Chat tab while its card is open, else in the terminal at the Mac mini.' : write ? `Write to ${who} on the Chat tab.` : 'Answer it in the terminal at the Mac mini.'} Waiting ${ago(now - w.since)}.`,
+    what: `${card ? 'Answer it on the Chat tab while its card is open, else in the Claude app or at the Mac mini.' : write ? `Write to ${who} on the Chat tab.` : 'Answer it in the terminal at the Mac mini.'} Waiting ${ago(now - w.since)}.`,
     why: 'Until you answer, that session sits idle.',
     owner: null,
     fallback: who[0] ?? '?',
@@ -232,7 +232,7 @@ export function waitCard(w, now, leadName = null) {
 // the hooks' waits (`needsYou`), and the live hooks close a subagent's wait seconds after it
 // opens, so a run stuck on a card for nine hours (2026-11-30) had no card here. Where to
 // answer is said from `chat`: whether the Chat tab can take the answer now; else it is the
-// terminal at the mini, the one place that always can. One with an `answer` (board 383b8656) was
+// Claude app or the mini (APP_OR_MINI, live.js), the one place that always can. One with an `answer` (board 383b8656) was
 // answered in JarvisOS, and it is not known that the answer arrived: it says that. The key holds
 // no id (the server sends none): the card's time and its plain words, which stay the
 // same from poll to poll.
@@ -240,7 +240,7 @@ export function okCard(w, now) {
   const who = plain(w?.who) ?? 'A session';
   const where = w?.answer
     ? unsureWords(plain(w?.run) ?? (who === 'A session' ? 'the session' : who), w.answer)
-    : w?.chat === true ? 'Answer it on the Chat tab.' : noCardWords(w?.noCard) ?? `It can't be allowed on this page, so answer it in ${AT_THE_MINI}.`;
+    : w?.chat === true ? 'Answer it on the Chat tab.' : noCardWords(w?.noCard) ?? `It can't be allowed on this page, so answer it in ${APP_OR_MINI}.`;
   const over = refusesWords(w, now);
   return {
     key: `wait:ok:${w.since}:${plain(w?.who) ?? ''}:${plain(w?.run) ?? ''}:${plain(w?.tool) ?? ''}`,

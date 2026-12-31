@@ -202,6 +202,19 @@ run('a card says when it refuses itself, takes an answer until a minute before, 
   assert.equal((await w.status()).refused, undefined, 'however late, with no word');
 });
 
+run('one that came too late to be answered here has its end all the same, and its refusal the line with Ask me again', async w => {
+  const at = w.clock.t - 3 * MIN;
+  assert.equal((await w.channel('/v1/permission-request', { requestId: 'ozbmq', tool: 'Bash', description: 'Count the invented things', inputPreview: JSON.stringify({ command: COMMAND }), relayedAt: at })).json.state, 'late');
+  assert.equal(w.store.publicPermission(w.store.permission('ozbmq')).refusesAt, at + LIMIT, 'counted from when he was asked, not from its arrival');
+  assert.equal((await w.tap('ozbmq')).status, 409, 'nobody answers it here');
+  w.clock.t = at + LIMIT;
+  assert.equal((await w.refuse('ozbmq', at)).status, 200);
+  assert.equal(w.store.permission('ozbmq').state, 'refused');
+  assert.deepEqual((await w.status()).refused.map(r => [r.id, r.refusedAt]), [['ozbmq', at + LIMIT]]);
+  assert.equal((await w.again('ask', [{ id: 'ozbmq', relayedAt: at }])).status, 200);
+  assert.match(w.lead()[0], /^\[Ask me again\. Jeff tapped it/, 'and the tap reaches the lead');
+});
+
 run('the rule switched off, on and changed with a card open: the card follows, on every page', async w => {
   const at = await w.ask('ozbmq');
   const redraws = () => w.events.filter(e => e.type === 'permission').length;
@@ -285,7 +298,7 @@ run('an Allow that came too late: the card, the line and the thread all say that
   assert.equal(w.store.permission('ozbmq').state, 'refused');
   assert.equal((await w.status()).refused[0].tapped, 'allow');
   const last = w.store.list({ after: 0, limit: 100 }).at(-1);
-  assert.deepEqual([last.from, last.kind, last.text], ['system', 'notice', 'That Allow came too late: the card had refused itself. Nothing in it ran, unless you had already answered it at the Mac mini.']);
+  assert.deepEqual([last.from, last.kind, last.text], ['system', 'notice', 'That Allow came too late: the card had refused itself. Nothing in it ran, unless you had already answered it in the Claude app or at the Mac mini.']);
   assert.ok(!w.store.requestStates().some(c => c.requestId === 'ozbmq' && c.how === 'allow'), 'nothing lists it as allowed');
   assert.deepEqual(w.here.untaken().map(x => x.answer.how), ['refused'], 'what is on its way is the refusal');
   assert.deepEqual(w.here.runs(), []);

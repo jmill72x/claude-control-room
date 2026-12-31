@@ -81,12 +81,16 @@ export function okAnswers(payload) {
 // "You allowed Jarvis's call (Bash) at 11:42 AM.": `w` names whose, `a` is the answer.
 const answeredWords = (w, a) => `You ${HOWS[a.how]} ${w.run ?? w.who ?? 'a session'}'s call${w.tool ? ` (${w.tool})` : ''} at ${clock(a.at)}.`;
 export const AT_THE_MINI = 'the terminal at the Mac mini';
+// Where an approval card is answered that the page can't take. The Claude app shows the prompts of a session with
+// Remote Control: the lead's is started with it, unless it was turned off by hand, and another session may
+// have it or not. Nothing tells the server which, so both places are named, and never the app alone.
+export const APP_OR_MINI = 'the Claude app or at the Mac mini';
 // A prompt that has no card in JarvisOS, by the server's `noCard`: 'discord' while Discord still
 // takes an answer, 'terminal' once it is switched off; null for a wait without the field.
-export const noCardWords = at => (at === 'discord' ? `It has no card here. Answer it in Discord, or in ${AT_THE_MINI}.` : at === 'terminal' ? `It has no card here. Answer it in ${AT_THE_MINI}.` : null);
+export const noCardWords = at => (at === 'discord' ? `It has no card here. Answer it in Discord, in ${APP_OR_MINI}.` : at === 'terminal' ? `It has no card here. Answer it in ${APP_OR_MINI}.` : null);
 // What is known of an answer that has not been seen to arrive. A card that refused itself whose call
 // did not end with it was allowed at the terminal and runs, or the refusal never reached the prompt.
-export const unsureWords = (name, a) => a.how === 'refused' ? `Its card refused itself at ${clock(a.at)}, but the call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there.` : `You ${HOWS[a.how]} it at ${clock(a.at)}, but it is not known that the answer reached ${name}. If the prompt is still there, answer it in ${AT_THE_MINI}.`;
+export const unsureWords = (name, a) => a.how === 'refused' ? `Its card refused itself at ${clock(a.at)}, but the call still looks open: it is running, or still waiting for your answer in ${APP_OR_MINI}.` : `You ${HOWS[a.how]} it at ${clock(a.at)}, but it is not known that the answer reached ${name}. If the prompt is still there, answer it in ${APP_OR_MINI}.`;
 
 // What a card costs that nobody answers, where the channel refuses it by itself (`refusesAt`; NEXT
 // §180). Null for a card that waits until it is answered, and once the time is past.
@@ -248,8 +252,8 @@ export function liveSummary(live, roster) {
 // live (on 11-30 a run stuck on a card for nine hours left the list after 15 minutes, and
 // the tab said nothing of it), and sits under the list when some are: the lead's own card,
 // or a run that left. Null when none is left over.
-// An open card the page can answer is in Needs you; one it can't take is answered in the
-// terminal at the mini. With none open, the last prompt answered in JarvisOS whose call goes on
+// An open card the page can answer is in Needs you; one it can't take is answered
+// elsewhere (APP_OR_MINI). With none open, the last prompt answered in JarvisOS whose call goes on
 // (`answered`, okAnswers) and is no row's: "You allowed Jarvis's call (Bash) at 11:42 AM. It is
 // running." Only the session's own call is said to run: a subagent's wait can end before or
 // after its call does.
@@ -266,6 +270,6 @@ export function approvalNote(waits, now, rows = [], answered = []) {
   }
   const first = left[0];
   const more = left.length - 1;
-  const where = first.answer ? unsureWords(first.run ?? first.who ?? 'the session', first.answer) : first.chat === true ? 'Answer it in Needs you.' : first.noCard ? noCardWords(first.noCard) : first.chat === false ? `Answer it in ${AT_THE_MINI}.` : 'Needs you has it.';
+  const where = first.answer ? unsureWords(first.run ?? first.who ?? 'the session', first.answer) : first.chat === true ? 'Answer it in Needs you.' : first.noCard ? noCardWords(first.noCard) : first.chat === false ? `Answer it in ${APP_OR_MINI}.` : 'Needs you has it.';
   return `${okWords(first, now)}. ${where}${more > 0 ? ` ${more} more card${more === 1 ? ' waits' : 's wait'} too.` : ''}`;
 }

@@ -8,7 +8,7 @@
 import { localToday } from '../due.js';
 import { BACK_MS, OLD_MS } from './awake.js';
 import { cardTitle } from './board.js';
-import { unsureWords, noCardWords, refusesWords, AT_THE_MINI, isSent } from './live.js';
+import { unsureWords, noCardWords, refusesWords, APP_OR_MINI, AT_THE_MINI, isSent } from './live.js';
 import { healCards } from './loops.js';
 import { waits, plain } from './waiting.js';
 import { isWord, askedAt } from './your-word.js';
@@ -62,7 +62,7 @@ const SOURCES = { cards: 'the approval cards', board: 'the board', session: 'the
 
 function cardRow(w, lead, now) {
   const name = w.run ?? w.who ?? 'A session';
-  const where = w.answer ? unsureWords(name, w.answer) : w.chat === true ? null : noCardWords(w.noCard) ?? `Answer it in ${AT_THE_MINI}.`;
+  const where = w.answer ? unsureWords(name, w.answer) : w.chat === true ? null : noCardWords(w.noCard) ?? `Answer it in ${APP_OR_MINI}.`;
   const over = refusesWords(w, now);
   const held = w.run === null && w.who === lead ? `${lead} reads nothing you send until ${over ? 'then, unless you answer it first' : 'it is answered'}.` : null;
   return { kind: 'card', key: `card:${w.prompt}:${w.card}`, card: { prompt: w.prompt, card: w.card }, text: `${name} is waiting on your OK${w.tool ? ` (${w.tool})` : ''}`,

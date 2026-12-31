@@ -292,7 +292,7 @@ for (const [name, gap, report] of [['a minute after the card, a tool nothing rep
     w.pass();
     await reminders.step(w.waits(), w.clock.t);
     assert.equal(pushes.length, 1, 'and the reminders go on');
-    if (report) assert.match(pushes[0], /Answer it in Discord, or in the terminal at the Mac mini\.$/);
+    if (report) assert.match(pushes[0], /Answer it in Discord, in the Claude app or at the Mac mini\.$/);
     // Over a restart too.
     const n = await w.restart();
     n.pass();
@@ -493,7 +493,7 @@ run('a card just answered brings no reminder and no event to the lead; one not k
   minutes(w, 2);
   await reminders.step(w.waits(), w.clock.t);
   assert.deepEqual([pushes.length, w.stuck().length], [1, 1]);
-  assert.match(pushes[0], /^Inventrun has waited .* Answer it in the terminal at the Mac mini\.$/);
+  assert.match(pushes[0], /^Inventrun has waited .* Answer it in the Claude app or at the Mac mini\.$/);
   for (const x of w.waits()) assert.equal('card' in x, false, 'which card it is stays in the server');
 });
 
@@ -794,7 +794,7 @@ for (const [name, gap, tool] of [['a minute later', MIN, 'Bash'], ['a minute lat
     assert.ok(page[0][0] === 'Inventrun' || page[0][0] === 'a subagent', String(page[0][0]));
     assert.equal(page[0][1], null, 'on no card');
     assert.doesNotMatch(pushes, /Otherrun/);
-    assert.match(pushes, /in the terminal at the Mac mini\.$/);
+    assert.match(pushes, /in the Claude app or at the Mac mini\.$/);
     assert.deepEqual(stuck, []);
   });
 }
@@ -1002,9 +1002,9 @@ test('the restart sheet: a run let go is still a run a restart ends, and is not 
 test('a prompt with no card: the words of its reminder, and the notifier never takes another\'s push for it', () => {
   const at = T0 + 12 * MIN;
   const body = (w, o) => reminderBody([{ who: LEAD, run: null, since: T0, ...w }], at, o);
-  assert.equal(body({ noCard: true }, { discord: true }), `${LEAD} has waited 12 min on an approval card. Answer it in Discord, or in the terminal at the Mac mini.`);
-  assert.equal(body({ noCard: true }, { discord: false }), `${LEAD} has waited 12 min on an approval card. Answer it in the terminal at the Mac mini.`);
-  assert.equal(body({}, { discord: true }), `${LEAD} has waited 12 min on an approval card. Answer it in the terminal at the Mac mini.`, 'its card ended: not Discord');
+  assert.equal(body({ noCard: true }, { discord: true }), `${LEAD} has waited 12 min on an approval card. Answer it in Discord, in the Claude app or at the Mac mini.`);
+  assert.equal(body({ noCard: true }, { discord: false }), `${LEAD} has waited 12 min on an approval card. Answer it in the Claude app or at the Mac mini.`);
+  assert.equal(body({}, { discord: true }), `${LEAD} has waited 12 min on an approval card. Answer it in the Claude app or at the Mac mini.`, 'its card ended: not Discord');
   const covered = noCard => waitsCovered({
     waitThread: () => ({ sessionId: SID, asks: [], hint: 'Bash', since: T0 + 6 * SEC, ...(noCard ? { noCard } : {}) }), openCards: () => [{ requestId: 'subcd', tool: 'Bash', relayedAt: T0 }],
     canAllow: () => true, threadsOf: () => [{ sessionId: SID, agent: KEY }], reachedSince: () => true

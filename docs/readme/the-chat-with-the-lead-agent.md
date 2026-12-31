@@ -398,14 +398,14 @@ drops a verdict for a request that is no longer open.
   | Field | What it is | What it may be used for |
   | --- | --- | --- |
   | `serverArrivedAt` | when this server stored the message, by its own clock, in ms | He tapped before it, so nothing the lead wrote after it was in front of him. The lead's session file goes by the same clock. It does not say how long before. |
-  | `deviceTappedAt` | when he tapped Send, by the clock of his device, in ms; `null` when no device said (a Shortcut) | **Only to take away:** he had not seen what the lead wrote after it. That clock can be wrong or made up, and one that is ahead is set back to the arrival. So it never makes a message count, be on time, or belong to an older question. |
-  | `serverNotes` | the kind of each of the server's lines in front of his words, in order; `[]` when there is none | Go by this and not by the words. Text of his that copies a line never gets that line's kind. |
+  | `deviceTappedAt` | when he tapped Send the first time, also after a Retry, by the clock of his device, in ms; `null` when no device said (a Shortcut) | **Only to take away:** he had not seen what the lead wrote after it. That clock can be wrong or made up, and one that is ahead is set back to the arrival. So it never makes a message count, be on time, or belong to an older question. |
+  | `serverNotes` | the kind of each of the server's lines in front of his words, in order; `[]` when there is none | Go by this and not by the words. Text of his that copies a line never gets that line's kind. **A Shortcut has no kind:** the server's words for what it shares are in its text, so it can be `[]` too. It is told by `device`, never by this. |
 
   The kinds (`NOTE_KINDS` in `lead-text.mjs`): `late`, `waited`, `allowed-since`, `denied-since`,
   `more-follow`, `card-answer`, `go-ahead`, `about`, `story`, `button`, `choice`, `voice`, `paste`,
   `copied` and, first on every message of a catch-up, `catch-up`. A reader that meets a kind it
   doesn't know takes it as a line in front. The text, `at` and `composedAt` are what they were, and
-  what is late is still decided by those two. A channel that doesn't know the fields (0.4.18 and
+  what is late is still decided by those two. A channel that doesn't know the fields (0.4.17 and
   older) leaves them out.
 
   For a late mark the device's clock is trusted: one ahead of the server's counts as now, and one more than 5
@@ -492,6 +492,11 @@ drops a verdict for a request that is no longer open.
   - **Within twenty minutes of another OK** it must not be able to change that one, so it is none when it says which (a letter, numbers, "the first", a
     name right behind the C&P), when it only speaks of a C&P ("why did you C&P that"), when any line or sentence begins as a take-back does ("just…",
     "actually…", "please don't…"), gives such an order behind a comma, undoes something or says that something should not land, or when it comes with a photo.
+    Words for all of it right behind the C&P ("whatever is ready", "what you have", "the lot", "every one of them") pick nothing out; a count ("all eight") may.
+    A limit in the C&P's own sentence counts in any words ("C&P all, excluding the ferns", "C&P the lot, keep the ferns back").
+  - **A tap that approves nothing is no other OK**, whatever its fixed text says: Ask me again, Not for an hour and its Undo, Not now, Plan the next five,
+    In plain words, Swap. The server knows it by the record it stored with the tap (`tapThatApprovesNothing` in `lib/busy-hold.mjs`). Behind one, an OK that says
+    which waits; one with a take-back or a limit beside it goes at once.
 
   **These words decide only when a message goes. They never decide whether it approves anything:** that stays the lead's to read, by his own rules.
   Whatever is unsure goes at once.

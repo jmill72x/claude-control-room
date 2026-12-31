@@ -17,7 +17,7 @@ run's row, Needs you, counts and alerts, reminders and pushes, the idle wake-up'
   - `unsure`: not known to have arrived (the channel was down, it came too late, or another
     process took it). A wait again, in every count and reminder: "You allowed it at 11:42 AM, but
     it is not known that the answer reached Jarvis. If the prompt is still there, answer it in the
-    terminal at the Mac mini."
+    Claude app or at the Mac mini."
 - **Across a restart:** taking an answer adds a line to the message log (`{ op: 'verdict', id, at,
   taken, relayedAt }`; a server from before this skips it), and a prompt's mark is in
   `data/needs-you.json`. A mark read back from there counts only when the message log says the
@@ -39,8 +39,8 @@ run's row, Needs you, counts and alerts, reminders and pushes, the idle wake-up'
   never marked, whatever card is answered nearby. Only the reports' times are kept, for 2 minutes
   (`noteReport`), never the command. Such a wait of the lead's, or one with no card near it and none
   open, has `noCard` in `approvalWaits`: `discord`, or `terminal` once Discord is switched off. The
-  page then says "It has no card here. Answer it in Discord, or in the terminal at the Mac mini.",
-  or names the terminal alone, and a reminder does the same.
+  page then says "It has no card here. Answer it in Discord, in the Claude app or at the Mac mini.",
+  or leaves Discord out, and a reminder does the same.
 - **Restart Jarvis** counts a run whose card was allowed as a live run, and for the lead's own call
   (the status's `ownCall` `{ tool, at }`) says "Jarvis's own command (Bash), allowed at 11:42 AM, is
   still running."

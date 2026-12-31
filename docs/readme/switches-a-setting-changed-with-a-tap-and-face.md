@@ -41,6 +41,11 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
   one line of what changes ("The feeds and alerts leave Discord and stay in JarvisOS. #jarvis stays.") and what is not ready (no
   proven test of the backup alerts; no iPhone counted), and takes a second tap, **Move them anyway**. The server takes that
   tap only with the very list the page showed. What is not ready does not stop the owner. Switching back is one tap and Face ID.
+- **The list is read again** after each act in "If JarvisOS is down" and "Count this iPhone" above it, when the section comes back
+  on the screen, when the page does, and before an ask opens (this row's and Start Jarvis without Discord's). An ask whose list is
+  new holds its button for 0.7 seconds. An ask stands open only while its row still offers the choice, and closes, with a line
+  at its row, when the list could not be read again. A reading gives up after 10 seconds. What a tap was refused for is said at
+  its own row (`web/src/lib/orbit/switch-ask.js`).
 - **Two devices at once:** a change carries the value the page showed, and one that no longer holds is refused ("This switch
   changed since this page last looked").
 - **What a change says:** one line in the Feed ("Switched with Face ID on <device>, 2:10 pm. Question of the day: paused (it

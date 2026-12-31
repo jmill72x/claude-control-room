@@ -100,6 +100,8 @@ export const NOT_SET_UP = 'Not set up on the Mac mini yet, so it can\'t be chang
 export const ODD_VALUE = 'The saved choice could not be read, so this is as the Mac mini itself is set up.';
 export const ODD_DISCORD = 'Something at this switch\'s place on the Mac mini is not its file, so Discord stays on. It has to be looked at there.';
 export const NO_ANSWER = 'JarvisOS did not answer. Nothing changed that this page knows of. Look again.';
+// The same at a row, when the reading before its ask got no answer: there the button to tap is the row's own.
+export const NO_ANSWER_AT_ROW = 'JarvisOS did not answer. Nothing changed that this page knows of. Tap it again.';
 
 // What the Discord row changes, in one line each way (the Feed's line ends with the same).
 export const DISCORD_CHANGES = Object.freeze({
@@ -171,6 +173,10 @@ export function switchesView(status, { last = null, restarting = false, now = Da
   }
   return { note: status.store === 'unreadable' ? STORE_UNREADABLE : null, no, rows };
 }
+
+// A new list of what is not ready holds the button under it this long, so a tap never sends one he
+// had no time to see.
+export const LIST_HOLD_MS = 700;
 
 // Before the feeds leave Discord: the one line of what changes, what is not ready, and the
 // button's words. `knowing` goes back with the tap, so the server knows which picture he saw.

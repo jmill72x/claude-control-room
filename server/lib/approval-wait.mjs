@@ -221,7 +221,7 @@ export const deniedByChannel = (threads, ref) => (threads instanceof Map ? threa
 // neither ask nor hint, no card (Ultron's L2 on jos/card-lows: any Allow card in the
 // session counted; none is the safer of his two options, since such a wait names no tool
 // and no card was relayed in the two minutes before it, so no card there is known to be
-// its; hasCardFor adds the wait that can be one card only). Anything not known is no card: the words then name the terminal.
+// its; hasCardFor adds the wait that can be one card only). Anything not known is no card: the words then name the other places.
 export function cardTakesWait(wait, card, threads) {
   if (!isObject(wait) || !isObject(card) || card.canAllow !== true || typeof card.tool !== 'string') return false;
   if (typeof wait.sessionId !== 'string' || !Array.isArray(threads)) return false;
@@ -495,8 +495,8 @@ export function mergeCardWaits(hookWaits, cardList) {
 // Any part that throws gives no row (or no chat), never a dropped wait.
 // `answer` { at, how, state } goes with a wait answered here whose answer is on its way or did
 // not arrive (the header); no other wait has the field. Nor has any but one of the lead's with no
-// card in the chat `noCard`: where it can be answered, 'discord' (there or in the terminal) or,
-// with Discord switched off (`discord()` false), 'terminal'.
+// card in the chat `noCard`: where it can be answered, 'discord' (there, or as below) or,
+// with Discord switched off (`discord()` false), 'terminal' (the page's words name the Claude app too).
 export const ROW_ID = /^[0-9a-f]{16}$/;
 // The threads a card may still be, each once: its refs (refsOf) less the ones past it, as
 // [{ sessionId, agent (null: the session's own thread) }].
@@ -567,12 +567,14 @@ export function waitWords(w, now) {
 
 export const REMINDER_TAIL = 'Answer it in Needs you in JarvisOS.';
 // When no card in the chat can take the answer (its window ended, or a restart of this
-// server didn't bring it back; board ee0bd552), the words name the one place left.
-export const REMINDER_TAIL_NO_CARD = 'Answer it in the terminal at the Mac mini.';
+// server didn't bring it back; board ee0bd552), the words name the places left. Only the lead's cards
+// are reminded of. His session is started with Remote Control, so the Claude app shows its prompts, but it
+// can be started without and nothing tells this server: so the Mac mini is named too, never the app alone.
+export const REMINDER_TAIL_NO_CARD = 'Answer it in the Claude app or at the Mac mini.';
 // The same for a prompt that never had a card here (`noCard`), until Discord is switched off: its
 // permission messages still work, and the owner may be out (Ultron's L5 on board 383b8656).
-export const REMINDER_TAIL_DISCORD = 'Answer it in Discord, or in the terminal at the Mac mini.';
-const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: It refuses itself at (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:Needs you in JarvisOS|the terminal at the Mac mini|Discord, or in the terminal at the Mac mini)\.$/;
+export const REMINDER_TAIL_DISCORD = 'Answer it in Discord, in the Claude app or at the Mac mini.';
+const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: It refuses itself at (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:Needs you in JarvisOS|the Claude app or at the Mac mini|Discord, in the Claude app or at the Mac mini)\.$/;
 // A wait's length as the push says it: "42 min" under an hour, then "7 h 55 min" (or
 // "2 h"), so a card left all night reads at a glance (board e7427be1, the 12-18 night:
 // the 07:00 reminder said "475 min").

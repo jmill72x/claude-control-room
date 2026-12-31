@@ -43,7 +43,7 @@ one field, `cardSince` in `approvalWaits`.
 - **A closed card that goes is not a request that goes.** One the server lists as open again
   (it came back after a restart) shows again; hidden, it would hide every card behind it.
 - Every other approval wait the chat can answer has an **Open the Chat tab** button.
-  One it can't answer has none, and names the terminal at the Mac mini.
+  One it can't answer has none, and names the Claude app or the Mac mini.
 - Code: `web/src/lib/orbit/home-card.js` (the rules and the timing, no React),
   `web/src/orbit/useHomeCard.js`, `web/src/orbit/HomeCard.jsx`. Tests:
   `web/test/orbit-home-card.test.js`.

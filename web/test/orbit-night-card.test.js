@@ -44,14 +44,14 @@ const nth = (n, extra) => line({ id: `ozbm${n}`, relayedAt: T0 + n * HOUR, refus
 
 test('the morning\'s line: between when and when, and why; only while it is true of every card in it', () => {
   assert.equal(title(line()), 'A card refused itself at 2:40 AM, because nobody was using JarvisOS. Nothing in it ran.');
-  assert.equal(title(line({ as: 'unless' })), 'A card refused itself at 2:40 AM, because nobody was using JarvisOS. Nothing in it ran, unless you had already answered it at the Mac mini.');
+  assert.equal(title(line({ as: 'unless' })), 'A card refused itself at 2:40 AM, because nobody was using JarvisOS. Nothing in it ran, unless you had already answered it in the Claude app or at the Mac mini.');
   assert.equal(title(line(), nth(1), nth(2)), '3 cards refused themselves between 2:40 AM and 4:40 AM, because nobody was using JarvisOS. Nothing in them ran.');
-  assert.equal(title(line(), nth(1, { as: 'unless' })), '2 cards refused themselves between 2:40 AM and 3:40 AM, because nobody was using JarvisOS. Nothing in them ran, unless you had already answered one at the Mac mini.');
+  assert.equal(title(line(), nth(1, { as: 'unless' })), '2 cards refused themselves between 2:40 AM and 3:40 AM, because nobody was using JarvisOS. Nothing in them ran, unless you had already answered one in the Claude app or at the Mac mini.');
   assert.equal(title(line(), line({ id: 'ozbmz', refusedAt: SHORT + 1 })), '2 cards refused themselves at 2:40 AM, because nobody was using JarvisOS. Nothing in them ran.');
   for (const away of [undefined, false, 'true']) assert.equal(title(line(), nth(1, { away })), '2 cards refused themselves, the last at 3:40 AM. Nothing in them ran.');
   assert.equal(title(line(), nth(1, { as: 'restart' })), '2 cards ended without your answer, the last at 3:40 AM.');
   assert.equal(title(line({ tapped: 'allow' })), 'Your Allow came too late: the card had refused itself at 2:40 AM. Nothing in it ran.');
-  assert.equal(title(line({ as: 'other' })), 'Jarvis\'s channel refused a card at 2:40 AM, and didn\'t say why. Nothing in it ran, unless you had already answered it at the Mac mini.');
+  assert.equal(title(line({ as: 'other' })), 'Jarvis\'s channel refused a card at 2:40 AM, and didn\'t say why. Nothing in it ran, unless you had already answered it in the Claude app or at the Mac mini.');
   assert.deepEqual(refusedView(readRefused([line({ run: 'Quill' })]), T0 + HOUR).rows.map(r => r.text), ['Bash, for Quill. Asked at 2:38 AM, and nobody answered in 2 minutes.']);
 });
 
@@ -63,7 +63,7 @@ test('more cards than the line lists: the count, the first and the last time are
   assert.equal(v().rows.length, 4);
   assert.equal(v().rows.at(-1).text, 'And 12 before those, the first at 1:40 AM. They are counted here, not listed.');
   assert.deepEqual([v().cards.length, v().older], [3, { key: OLDER.key, last: OLDER.last }], 'what a tap answers for');
-  assert.equal(v({ sure: false }).title, '15 cards refused themselves between 1:40 AM and 4:40 AM, because nobody was using JarvisOS. Nothing in them ran, unless you had already answered one at the Mac mini.');
+  assert.equal(v({ sure: false }).title, '15 cards refused themselves between 1:40 AM and 4:40 AM, because nobody was using JarvisOS. Nothing in them ran, unless you had already answered one in the Claude app or at the Mac mini.');
   assert.equal(v({ away: false }).title, '15 cards refused themselves, the last at 4:40 AM. Nothing in them ran.');
   assert.equal(v({ plain: false }).title, '15 cards ended without your answer, the last at 4:40 AM.');
   assert.equal(v({}, list.slice(0, 1)).title, '13 cards refused themselves between 1:40 AM and 2:40 AM, because nobody was using JarvisOS. Nothing in them ran.');

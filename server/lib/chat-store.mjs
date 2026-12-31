@@ -79,8 +79,8 @@ export const PERMISSIONS_FILE_MAX_BYTES = 16 * 1024 * 1024;
 export const RESTORE_JUDGE_MS = 3 * 60e3;
 // What a tap hears that came after its card had refused itself.
 export const REFUSED_ALREADY = 'too late: this card has refused itself, and this tap allowed nothing';
-// (Written at the refusal, when an answer at the terminal can't be ruled out yet.)
-const LATE_TAP = { allow: 'That Allow came too late: the card had refused itself. Nothing in it ran, unless you had already answered it at the Mac mini.', deny: 'That Deny came after the card had refused itself. Nothing in it ran, unless you had already answered it at the Mac mini.' };
+// (Written at the refusal, when an answer given elsewhere can't be ruled out yet.)
+const LATE_TAP = { allow: 'That Allow came too late: the card had refused itself. Nothing in it ran, unless you had already answered it in the Claude app or at the Mac mini.', deny: 'That Deny came after the card had refused itself. Nothing in it ran, unless you had already answered it in the Claude app or at the Mac mini.' };
 // What the chat log keeps in place of a description that looks like it holds a secret.
 export const SECRET_STAND_IN = 'Jarvis asked for a permission (its summary looked like it held a secret, so it is not kept)';
 export const UNANSWERED_WINDOW_MS = DAY;
@@ -1214,7 +1214,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     // One this server no longer holds, after a restart: the records still know that it refused itself.
     if (!p && refused.states(now() - PERMISSION_HOLD_MAX_MS).some(r => r.requestId === requestId)) return { ok: false, status: 409, error: REFUSED_ALREADY };
     if (!p) return { ok: false, status: 404, error: 'no such request' };
-    if (p.state === 'repeat' || p.state === 'late') return { ok: false, status: 409, error: 'this one can only be answered at the terminal' };
+    if (p.state === 'repeat' || p.state === 'late') return { ok: false, status: 409, error: 'this one can\'t be answered here: answer it in the Claude app or at the Mac mini' };
     if (p.state === 'elsewhere') return { ok: false, status: 409, error: 'already answered somewhere else, or no longer asked: Jarvis has moved on' };
     if (p.state === 'refused') return { ok: false, status: 409, error: REFUSED_ALREADY };
     if (closable(p) && p.state !== 'open' && refusesAt(p) !== null) return { ok: false, status: 409, error: 'too late to answer here: this card refuses itself' };

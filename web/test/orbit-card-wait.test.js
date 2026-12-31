@@ -39,7 +39,7 @@ test('the 11-30 night: the row is marked while the run is live, then the empty t
   assert.deepEqual(nowTab(payload([], [card()]), dawn), { rows: [], note: 'Inventrun is waiting on your OK (Bash) 6 h 49 min. Answer it in Needs you.', under: null });
   // The page's card had timed out (12 h 3 min): the chat can't take it.
   const later = T0 + 13 * HOUR;
-  assert.deepEqual(nowTab(payload([], [card({ chat: false })]), later).note, 'Inventrun is waiting on your OK (Bash) 13 h 00 min. Answer it in the terminal at the Mac mini.');
+  assert.deepEqual(nowTab(payload([], [card({ chat: false })]), later).note, 'Inventrun is waiting on your OK (Bash) 13 h 00 min. Answer it in the Claude app or at the Mac mini.');
   // Before: the same night from a server with no approvalWaits (the hooks' wait had closed).
   assert.deepEqual(nowTab(payload([], null), dawn).note, 'No agents running.');
 });

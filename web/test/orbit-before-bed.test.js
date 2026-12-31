@@ -94,8 +94,8 @@ test('the lead\'s own card before an older one of a run\'s, and how many more', 
 
 test('one with no card in JarvisOS says where to answer it', () => {
   const sub = w => row(view({ payload: { approvalWaits: [ownCard(w)] } }), 'card').sub;
-  assert.match(sub({ chat: false, noCard: 'terminal' }), /^It has no card here\. Answer it in the terminal at the Mac mini\. After/);
-  assert.match(sub({ chat: false }), /^Answer it in the terminal at the Mac mini\. After/);
+  assert.match(sub({ chat: false, noCard: 'terminal' }), /^It has no card here\. Answer it in the Claude app or at the Mac mini\. After/);
+  assert.match(sub({ chat: false }), /^Answer it in the Claude app or at the Mac mini\. After/);
   assert.match(sub({ answer: { state: 'unsure', at: NOW - MIN, how: 'allow' } }), /^You allowed it at 8:59 PM, but it is not known that the answer reached/);
 });
 

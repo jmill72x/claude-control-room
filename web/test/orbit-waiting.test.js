@@ -269,7 +269,7 @@ test('a waiting session\'s card: who, what kind of wait, since when, and where t
   const c = waitCard(wait, NOW_MS);
   // A permission wait is an approval card (board e7427be1): orbit-approval-wait.test.js.
   assert.equal(c.title, 'Juniper Vale is waiting on an approval card');
-  assert.match(c.what, /on the Chat tab while its card is open, else in the terminal at the Mac mini/);
+  assert.match(c.what, /on the Chat tab while its card is open, else in the Claude app or at the Mac mini/);
   assert.match(c.what, /Waiting 3 min ago/);
   assert.equal(c.meta, 'since 2:57 PM');
   const nobody = waitCard({ who: null, kind: 'idle', since: NOW_MS - 60e3, key: 'needs-you:000000000000' }, NOW_MS);

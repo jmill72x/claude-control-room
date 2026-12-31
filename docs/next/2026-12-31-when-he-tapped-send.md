@@ -8,7 +8,7 @@ A "C&P" answers the question that was in front of him when he tapped Send. Until
 
 **Choices**
 
-- **Every line has a kind, not only the five that were asked for.** With some lines unnamed, an empty list would not mean "his own words alone", and a program would be back at reading the text.
+- **Every line has a kind, not only the five that were asked for.** With some lines unnamed, an empty list would not mean "no line in front", and a program would be back at reading the text. A Shortcut has no kind: its text can hold words of the server's with an empty list, so a program has to look at `device` as well.
 - **`null` when no device gave a time,** never the arrival under the device's name.
 - **A message told again after a restart always has `catch-up` first,** also when no such line stands in front of it, since it is never a fresh answer.
 - **The history has no fields.** It shows a message as it arrived, so an empty list there would wrongly say that nothing happened on its way.
@@ -19,7 +19,7 @@ A "C&P" answers the question that was in front of him when he tapped Send. Until
 - After a restart, the line about a card he denied says "that no still stands, unless he said yes to it later". The server can't tell which request a card was for.
 - A photo, voice note or paste that the Mac can't store says "the Mac could not store that file. Try again in a moment" in place of "internal error".
 
-**Checked:** 240,000 made-up comparisons of old and new code: apart from the three fields and the new words of the denied line, the stream's line, the catch-up, the history and the late rule are the same. The released channel (0.4.17) and the staged 0.4.18, each run as a program on this server's code with a home of its own: the same tags and words, and every message acked. `server/test/tapped-at.test.mjs` does this with every channel it finds on the machine, and skips it where there is none.
+**Checked:** 240,000 made-up comparisons of old and new code: apart from the three fields and the new words of the denied line, the stream's line, the catch-up, the history and the late rule are the same. The released channel (0.4.17) and the staged 0.4.18, each run as a program on this server's code with a home of its own: the same tags and words, and every message acked. `server/test/tapped-at.test.mjs` does this with the released channel, and skips it where there is none. Another one it runs only when `CCR_CHANNEL_SRC` names its `server.mjs`, so that an unfinished channel can't fail this repo's tests.
 
 **Left:** a message without a file that can't be written still says "internal error".
 

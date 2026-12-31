@@ -301,7 +301,7 @@ test('what waits, counted in one line, each row with its place', () => {
   assert.equal(v.line, 'Before you go: 2 approval cards, 2 things waiting on your word and 1 more thing.');
   assert.deepEqual(v.rows.map(r => [r.text, r.sub, r.to]), [
     [`${LEAD} is waiting on your OK (Bash)`, `Since 1:50 PM. ${LEAD} reads nothing you send until it is answered.`, { place: 'card' }],
-    ['Quill is waiting on your OK (Bash)', 'Since 1:02 PM. It has no card here. Answer it in the terminal at the Mac mini.', { place: 'card' }],
+    ['Quill is waiting on your OK (Bash)', 'Since 1:02 PM. It has no card here. Answer it in the Claude app or at the Mac mini.', { place: 'card' }],
     ['Waiting on your word: Invented 2', 'Asked 12:02 PM yesterday.', { place: 'item', id: ID(2) }],
     ['Waiting on your word: Invented 1', 'Asked 1:02 PM.', { place: 'item', id: ID(1) }],
     ['Everything marked next waits on you.', `Invented 3. ${LEAD} can still start other work.`, { place: 'item', id: ID(3) }]

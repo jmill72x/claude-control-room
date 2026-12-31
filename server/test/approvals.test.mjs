@@ -616,7 +616,7 @@ test('store: a new channel session expires open requests; a repeated id in one s
     assert.equal(again.state, 'repeat');
     assert.notEqual(again, a);
     assert.equal(store.permission('abcde'), again, 'the id finds its newest entry');
-    assert.match((await store.answerPermission('abcde', 'deny', 'phone')).error, /terminal/);
+    assert.match((await store.answerPermission('abcde', 'deny', 'phone')).error, /can't be answered here: answer it in the Claude app or at the Mac mini$/);
     assert.equal(store.openPermissions().length, 1, 'the first is still open');
     store.newPermissionSession();
     assert.deepEqual(closed, [['abcde', 'expired']]);
@@ -1027,7 +1027,7 @@ test('a hello from a new channel process expires the open requests; the holder\'
   } finally { await env.close(); }
 });
 
-test('first answer wins across devices; a late request is shown but answered only at the terminal; a revoke clears the approver mark', async () => {
+test('first answer wins across devices; a late request is shown but never answered here; a revoke clears the approver mark', async () => {
   const env = await setup();
   try {
     await env.mark('phone', true);
@@ -1040,7 +1040,8 @@ test('first answer wins across devices; a late request is shown but answered onl
     assert.equal(env.store.list({ after: 0 }).filter(m => m.kind === 'verdict').length, 1);
     const late = await env.open('fghij', { command: 'ls' }, { relayedAt: env.clock.t - LATE_AFTER_MS - 1000 });
     assert.equal(late.json.state, 'late');
-    assert.equal((await env.tap('fghij', env.phone, 'deny')).status, 409);
+    const refused = await env.tap('fghij', env.phone, 'deny');
+    assert.deepEqual([refused.status, refused.json.error], [409, 'this one can\'t be answered here: answer it in the Claude app or at the Mac mini']);
     const devs = env.devices.list();
     await env.devices.revoke(devs.find(d => d.name === 'ipad').id, 'test');
     assert.equal(env.devices.list().find(d => d.name === 'ipad').approver, false);

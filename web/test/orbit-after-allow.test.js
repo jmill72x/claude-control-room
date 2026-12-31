@@ -29,7 +29,7 @@ const box = payload => {
 
 test('the 11:44 screen: before the tap it points to Needs you, after it says what was answered and that it runs', () => {
   assert.equal(box({ approvalWaits: [wait()] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. Answer it in Needs you.');
-  assert.equal(box({ approvalWaits: [wait({ chat: false })] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. Answer it in the terminal at the Mac mini.');
+  assert.equal(box({ approvalWaits: [wait({ chat: false })] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. Answer it in the Claude app or at the Mac mini.');
   assert.equal(box({ approvalWaits: [], approvalsAnswered: [done()] }).note, 'You allowed Inventlead\'s call (Bash) at 11:42 AM. It is running.');
   assert.equal(box({ approvalWaits: [], approvalsAnswered: [done({ how: 'deny' })] }).note, 'You denied Inventlead\'s call (Bash) at 11:42 AM.');
   assert.equal(box({ approvalWaits: [], approvalsAnswered: [] }).note, null);
@@ -62,7 +62,7 @@ test('an answer on its way asks for nothing anywhere; one not known to have arri
   assert.doesNotMatch(JSON.stringify(nowChip({ health: null, work: null, live, waits: okWaits({ approvalWaits: [sent] }), crons: null, jobs: {}, roster, now: NOW })), /waiting on your OK/);
 
   const unsure = { ...sent, answer: { ...sent.answer, state: 'unsure' } };
-  const words = 'You allowed it at 11:42 AM, but it is not known that the answer reached Inventrun. If the prompt is still there, answer it in the terminal at the Mac mini.';
+  const words = 'You allowed it at 11:42 AM, but it is not known that the answer reached Inventrun. If the prompt is still there, answer it in the Claude app or at the Mac mini.';
   assert.equal(okCard(unsure, NOW).what, `${words} Waiting 17 min ago.`);
   assert.equal(alertCards({ alerts: [], acked: [], needsYou: [], approvalWaits: [unsure], now: NOW }).cards.length, 1);
   assert.equal(box({ approvalWaits: [unsure] }).note, `Inventrun is waiting on your OK (Bash) 17 min. ${words}`);
@@ -93,14 +93,14 @@ test('OrbitApp.jsx: the dashboard is read again as the Overview comes into view,
 
 test('a prompt with no card here is said to have none, and Discord is named for it alone, until it is switched off', () => {
   const at = noCard => wait({ chat: false, cardSince: null, noCard });
-  assert.equal(box({ approvalWaits: [at('discord')] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. It has no card here. Answer it in Discord, or in the terminal at the Mac mini.');
-  assert.equal(box({ approvalWaits: [at('terminal')] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. It has no card here. Answer it in the terminal at the Mac mini.');
+  assert.equal(box({ approvalWaits: [at('discord')] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. It has no card here. Answer it in Discord, in the Claude app or at the Mac mini.');
+  assert.equal(box({ approvalWaits: [at('terminal')] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. It has no card here. Answer it in the Claude app or at the Mac mini.');
   for (const odd of [undefined, true, 'x', { a: 1 }]) {
-    assert.equal(box({ approvalWaits: [at(odd)] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. Answer it in the terminal at the Mac mini.');
-    assert.match(okCard(at(odd), NOW).what, /^It can't be allowed on this page, so answer it in the terminal at the Mac mini\./);
+    assert.equal(box({ approvalWaits: [at(odd)] }).note, 'Inventlead is waiting on your OK (Bash) 17 min. Answer it in the Claude app or at the Mac mini.');
+    assert.match(okCard(at(odd), NOW).what, /^It can't be allowed on this page, so answer it in the Claude app or at the Mac mini\./);
   }
-  assert.match(okCard(at('discord'), NOW).what, /^It has no card here\. Answer it in Discord, or in the terminal at the Mac mini\. /);
-  assert.match(okCard(at('terminal'), NOW).what, /^It has no card here\. Answer it in the terminal at the Mac mini\. /);
+  assert.match(okCard(at('discord'), NOW).what, /^It has no card here\. Answer it in Discord, in the Claude app or at the Mac mini\. /);
+  assert.match(okCard(at('terminal'), NOW).what, /^It has no card here\. Answer it in the Claude app or at the Mac mini\. /);
   assert.equal(okCard(at('discord'), NOW).chatHref, null);
 });
 

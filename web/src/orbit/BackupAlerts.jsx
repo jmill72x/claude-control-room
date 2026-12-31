@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { answerTest, backupStatus, countThis, nameWithFaceId, sendTest, stopCounting } from './backupApi.js';
 import { awayNote, backupView, CLIP_LEFT, countTitle, countView, INTRO, NAME_WARNING, NOT_ARRIVED, REPLACE_ASK, SHOWN_MS, steps, YES_HOLD_MS } from '../lib/orbit/backup-alerts.js';
+import { askSwitchesAgain } from './switchesApi.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { writeClip } from '../lib/orbit/copy.js';
 import { holdReload } from './buildWatch.js';
@@ -106,6 +107,7 @@ export function BackupAlerts() {
       setError(err?.status ? String(err.message) : FACE.has(what) && err?.name !== 'TypeError' ? faceIdError(err) :'JarvisOS did not answer. Nothing changed that this page knows of. Try again.');
     } finally {
       setAsking(null);
+      askSwitchesAgain(); // the switches below say what is not ready; also after an act whose answer was lost
       await load();
       setBusy(null);
     }

@@ -24,7 +24,7 @@ test('the card\'s title: whose, its tool and session; a word that is not plain i
 test('Needs you: a permission wait is the named card with where to answer; an idle wait of the lead\'s is answered on the Chat tab, any other in the terminal', () => {
   const c = waitCard(wait(), NOW);
   assert.equal(c.title, 'Inventlead is waiting on an approval card (Bash)');
-  assert.equal(c.what, 'Answer it on the Chat tab while its card is open, else in the terminal at the Mac mini. Waiting 42 min ago.');
+  assert.equal(c.what, 'Answer it on the Chat tab while its card is open, else in the Claude app or at the Mac mini. Waiting 42 min ago.');
   assert.equal(c.chip, 'Waiting');
   const idle = waitCard(wait({ kind: 'idle' }), NOW, 'Inventlead');
   assert.deepEqual([idle.title, idle.what, idle.chatHref], ['Inventlead is waiting on an idle prompt', 'Write to Inventlead on the Chat tab. Waiting 42 min ago.', '#chat']);
@@ -62,7 +62,7 @@ test('Needs you: a run stuck on a card has an Alerts card from the server\'s app
   // The same shape a hooks wait's card has, so the panel draws it the same way.
   assert.deepEqual(Object.keys(c).sort(), Object.keys(waitCard(wait(), NOW)).sort());
   // With its card closed on the Chat tab, the words send nobody there.
-  assert.equal(okCard(ok({ chat: false }), NOW).what, 'It can\'t be allowed on this page, so answer it in the terminal at the Mac mini. Waiting 3 h ago.');
+  assert.equal(okCard(ok({ chat: false }), NOW).what, 'It can\'t be allowed on this page, so answer it in the Claude app or at the Mac mini. Waiting 3 h ago.');
   assert.equal(okCard(ok({ chat: undefined }), NOW).what, okCard(ok({ chat: false }), NOW).what, 'not known is not open');
   // The lead's own prompt: his name, and "session".
   const own = okCard(ok({ run: null, row: null }), NOW);

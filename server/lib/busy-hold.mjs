@@ -31,7 +31,9 @@
 //   own. Its words are not asked: "publish it" starts as much as a C&P does.
 // - Within LATELY_MS of one that may be an OK, an OK that may change that one (it says which, or a line of
 //   it begins as a take-back does) is no plain one. Here the words are asked, or a "b" or a "C&P 2" that
-//   answers a question of a minute ago would never wait.
+//   answers a question of a minute ago would never wait. A tap whose text is the server's own and approves
+//   nothing (tapThatApprovesNothing) is no such OK, whatever words are in it (2026-12-31: "This is not an OK
+//   for it" read as one). Only an OK with a limit or a take-back in it goes at once behind it, as ever.
 //
 // The words decide only when a message goes, never whether it approves anything: that is the lead's to
 // read. One taken wrongly for no OK arrives as every message did before.
@@ -55,7 +57,12 @@ import { constants } from 'node:fs';
 import { isInterruption } from './parse-transcript.mjs';
 import { tappedAtOf } from './chat-late.mjs';
 import { lineOf } from './chat-store.mjs';
-import { isPlainOk, mayBeOk, mayChangeOne, setsLimit } from './ok-words.mjs';
+import { isPlainOk, limitsMore, mayBeOk, mayChangeOne, setsLimit } from './ok-words.mjs';
+import { askAgainOf } from './refused-note.mjs';
+import { hourOf, undoOf } from './coming-note.mjs';
+import { noOf, planOf } from './ready-note.mjs';
+import { plainOf } from './ref-note.mjs';
+import { storyOf } from './story-note.mjs';
 
 // The off switch: false, and every message goes at once. The kill file beside the sockets does the same
 // with no restart (server.mjs), for one that waits already as well.
@@ -257,6 +264,14 @@ export function createTurnReader({ leads = () => [], endedAt = () => null, watch
 const STOP_WORD = /^[^\p{L}\p{N}]*(?:stop|wait)(?![\p{L}\p{N}])/iu;
 export const isTypedStop = m => typeof m?.text === 'string' && STOP_WORD.test(m.text);
 
+// A tap he typed nothing for, whose text is the server's and which is no yes to anything: Ask me again, Not
+// for an hour and its Undo, Not now and Plan the next five under Up next, In plain words, and Swap. Known by
+// the record the server stored with it (`meta.ref`, each kind's own reader), so the same words typed by him
+// are his. Left out, because the tap can be a yes: Yes, build it, a choice's letter, and whatever comes from
+// a Needs you card or a failure's card.
+const NO_YES = [askAgainOf, hourOf, undoOf, noOf, planOf, plainOf];
+export const tapThatApprovesNothing = m => NO_YES.some(of => of(m) !== null) || storyOf(m)?.swap === true;
+
 // `reader` is createTurnReader's. `off()` true: every message goes at once. `limit()`: how long one may
 // wait now, at most HOLD_MAX_MS. `lately(t)`: what of his reached the server since `t`, his
 // answers to cards and his stops by Face ID too (the store's ownerDidSince). `onChange()` hears when the messages the page is told of (`held()`) change; `sent(m, { why,
@@ -340,8 +355,9 @@ export function createBusyHold({
     // stop. (One that waits here he was not handed.)
     const actsOnOne = () => hadLately(m => !queue.some(e => e.m.id === m.id));
     // No plain OK here: one that may change another. (Of chat messages alone: a stop's text is the server's
-    // own, and may name a run by a word that reads as an OK.)
-    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && hadLately(x => x.kind === 'chat' && x.id !== m.id && mayBeOk(x)));
+    // own, and may name a run by a word that reads as an OK.) Behind a tap that approves nothing, only one with
+    // a limit in it: which of them an OK means ("C&P 2") can change nothing there.
+    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && hadLately(x => x.kind === 'chat' && x.id !== m.id && mayBeOk(x) && (limitsMore(m) || !tapThatApprovesNothing(x))));
     // Where the lead is: 'free'; 'his', in a turn that his message began; 'other', in one that something
     // else did; 'settling', at the end of one.
     function where(r) {

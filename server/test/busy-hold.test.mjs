@@ -10,10 +10,16 @@ import { appendFile, mkdtemp, open, readdir, readFile, rename, rm, symlink, trun
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createBusyHold, createTurnReader, handedRow, isTypedStop, turnRow,
+  createBusyHold, createTurnReader, handedRow, isTypedStop, tapThatApprovesNothing, turnRow,
   beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LATELY_MS, LOOK_LIMIT_MS, LOOK_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
 } from '../lib/busy-hold.mjs';
-import { isPlainOk, mayBeOk, mayChangeOne, setsLimit } from '../lib/ok-words.mjs';
+import { isPlainOk, limitsMore, mayBeOk, mayChangeOne, setsLimit } from '../lib/ok-words.mjs';
+import { ASK_AGAIN_SAY, askAgainRef } from '../lib/refused-note.mjs';
+import { HOUR_SAY, UNDO_SAY, hourRef, undoRef } from '../lib/coming-note.mjs';
+import { PLAN_SAY, noRef, noSay, planRef, yesRef, yesSay } from '../lib/ready-note.mjs';
+import { PLAIN_SAY } from '../lib/ref-note.mjs';
+import { SWAP_SAY } from '../lib/story-note.mjs';
+import { choiceRef, choiceSay } from '../lib/choice-note.mjs';
 import { allowedNote, deniedNote } from '../lib/waited-note.mjs';
 import { createChatStore, lineOf } from '../lib/chat-store.mjs';
 import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
@@ -202,8 +208,8 @@ test('H2: what may wait: a C&P whose own sentence has no limit and no question, 
 
 test('H2: the longest message he can send is read in a moment', () => {
   const from = performance.now();
-  for (const text of ['c ', 'C&P ', '1', '? ', '. ', 'please ', 'x', ', don\'t ', '1. ', 'https://?'].map(s => s.repeat(Math.floor(31990 / s.length)))) for (const m of [{ text: `${text}\nC&P` }, { text: `C&P ${text}` }, { text: `${text} C&P` }]) { isPlainOk(m); mayChangeOne(m); mayBeOk(m); }
-  assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms for thirty`);
+  for (const text of ['c ', 'C&P ', '1', '? ', '. ', 'please ', 'x', ', don\'t ', '1. ', 'https://?', 'C&P whatever is ready ', 'C&P whatever you have and ', 'whatever is ', 'C&P whatever, and now, ', 'and now ', 'first '].map(s => s.repeat(Math.floor(31990 / s.length)))) for (const m of [{ text: `${text}\nC&P` }, { text: `C&P ${text}` }, { text: `${text} C&P` }]) { isPlainOk(m); mayChangeOne(m); mayBeOk(m); }
+  assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms for all of them`);
 });
 test('H2: the words decide only when a message goes: nothing but the hold and its count\'s flag reads them', async () => {
   const lib = new URL('../lib/', import.meta.url);
@@ -828,6 +834,163 @@ test('H2: an OK that says which waits by itself, and behind another OK goes at o
     await both.pass(SETTLE_MS + LOOK_MS);
     assert.deepEqual(both.ids(), ['one', 'two']);
     assert.deepEqual(both.more, { one: 1 });
+  }
+});
+
+// ---- a tap that approves nothing, and words for all of it (12-31) ----
+
+// Each tap as the server stores it: its own text, and the record that says what it is.
+const ENTRY = { id: '1763452800000-fern01', repo: 'garden', worktree: 'ferns-1', design: 'ferns.md' };
+const LINE = { kind: 'land', at: T0 - 60e3, count: 1 }, CARD = { id: 'abcde', relayedAt: T0 - 3600e3, refusedAt: T0 - 1800e3 };
+const itemRef = { type: 'item', id: '1763452800000-fern01', place: 'open', asks: null, question: null, changed: false };
+const NO_YES_TAPS = {
+  askAgain: { text: ASK_AGAIN_SAY, ref: askAgainRef([CARD]) },
+  hour: { text: HOUR_SAY, ref: hourRef(LINE, T0 + 3600e3) },
+  undo: { text: UNDO_SAY, ref: undoRef(LINE, T0 + 3600e3) },
+  notNow: { text: noSay(ENTRY.id), ref: noRef(ENTRY) },
+  planFive: { text: PLAN_SAY, ref: planRef(1, 2) },
+  plainWords: { text: PLAIN_SAY, ref: itemRef, plain: { shown: 'a'.repeat(64), made: null } },
+  swap: { text: SWAP_SAY, ref: { type: 'story', id: 'first-garden', no: 3, swap: true, state: 'open' } }
+};
+const YES_TAPS = {
+  buildYes: { text: yesSay(ENTRY.id), ref: yesRef(ENTRY) },
+  choice: { text: choiceSay('b'), ref: choiceRef({ message: 'm_abcdef12', sentAt: T0 - 60e3, letter: 'b', shown: 'a'.repeat(64) }) }
+};
+const tapMeta = ({ ref, plain }) => ({ tappedAt: T0, ref, ...(plain ? { plain } : {}) });
+// What happens to an OK sent half a minute into the turn that `first` began.
+async function behind(first, text, other = false) {
+  const c = rig({ is: 'over', at: T0 - 5000 });
+  await c.say('first', first);
+  assert.deepEqual(c.ids(), ['first']);
+  c.opens(other);
+  await c.pass(30e3);
+  await c.ok('ok', text);
+  await c.pass(30e3);
+  return c;
+}
+
+test('a tap whose text is the server\'s own and approves nothing is no earlier OK: a C&P behind it waits, however it is worded', async () => {
+  for (const [name, tap] of Object.entries(NO_YES_TAPS)) {
+    const first = { text: tap.text, meta: tapMeta(tap) };
+    assert.equal(tapThatApprovesNothing({ from: 'jeff', kind: 'chat', ...first }), true, name);
+    for (const other of [false, true]) for (const text of ['C&P', 'Also C&P whatever is ready', 'C&P 2', 'C&P the first', 'C&P the ferns', 'C&P all eight', 'b']) {
+      const c = await behind(first, text, other);
+      assert.deepEqual(c.ids(), ['first'], `${name}, then ${text}`);
+      c.over();
+      await c.pass(SETTLE_MS + LOOK_MS);
+      assert.deepEqual([c.ids(), c.why.at(-1), c.more], [['first', 'ok'], ['ok', 'turnEnd'], {}], `${name}, then ${text}`);
+    }
+  }
+});
+
+test('behind such a tap a take-back or a limit goes at once, as before', async () => {
+  for (const [name, tap] of Object.entries(NO_YES_TAPS)) for (const text of ['stop', 'wait, the gate first', 'no, leave it', 'C&P but not 2', 'C&P?']) {
+    assert.deepEqual((await behind({ text: tap.text, meta: tapMeta(tap) }, text)).ids(), ['first', 'ok'], `${name}, then ${text}`);
+  }
+  // These read as an OK before, so an OK with a limit beside its C&P went at once behind them too.
+  for (const name of ['askAgain', 'hour', 'undo', 'notNow']) for (const text of ['C&P. Don\'t publish the ferns', 'C&P\nActually, leave the hedge', 'C&P 2\nthe gate can\'t go yet', 'C&P 2 and undo the hedge', 'C&P 2, the hedge shouldn\'t land', 'C&P 2, drop the hedge',
+    'C&P 2, the hedge can\'t go yet', 'C&P 2, keep the hedge back', 'C&P the first, excluding the hedge', 'C&P 2 \u{1F6AB} the hedge']) {
+    const tap = NO_YES_TAPS[name];
+    assert.deepEqual((await behind({ text: tap.text, meta: tapMeta(tap) }, text)).ids(), ['first', 'ok'], `${name}, then ${text}`);
+  }
+  assert.equal(limitsMore({ text: 'C&P 2' }), false);
+  assert.equal(limitsMore({ text: 'C&P 2', attachments: PHOTO }), true, 'a photo may show one');
+});
+
+test('it is known by the server\'s record, never by its words: the same words typed by him, or beside a record that is not whole, are an OK as before', async () => {
+  for (const name of ['askAgain', 'hour', 'undo', 'notNow']) {
+    const { text, ref } = NO_YES_TAPS[name];
+    for (const [how, m] of Object.entries({
+      typed: { text, meta: { tappedAt: T0 } }, none: { text, meta: null }, broken: { text, meta: { ref: { type: ref.type } } }, other: { text: `${text} C&P`, meta: { ref } }
+    })) {
+      assert.equal(tapThatApprovesNothing({ from: 'jeff', kind: 'chat', ...m }), false, `${name}, ${how}`);
+      assert.deepEqual((await behind(m, 'C&P 2')).ids(), ['first', 'ok'], `${name}, ${how}`);
+    }
+  }
+  // A tap that can be a yes stays one.
+  for (const [name, tap] of Object.entries(YES_TAPS)) {
+    const first = { text: tap.text, meta: tapMeta(tap) };
+    assert.equal(tapThatApprovesNothing({ from: 'jeff', kind: 'chat', ...first }), false, name);
+    assert.deepEqual((await behind(first, 'C&P 2')).ids(), ['first', 'ok'], name);
+    assert.deepEqual((await behind(first, 'C&P whatever is ready')).ids(), ['first'], `${name}: all of it changes nothing`);
+  }
+  // Nor does a tap hide the OK in front of it.
+  const c = rig({ is: 'over', at: T0 - 5000 });
+  await c.ok('one', 'C&P 1');
+  await c.say('tap', { text: ASK_AGAIN_SAY, meta: tapMeta(NO_YES_TAPS.askAgain) });
+  c.opens();
+  await c.pass(30e3);
+  await c.ok('two', 'C&P 2');
+  assert.deepEqual(c.ids(), ['one', 'tap', 'two']);
+  for (const m of [null, {}, { from: 'jeff', kind: 'chat', text: 'C&P', meta: { ref: 7 } }, { from: 'jarvis', kind: 'chat', text: ASK_AGAIN_SAY, meta: tapMeta(NO_YES_TAPS.askAgain) }]) assert.equal(tapThatApprovesNothing(m), false);
+});
+
+test('words for all of it behind a C&P change no earlier one; words for some of it, or with more behind them, do', async () => {
+  const all = [
+    'whatever', 'whatever is ready', 'whatever\'s ready', 'whatever\u2019s ready to go', 'whatever is ready to land', 'whatever is waiting', 'whatever is waiting for me', 'whatever is staged', 'whatever you have', 'whatever you\'ve got', 'whatever you have ready', 'whatever there is',
+    'what you have', 'what you\'ve got', 'what you got', 'what\'s ready', 'what is there', 'anything that\'s ready', 'anything that is ready', 'anything you have ready',
+    'everything', 'everything that\'s ready', 'everything that is ready', 'everything you have', 'all', 'all of them', 'all of it', 'all of these', 'all that is ready', 'them all', '\'em all', 'em all',
+    'the lot', 'the whole lot', 'the whole batch', 'the whole list', 'every one', 'every single one', 'every one of them', 'each one', 'each of them', 'all the ready ones', 'all of the ones that are ready'
+  ];
+  for (const words of all) for (const [before, after] of [['', ''], ['Also ', ''], ['The pump runs.\n\n', '!'], ['', ', thanks'], ['', ' now please'], ['', ' and keep digging'], ['', '. How are the ferns?'], ['', '\nThe gate looks good']]) {
+    const m = { text: `${before}C&P ${words}${after}` };
+    assert.deepEqual([isPlainOk(m), mayChangeOne(m)], [true, false], m.text);
+  }
+  // In capitals, and as he dictates it.
+  for (const text of ['C AND P WHATEVER IS READY', 'cnp  whatever  is ready', 'C&P The Lot']) assert.equal(mayChangeOne({ text }), false, text);
+  const some = [
+    '2', '#2', 'the first', 'the last one', 'the rest', 'the other', 'the ferns', 'one and three', 'both ferns and 2', 'half of them',
+    // A count may be fewer than an earlier "all" let go.
+    'all eight', 'all 8', 'all three of them',
+    // The words for all of it, and then which.
+    'whatever is ready for the ferns', 'whatever is ready in the garden', 'whatever is ready and tested', 'whatever is ready and is green', 'whatever is ready, the first at least', 'whatever is ready and 2', 'whatever you have for the ferns', 'whatever you like', 'what you think is best', 'whatever fern is ready', 'what', 'what is small',
+    'anything', 'anything small', 'the lot of ferns', 'the whole garden', 'every fern', 'each fern', 'every one of the ferns', 'all the small ones', 'all the ones in the garden', 'the ready ferns'
+  ];
+  for (const words of some) {
+    const m = { text: `C&P ${words}` };
+    assert.deepEqual([isPlainOk(m), mayChangeOne(m)], [true, true], m.text);
+  }
+  for (const words of ['all but 3', 'all but three', 'whatever is ready except 2', 'whatever is ready, not the ferns', 'only what is ready', 'just what you have', 'whatever is ready?', 'whatever is ready later', 'the lot if it is green']) assert.equal(isPlainOk({ text: `C&P ${words}` }), false, words);
+  // A limit in another line still counts.
+  for (const text of ['C&P whatever is ready. Don\'t publish the ferns', 'C&P the lot\nActually, leave the hedge']) assert.deepEqual([mayChangeOne({ text }), setsLimit({ text })], [true, true], text);
+  // And in the hold: behind an OK that is acted on.
+  for (const first of ['C&P 1', 'yes']) {
+    assert.deepEqual((await behind({ text: first }, 'Also C&P whatever is ready')).ids(), ['first'], first);
+    for (const text of ['C&P 2', 'C&P the first', 'C&P all but 3', 'C&P all eight', 'C&P whatever is ready. Don\'t publish the ferns']) assert.deepEqual((await behind({ text: first }, text)).ids(), ['first', 'ok'], `${first}, then ${text}`);
+  }
+});
+
+test('a limit in the C&P\'s own sentence goes at once behind an OK, whatever words for all of it stand in front', async () => {
+  const limits = [', the ferns can\'t go yet', ', excluding the ferns', ', keep the ferns back', ' minus the ferns', ', apart from the ferns', ' other than the ferns', ' - the ferns aren\'t green', ', the ferns tomorrow', ' and pause the ferns', ' \u26D4 ferns', ', I mean the ferns', ' I mean the ferns'];
+  for (const words of ['', ' all', ' everything', ' whatever is ready', ' the lot', ' what you have', ' every one of them']) for (const limit of limits) {
+    const m = { text: `C&P${words}${limit}` };
+    assert.deepEqual([isPlainOk(m), mayChangeOne(m)], [true, true], m.text);
+  }
+  for (const first of ['C&P all', 'yes']) for (const other of [false, true]) for (const text of ['C&P whatever is ready, the ferns can\'t go yet', 'C&P whatever is ready, excluding the ferns', 'C&P the lot, keep the ferns back', 'C&P all, excluding the ferns', 'C&P all minus the ferns']) {
+    assert.deepEqual((await behind({ text: first }, text, other)).ids(), ['first', 'ok'], `${first}, then ${text}`);
+  }
+  // On a line of its own: one that leaves something out by its first words, and beside "whatever is ready" any.
+  for (const text of ['C&P all\nExcluding the ferns', 'C&P all. Minus the ferns', 'C&P all\n- apart from the ferns', 'C&P all. Other than the ferns', 'C&P all. I mean the ferns', 'C&P whatever is ready\nThe ferns can\'t go yet', 'Keep the ferns back.\nC&P the lot']) assert.equal(mayChangeOne({ text }), true, text);
+  // By itself each waits, as any OK does: it is read as one.
+  const alone = rig();
+  await alone.ok('ok', 'C&P whatever is ready, excluding the ferns');
+  await alone.pass(30e3);
+  assert.deepEqual(alone.ids(), []);
+  // And these have no limit.
+  for (const text of ['C&P all and mend this pump', 'C&P, and yes to Fernwood', 'C&P and keep digging', 'The pump runs\nC&P all', 'Also C&P whatever is ready', 'I can\'t carry the big can.\nC&P all', 'C&P all at once']) assert.equal(mayChangeOne({ text }), false, text);
+  assert.equal(mayChangeOne({ text: 'C&P all, once the ferns are in' }), true);
+});
+
+test('words for all of it, then "in", "for", "from", "about" or "on" behind an "and" or a "now", name a part', () => {
+  for (const words of ['whatever is ready', 'the lot', 'what you have']) {
+    for (const link of ['and', 'now', 'too', 'again', 'please', 'now and', 'and also', ',']) for (const part of ['in the garden', 'for the ferns', 'from the shed', 'about the gate', 'on the wall']) {
+      const text = `C&P ${words}${link === ',' ? '' : ' '}${link} ${part}`;
+      assert.equal(mayChangeOne({ text }), true, text);
+    }
+    for (const rest of ['and information helps', 'now and keep digging', ', then water the gate', 'please and thanks']) {
+      const text = `C&P ${words} ${rest}`;
+      assert.equal(mayChangeOne({ text }), false, text);
+    }
   }
 });
 

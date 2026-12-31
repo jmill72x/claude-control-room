@@ -80,7 +80,11 @@ export const leadText = (...of) => leadCopy(...of).text;
 
 // The same with the kind of each line in front, in their order: `{ text, notes }`. A program goes by the kinds
 // (the channel gets them as `serverNotes`, lib/chat-socket.mjs), never by the words, which may change and which
-// he can copy. Every line has a kind, so none at all means that the text is his own, as he typed it.
+// he can copy. Every line has a kind, so none at all means that no line stands in front, and for a message sent
+// from the page that the text is his own.
+// NOT FOR A SHORTCUT, which has no kind: the server's words for what it shares ("Shared from the share
+// sheet: ...") are in its stored text, so its list can be empty too. It is told by `device`, and a reader
+// that asks whether these are his own typed words has to look there as well.
 export const NOTE_KINDS = Object.freeze([
   'late',           // written long before the lead was handed it: never a fresh go
   'waited',         // some time on its way, or the lead wrote to him after the tap

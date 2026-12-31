@@ -15,7 +15,7 @@ import { localToday } from '../due.js';
 import { clock } from './page.js';
 import { BACK_MS, OLD_MS } from './awake.js';
 import { cardTitle } from './board.js';
-import { okWaits, okWords, isSent, unsureWords, noCardWords, refusesWords, AT_THE_MINI } from './live.js';
+import { okWaits, okWords, isSent, unsureWords, noCardWords, refusesWords, APP_OR_MINI } from './live.js';
 import { homeCard, besideCard } from './home-card.js';
 import { waits, askTime } from './waiting.js';
 import { isWord } from './your-word.js';
@@ -114,7 +114,7 @@ function cardRow(cards, night, now) {
   if (cards.length === 0) return null;
   const [w] = cards;
   const name = w.run ?? w.who ?? 'A session';
-  const where = w.answer ? unsureWords(w.run ?? w.who ?? 'the session', w.answer) : w.chat === true ? null : noCardWords(w.noCard) ?? `Answer it in ${AT_THE_MINI}.`;
+  const where = w.answer ? unsureWords(w.run ?? w.who ?? 'the session', w.answer) : w.chat === true ? null : noCardWords(w.noCard) ?? `Answer it in ${APP_OR_MINI}.`;
   const more = cards.length === 1 ? null : `${cards.length - 1} more card${cards.length === 2 ? ' waits' : 's wait'} too.`;
   // One that refuses itself waits for no morning, so its reminders are not the point.
   const over = refusesWords(w, now);

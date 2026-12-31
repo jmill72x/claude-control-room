@@ -2,13 +2,14 @@
 // words of the line in Needs you, from the chat status's `refused`. The server lists one only on
 // the channel's word for that card, and `as` says how sure the words may be:
 //   sure      its call ended there and then
-//   unless    the same word, but the channel can't see an answer given at the terminal
+//   unless    the same word, but the channel can't see an answer given in the Claude app or at the terminal
 //   restart   the channel had restarted, so it may have been answered or gone before
 //   other     refused for a reason this server doesn't know
 // Checked by web/test/orbit-refused.test.js.
 import { localToday } from '../due.js';
 import { clock } from './page.js';
 import { shortDay } from './put-off.js';
+import { APP_OR_MINI } from './live.js';
 
 const finite = Number.isFinite;
 const AS = ['sure', 'unless', 'restart', 'other'];
@@ -61,13 +62,14 @@ export const clearWords = n => ({ say: `${n} cards that refused themselves`, but
 
 const at = (t, now) => (localToday(new Date(t)) === localToday(new Date(now)) ? clock(t) : `${clock(t)} on ${shortDay(localToday(new Date(t)))}`);
 const NOBODY = ', because nobody was using JarvisOS';
-const UNLESS = ', unless you had already answered it at the Mac mini';
+// (Read as a line is made, not at the start: live.js comes round to this file.)
+const unless = (what = 'it') => `, unless you had already answered ${what} in ${APP_OR_MINI}`;
 
 function said(r, now) {
   const t = at(r.refusedAt, now);
   if (r.as === 'restart') return `A card ran out of time at ${t}, after Jarvis's channel had restarted. If it was still open, it was refused, and nothing in it ran.`;
-  if (r.as === 'other') return `Jarvis's channel refused a card at ${t}, and didn't say why. Nothing in it ran${UNLESS}.`;
-  const sure = r.as === 'sure' ? '' : UNLESS;
+  if (r.as === 'other') return `Jarvis's channel refused a card at ${t}, and didn't say why. Nothing in it ran${unless()}.`;
+  const sure = r.as === 'sure' ? '' : unless();
   if (r.tapped === 'allow') return `Your Allow came too late: the card had refused itself at ${t}. Nothing in it ran${sure}.`;
   if (r.tapped === 'deny') return `A card refused itself at ${t}, before your Deny reached it. Nothing in it ran${sure}.`;
   return `A card refused itself at ${t}${r.away ? NOBODY : ''}. Nothing in it ran${sure}.`;
@@ -77,13 +79,13 @@ function said(r, now) {
 // call still looked open well after (`open`), and for a word this page doesn't know.
 // The row stands for good, and the call may be answered there after the refusal as well as before it (a Deny
 // that never arrived): so its "unless" names no time.
-const ROW_UNLESS = ', unless it was answered at the Mac mini';
+const rowUnless = () => `, unless it was answered in ${APP_OR_MINI}`;
 export function rowRefused(m) {
   const r = m?.refused;
   if (!finite(r?.at) || !finite(m.at)) return null;
   const t = at(r.at, m.at);
-  if (r.as === 'other') return `Refused by Jarvis's channel at ${t}, which didn't say why. Nothing in it ran${ROW_UNLESS}.`;
-  return r.as === 'sure' || r.as === 'unless' ? `Refused itself at ${t}. Nothing in it ran${r.as === 'sure' ? '' : ROW_UNLESS}.` : null;
+  if (r.as === 'other') return `Refused by Jarvis's channel at ${t}, which didn't say why. Nothing in it ran${rowUnless()}.`;
+  return r.as === 'sure' || r.as === 'unless' ? `Refused itself at ${t}. Nothing in it ran${r.as === 'sure' ? '' : rowUnless()}.` : null;
 }
 // "Bash, for Quill. Asked at 1:58 AM, and nobody answered in 15 minutes."
 const about = (r, now) => `${[r.tool, r.run && `for ${r.run}`].filter(Boolean).join(', ') || 'An approval card'}. Asked at ${at(r.relayedAt, now)}${r.minutes !== null && r.as !== 'other' && r.tapped === null ? `, and nobody answered in ${r.minutes} minute${r.minutes === 1 ? '' : 's'}` : ''}.`;
@@ -111,7 +113,7 @@ export function refusedView(list, now, older = null) {
   const plain = list.every(r => (r.as === 'sure' || r.as === 'unless') && r.tapped === null) && older?.plain !== false;
   return {
     title: plain
-      ? `${count} cards refused themselves${nobody ? ' ' : ', '}${when}. Nothing in them ran${list.some(r => r.as === 'unless') || older?.sure === false ? ', unless you had already answered one at the Mac mini' : ''}.`
+      ? `${count} cards refused themselves${nobody ? ' ' : ', '}${when}. Nothing in them ran${list.some(r => r.as === 'unless') || older?.sure === false ? unless('one') : ''}.`
       : `${count} cards ended without your answer, the last at ${last}.`,
     rows: [
       ...newest.map(r => ({ key: refusedKey(r), text: plain ? `${at(r.refusedAt, now)}: ${about(r, now)}` : `${said(r, now)} ${about(r, now)}` })),
