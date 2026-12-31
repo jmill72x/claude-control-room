@@ -35,7 +35,7 @@ import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
 import { placeFilter, settleStart } from '../lib/orbit/places.js';
 import { modeOf, mustOf } from '../lib/orbit/short-needs.js';
-import { useShortNeeds } from './useShortNeeds.js';
+import { useElseRest, useShortNeeds } from './useShortNeeds.js';
 import { RestLine } from './ShortNeeds.js';
 import './short-needs.css';
 import { wordLine } from '../lib/orbit/your-word.js';
@@ -215,7 +215,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
     part.current.focus({ preventScroll: true });
   };
   return (
-    <Question texts={texts}><div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`}>
+    <Question texts={texts}><div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`} data-approval={card.approval === true ? '' : undefined}>
       <button type="button" ref={head} id={`${bodyId}-head`} className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
         <span className="o-wcard-top">
           <span className="o-mono o-wchip">{card.chip}</span>
@@ -313,6 +313,8 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
     answered: new Set(theirs.filter(c => c.answer && answerView(answers?.state, c.answer, now)?.mode === 'answered').map(c => c.itemId))
   });
   const view = short.view;
+  // One that came or went under "Urgent elsewhere" has moved the list, and the others there.
+  const rests = useElseRest(state.filter, loading ? null : view.elsewhere.map(c => c.key).join('\n'));
   // Only Needs you tells the number: a desk's is a part of it.
   const whole = desk === null;
   const number = whole ? view.count : desk.count; // a desk's is its chip's (desks.js, deskCount)
@@ -434,7 +436,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   );
 
   return (
-    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted ? '' : undefined} data-over-still={short.over ? '' : undefined}>
+    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted || rests ? '' : undefined} data-else-still={rests ? '' : undefined} data-over-still={short.over ? '' : undefined}>
       {whole && <WordLine line={line} onGo={onWord} />}
       <div className="o-wait-head">
         <div className="o-wait-count">

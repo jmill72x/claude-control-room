@@ -1045,9 +1045,11 @@ test('an Allow keeps no take-back and nothing past its time: what is no plain OK
 test('M1: an OK with a limit or a take-back in any line or sentence goes with the Allow, as before; one that only says which stays', async () => {
   const goes = [
     'C&P. Don\'t publish the ferns', 'C&P\nleave the ferns', 'Not the ferns.\nC&P', 'No ferns today. C&P', 'C&P. Don\u2019t publish the ferns', 'C&P\n\nThe gate is fine. Only that one', 'C&P. The ferns shouldn\'t go out',
-    'C&P\nI changed my mind on the ferns', 'C&P. We can drop the ferns', 'C&P\nEverything before the ferns', 'C&P. Please avoid the ferns', 'C&P\nthe ferns \u{1F44E}', 'The ferns can\'t land yet\nC&P', 'C&P\nThat was great, undo the ferns', 'C&P\nCan you undo the ferns', 'There is no way I can carry it. C&P'
+    'C&P\nI changed my mind on the ferns', 'C&P. We can drop the ferns', 'C&P\nEverything before the ferns', 'C&P. Please avoid the ferns', 'C&P\nthe ferns \u{1F44E}', 'The ferns can\'t land yet\nC&P', 'C&P\nThat was great, undo the ferns', 'C&P\nCan you undo the ferns', 'There is no way I can carry it. C&P',
+    'C&P\nthe ferns tomorrow', 'C&P. The ferns tonight', 'C&P\nask me first', 'C&P\nonce I have looked', 'C&P. Pause the ferns', 'Please delay the ferns.\nC&P', 'C&P\nplease remove the ferns', 'C&P. Keep the ferns back', 'C&P\nHang on', 'c and p the gate and the ferns tomorrow',
+    ...['doesnt', 'isnt', 'arent', 'didnt', 'wouldnt', 'havent'].map(w => `C&P\nthe gate ${w} squeak`), ...['\u{1F6AB}', '\u26D4', '\u26D4\uFE0F', '\u23F8', '\u23F8\uFE0F', '\u2717', '\u2716', '\u2716\uFE0F'].map(s => `C&P\nthe ferns ${s}`)
   ];
-  const stays = ['C&P', 'C&P all', 'C&P 2', 'C and P', 'C&P everything, thanks', 'The gate is painted.\nC&P', 'C&P\nHow are the ferns?', 'C&P everything\nHave you seen https://example.test/a?b=not', 'yes', 'b', 'go ahead'];
+  const stays = ['C&P thanks', 'C&P, thank you!', 'C&P\nThanks \u{1F44D}', 'C&P\nKeep watering the ferns', 'C&P\nThe gate is back up','C&P', 'C&P all', 'C&P 2', 'C and P', 'C&P everything, thanks', 'The gate is painted.\nC&P', 'C&P\nHow are the ferns?', 'C&P everything\nHave you seen https://example.test/a?b=not', 'yes', 'b', 'go ahead'];
   for (const [list, limits] of [[goes, true], [stays, false]]) for (const text of list) {
     assert.deepEqual([isPlainOk({ text }), setsLimit({ text })], [true, limits], text);
     const c = rig({ other: false });
@@ -1057,6 +1059,12 @@ test('M1: an OK with a limit or a take-back in any line or sentence goes with th
     answers(c, 'allow', 'allow');
     assert.deepEqual(c.ids(), limits ? ['one', 'allow'] : ['allow'], text);
   }
+  // A photo or a file may hold a limit, whatever the words say; a voice note's sound is its words.
+  for (const [type, limits] of [['image/jpeg', true], ['application/pdf', true], ['text/plain', true], [undefined, true], ['audio/mp4', false]]) {
+    const m = { text: 'C&P', attachments: [{ type }] };
+    assert.deepEqual([isPlainOk(m), setsLimit(m)], [true, limits], String(type));
+  }
+  assert.equal(setsLimit({ text: 'C&P', attachments: [] }), false);
   // It takes a clean one in front of it along; one behind it stays.
   const c = rig({ other: false });
   await c.ok('one');

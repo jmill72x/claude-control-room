@@ -10,7 +10,7 @@ Three rare moves that the re-read of "Needs you opens on three" found. How it wo
 
 **Still open, older than this and outside the three (found by reading, but for the last):**
 
-- An approval, an alert or a P0 that comes in under "Urgent elsewhere" pushes the list down at once, with no hold and no rest. The same goes for one that comes in first in a list drawn whole (after Show more, or with nothing to fold). These cards are drawn in the same step as the page's new data, so the place before it would have to be measured earlier.
+- An approval, an alert or a P0 that comes in under "Urgent elsewhere" pushes the list down at once, with no hold. (It rests now: [a tap in Needs you lands where he aimed](2026-12-30-a-tap-lands-where-he-aimed.md).) The same goes, with no rest either, for one that comes in first in a list drawn whole (after Show more, or with nothing to fold). These cards are drawn in the same step as the page's new data, so the place before it would have to be measured earlier.
 - A card that goes lets those under it move up.
 - When the last card to answer here goes while urgent ones of other places stand there, the panel changes to the whole list with no rest.
 - The first line of the panel grows by 5 px on an iPhone when it begins to count an approval, and all under it moves by as much.

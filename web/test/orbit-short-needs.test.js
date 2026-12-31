@@ -4,13 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { waitingCards, waitingView, WAIT_SHOWN } from '../src/lib/orbit/waiting.js';
 import { placeFilter, restLine, settleStart, WHOLE } from '../src/lib/orbit/places.js';
 import { alike, ARRIVE_MS, arrive, cameOver, choose, inOrder, modeOf, mustOf, NEEDS_KEY, NEEDS_SHOWN, readShown, SHORT_ON, shortView, step, writeShown } from '../src/lib/orbit/short-needs.js';
 import { RestLine } from '../src/orbit/ShortNeeds.js';
-import { hold, onCard, slotAt, useShortNeeds } from '../src/orbit/useShortNeeds.js';
+import { hold, onCard, slotAt, useElseRest, useShortNeeds } from '../src/orbit/useShortNeeds.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const TODAY = '2031-05-13', NOW = new Date(2031, 4, 13, 15, 0).getTime();
@@ -279,16 +279,17 @@ test('the approval card over the list is as it was: the hold is the list\'s and 
   // The page's own hold knows nothing of these cards.
   assert.match(jsx, /const still = useHeld\(card \? [^\n]*, SETTLE_MS, \{ first: false \}\);/);
   assert.equal(jsx.match(/short\.shifted/g).length, 1);
-  assert.match(jsx, /className="o-panel o-wait" ref=\{panel\} data-list-still=\{short\.shifted \? '' : undefined\} data-over-still=\{short\.over \? '' : undefined\}>/);
+  assert.match(jsx, /className="o-panel o-wait" ref=\{panel\} data-list-still=\{short\.shifted \|\| rests \? '' : undefined\} data-else-still=\{rests \? '' : undefined\} data-over-still=\{short\.over \? '' : undefined\}>/);
   assert.ok(jsx.indexOf('<HomeCard') < jsx.indexOf('className="o-wcards"'), 'it stands over the list');
   assert.doesNotMatch(src('orbit/HomeCard.jsx') + src('orbit/Chat.jsx'), /list-still|short-needs|useShortNeeds/);
   // Every rule of the hold starts at the list's cards or after the panel.
   const css = src('orbit/short-needs.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = css.split('{')[0 + css.split('{').findIndex(p => p.includes('data-list-still'))].split('}').at(-1).split(/,\n/).map(r => r.trim());
-  assert.equal(rules.length, 6);
+  assert.equal(rules.length, 7);
   for (const r of rules.slice(0, 4)) assert.match(r, /^\.o-wait\[data-list-still\] (> \.o-wcards:not\(\.o-wcards-else\) |~ \* )/, r);
   // After a scroll what stands over the list rests too; no rule ever names the approval card's buttons.
-  assert.deepEqual(rules.slice(4).map(r => r.replace(/ :is\(button, a, .*/, '')), ['.o-wait[data-over-still] > :is(button, a)', '.o-wait[data-over-still] > :not(.o-wait-ok, .o-wcards:not(.o-wcards-else))']);
+  assert.deepEqual(rules.slice(4).map(r => r.replace(/ :is\(button, a, .*/, '')), ['.o-wait[data-else-still] > .o-wcards-else .o-wcard:not([data-approval])', '.o-wait[data-over-still] > :is(button, a)', '.o-wait[data-over-still] > :not(.o-wait-ok, dialog.o-run, .o-wcards:not(.o-wcards-else))']);
+  assert.match(jsx, /<div className=\{`o-wcard [^\n]*`\} data-approval=\{card\.approval === true \? '' : undefined\}>/);
   assert.doesNotMatch(readFileSync(new URL('../src/orbit/orbit.css', import.meta.url), 'utf8'), /list-still/);
   assert.match(hook, /finger\.current = e\.target/);
   assert.match(hook, /\{ came: anew \? 0 : cameOver\(drawn, next\), finger: finger\.current \}/);
@@ -296,6 +297,49 @@ test('the approval card over the list is as it was: the hold is the list\'s and 
   assert.match(jsx, /\{view\.top > 0 && <div className="o-wcards o-wcards-top">\{view\.shown\.slice\(0, view\.top\)\.map\(draw\)\}<\/div>\}/);
   assert.match(css, /\.o-wcards\.o-wcards-top \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(hook, /LIFTS = \['pointerup', 'pointercancel'\]/);
+});
+
+test('one that comes, goes or changes places under "Urgent elsewhere" rests the list from that very draw; his own pick of a place does not', () => {
+  // What the hook says in the last of these draws, each { filter, keys }.
+  const after = (...draws) => {
+    let said = null;
+    const Probe = () => { const [n, setN] = useState(0); said = useElseRest(draws[n].filter, draws[n].keys); if (n < draws.length - 1) setN(n + 1); return null; };
+    renderToStaticMarkup(createElement(Probe));
+    return said;
+  };
+  const here = keys => ({ filter: placeFilter('here'), keys }), whole = { filter: null, keys: '' };
+  assert.equal(after(here('a')), false, 'as it comes up');
+  assert.equal(after(here('a'), here('a')), false);
+  for (const [was, now] of [['', 'a'], ['a', 'b\na'], ['b\na', 'a'], ['a', ''], ['a\nb', 'b\na']]) assert.equal(after(here(was), here(now)), true, `${was} to ${now}`);
+  assert.equal(after(here('a'), here('b\na'), here('b\na')), true, 'and it goes on');
+  assert.equal(after(here(null), here('a')), false, 'the board was not read yet');
+  assert.equal(after(whole, here('a')), false, 'the start as it is settled, or a place he picks');
+  assert.equal(after(here('a'), whole), false);
+  assert.equal(after(here('a'), whole, here('b')), false);
+  // The panel gives it the cards that are drawn there, an approval's among them.
+  const jsx = src('orbit/Waiting.jsx');
+  assert.match(jsx, /const rests = useElseRest\(state\.filter, loading \? null : view\.elsewhere\.map\(c => c\.key\)\.join\('\\n'\)\);/);
+  const ok = { who: 'Juniper Vale', run: null, tool: 'Bash', since: NOW - 60e3, cardSince: NOW - 60e3, row: null, chat: true };
+  const items = many(5, 'here'), keysOf = (list, more) => panel(cardsOf(list, more)).view.elsewhere.map(c => c.key).join('\n');
+  const none = keysOf(items);
+  assert.equal(none, '');
+  const all = [keysOf(items, { approvalWaits: [ok] }), keysOf(items, { alerts: [alert] }), keysOf([...items, item('fire', 'mini', { priority: 'P0' })])];
+  assert.equal(new Set([none, ...all]).size, 4);
+  for (const keys of all) assert.equal(after(here(none), here(keys)), true);
+  // No approval card is ever in the list that rests then: with a place drawn it stands over it.
+  assert.ok(panel(cardsOf(items, { approvalWaits: [ok] })).view.elsewhere[0].approval);
+});
+
+test('a rest never reaches Answer one at a time or the picks, but for their line about an approval card', () => {
+  for (const f of ['orbit/QuestionRun.jsx', 'orbit/Picks.jsx']) {
+    assert.match(src(f), /<dialog ref=\{dialog\} className="o-run[ "]/, f);
+    assert.match(src(f), /className=\{`o-run-ok\$\{/, f);
+  }
+  const css = src('orbit/orbit.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(css.match(/[^{}]*\[data-still\][^{}]*\{[^}]*\}/g).map(r => r.trim()), ['[data-still] :is(button, a, summary, label, input, textarea, select):not(dialog.o-run *),\n[data-still] dialog.o-run .o-run-ok button { pointer-events: none; }']);
+  // The dialogs stand in the panel in front of its lists, so what is held "after the list" is never in one.
+  const jsx = src('orbit/Waiting.jsx');
+  for (const at of ['<QuestionRun', '<PicksScreen']) assert.ok(jsx.indexOf(at) > 0 && jsx.indexOf(at) < jsx.indexOf('className="o-wcards'), at);
 });
 
 // The page as rows from top to bottom, each { h, kind }, for hold(): `scroll` is how far down he is.

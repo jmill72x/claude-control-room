@@ -6,13 +6,16 @@
 /* Cards came in or changed places a moment ago (useShortNeeds.js): these cards and all that is under them on the
    page have moved, and take no tap. What stands over them, the approval card and the urgent ones of other
    places included, has not, and is as it was. (When that did move, by a scroll that held a card of the list or by a line
-   that came in over it, it rests as long: data-over-still. The approval card is never held by this.) */
+   that came in over it, it rests as long: data-over-still. The approval card is never held by this.)
+   One that came or went under "Urgent elsewhere" moved the others there too: data-else-still, which holds them, but
+   never an approval's. Answer one at a time and the picks are dialogs over the page: nothing in them moved. */
 .o-wait[data-list-still] > .o-wcards:not(.o-wcards-else) :is(button, a, summary, label, input, textarea, select),
 .o-wait[data-list-still] > .o-wcards:not(.o-wcards-else) ~ :is(button, a):not(.o-needs-more),
 .o-wait[data-list-still] > .o-wcards:not(.o-wcards-else) ~ * :is(button, a, summary, label, input, textarea, select),
 .o-wait[data-list-still] ~ * :is(button, a, summary, label, input, textarea, select),
+.o-wait[data-else-still] > .o-wcards-else .o-wcard:not([data-approval]) :is(button, a, summary, label, input, textarea, select),
 .o-wait[data-over-still] > :is(button, a),
-.o-wait[data-over-still] > :not(.o-wait-ok, .o-wcards:not(.o-wcards-else)) :is(button, a, summary, label, input, textarea, select) { pointer-events: none; }
+.o-wait[data-over-still] > :not(.o-wait-ok, dialog.o-run, .o-wcards:not(.o-wcards-else)) :is(button, a, summary, label, input, textarea, select) { pointer-events: none; }
 /* The line rests by itself. Held with the page as well (data-still, orbit.css), it would count as laid bare after
    that (usePlace.js) and rest twice as long. */
 .o-wait .o-needs-more.o-fold-toggle { pointer-events: auto; }

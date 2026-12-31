@@ -567,8 +567,11 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 /* The open approval card, between the tiles and the list (HomeCard.jsx). It is .o-chat
    too, so the card has the Chat tab's colours, light and dark. */
 .o-wait-ok { display: flex; flex-direction: column; gap: 8px; }
-/* The second after that card came, ended or went: what is under it has moved (Waiting.jsx). */
-[data-still] :is(button, a, summary, label, input, textarea, select) { pointer-events: none; }
+/* The second after that card came, ended or went: what is under it has moved (Waiting.jsx). Not in Answer one at a
+   time or the picks, which lie over the page and stay as they are, but for their line about that card, which has
+   just come in over the end of what he reads. */
+[data-still] :is(button, a, summary, label, input, textarea, select):not(dialog.o-run *),
+[data-still] dialog.o-run .o-run-ok button { pointer-events: none; }
 .o-wait-ok-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .o-wait-ok-title { font-weight: 700; color: var(--c-heading); }
 .o-wait-ok-note { margin: 0; font-size: 0.9em; font-weight: 600; color: var(--c-amber); }

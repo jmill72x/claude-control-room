@@ -43,8 +43,10 @@ test('H2: the line on one that more of his follow, word for word', () => {
 });
 
 test('L3: the line on one behind which he allowed a card, word for word, between the other two, which stay as they are', async () => {
-  assert.equal(allowedNote(1), '[Jeff allowed 1 approval card after he sent this. That card is answered, and this is no second OK for it. If it approves anything, that covers only what you had asked him before he sent it.]');
-  assert.equal(allowedNote(2), '[Jeff allowed 2 approval cards after he sent this. Those cards are answered, and this is no second OK for them. If it approves anything, that covers only what you had asked him before he sent it.]');
+  assert.equal(allowedNote(1), '[Jeff allowed 1 approval card after he sent this. You have that answer, or the card ended by itself; either way this is no second OK for it. If it approves anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]');
+  assert.equal(allowedNote(2), '[Jeff allowed 2 approval cards after he sent this. You have those answers, or a card ended by itself; either way this is no second OK for them. If it approves anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]');
+  // What a program in another repo finds it by.
+  for (const n of [1, 2, 12]) assert.match(allowedNote(n), /^\[Jeff allowed \d+ approval cards? after he sent this\. [^[\]]+\]$/);
   for (const n of [0, -1, 1.5, null, undefined, '2']) assert.equal(allowedNote(n), null);
   assert.equal(leadText(say('C&P'), T0 + 60e3, null, { wrote: ['m_a'], more: 1, allowed: 1 }), `${waitedNote({ wrote: ['m_a'], tappedAt: T0, when })}\n\n${allowedNote(1)}\n\n${moreNote(1)}\n\nC&P`);
   for (const text of [allowedNote(1), allowedNote(3).toUpperCase()]) assert.equal(imitatesWaitedLine(text), true);

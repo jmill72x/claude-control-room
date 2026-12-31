@@ -64,6 +64,17 @@ export function hold(panel, change, { came = 0, finger = null } = {}) {
   return window.scrollY !== y;
 }
 
+// True for SETTLE_MS from the very draw in which other cards stand under "Urgent elsewhere" than before: one that
+// comes or goes there moves the whole list. Not when he picked another place himself, nor as the page comes up.
+//   filter  the place that is drawn; `keys` the cards that stand there, in their order, null before there is a list
+export const elseMoved = (was, now) => was.filter === now.filter && was.keys !== null && now.keys !== null && was.keys !== now.keys;
+export function useElseRest(filter, keys) {
+  const [was, setWas] = useState({ filter, keys, n: 0 });
+  const n = was.n + (elseMoved(was, { filter, keys }) ? 1 : 0);
+  if (was.filter !== filter || was.keys !== keys) setWas({ filter, keys, n });
+  return useHeld(n, SETTLE_MS, { first: false });
+}
+
 //   state   Needs you's; `panel` its section
 //   full    the panel as it was before this (waitingView's); `list` every card of its list, `every` all there are
 //   must, answered  short-needs.js, choose

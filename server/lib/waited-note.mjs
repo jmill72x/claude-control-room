@@ -29,12 +29,14 @@ export function waitedNote({ wrote = [], ms = 0, tappedAt, when }) {
   return `[Sent ${when(tappedAt)}, before ${were}${named} ${n === 1 ? 'was' : 'were'} written or last edited. He had not seen ${them}, and this answers nothing in ${them}. If it approves anything, that covers only what you had asked him before that time, as it stood then. For anything in ${them}, ask him again. A no, a stop or a limit in this message still counts.]`;
 }
 
-// `allowed`: how many approval cards he allowed after the tap. The lead has had those answers already, and a
-// bare "C&P" behind one reads as a fresh one.
+// `allowed`: how many approval cards he allowed after the tap. The lead has had those answers already, unless a
+// card ended by itself in that moment, and a bare "C&P" behind one reads as a fresh one.
+// (Another program finds this line by its first sentence and its last bracket: jarvis, cp_answer.py. So the first
+// sentence stays as it is, and there is no other square bracket in it.)
 export function allowedNote(allowed) {
   if (!Number.isSafeInteger(allowed) || allowed < 1) return null;
-  const [cards, done, them] = allowed === 1 ? ['1 approval card', 'That card is answered', 'it'] : [`${allowed} approval cards`, 'Those cards are answered', 'them'];
-  return `[Jeff allowed ${cards} after he sent this. ${done}, and this is no second OK for ${them}. If it approves anything, that covers only what you had asked him before he sent it.]`;
+  const [cards, done, them] = allowed === 1 ? ['1 approval card', 'You have that answer, or the card ended by itself', 'it'] : [`${allowed} approval cards`, 'You have those answers, or a card ended by itself', 'them'];
+  return `[Jeff allowed ${cards} after he sent this. ${done}; either way this is no second OK for ${them}. If it approves anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]`;
 }
 
 // `more`: how many of his messages follow this one right away. They are on file already, so the

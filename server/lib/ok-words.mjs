@@ -87,12 +87,13 @@ const SPEAKS_OF = /(?:^|[^\p{L}\p{N}'])(?:(?:the|an?|your|my|this|that|every|to|
 const ASKS = /^[^\p{L}\p{N}]*(?:why|how|what|when|where|who|which|did|does|do|is|are|was|were|has|have|should|could|can|would|will)(?![\p{L}\p{N}'])/u;
 const changes = s => /\d/.test(s.replace(TIMES, ' ')) || WHICH.test(s) || s.split(/(?=candp)/).some(p => p.startsWith('candp') && !GOES_ON.test(p)) || SPEAKS_OF.test(s) || ASKS.test(s);
 
-// Asked of a message that isPlainOk is true of. A picture may show what its words don't say; a voice
-// note's sound is its words.
+// A picture or a file may show what its message's words don't say; a voice note's sound is its words.
+const showsMore = m => (m.attachments ?? []).some(a => typeof a?.type !== 'string' || !a.type.startsWith('audio/'));
+// Asked of a message that isPlainOk is true of.
 export function mayChangeOne(m) {
   const all = sentences(m.text);
   if (!all.some(holdsCp)) return LETTER.test(plain(m.text)) || /\d/.test(m.text);
-  if ((m.attachments ?? []).some(a => typeof a?.type !== 'string' || !a.type.startsWith('audio/'))) return true;
+  if (showsMore(m)) return true;
   return all.some(s => begins(s) || (holdsCp(s) ? changes(s) : UNDOES.test(s) || (HOLDS_BACK.test(s) && LANDING.test(s))));
 }
 
@@ -100,10 +101,14 @@ export function mayChangeOne(m) {
 
 // Words that may take back or limit, wherever they stand in a line. Wide on purpose: one too many only
 // means that the message goes when it went before.
-const MAY_LIMIT = word('\\p{L}+n\'t|cannot|cant|wont|shouldnt|nothing|none|neither|nor|avoid|exclud\\p{L}+|drop|forget|scratch|never ?mind|actually|rather|yet|sorry');
-const NO_HAND = /[\u{1F44E}\u274C\u{1F6D1}\u270B]/u;
-// Asked of a message that isPlainOk is true of. What only says which ("C&P 2") is no limit.
-export const setsLimit = m => sentences(m.text).some(s => LIMITED.test(s) || begins(s) || UNDOES.test(s) || HOLDS_BACK.test(s) || MAY_LIMIT.test(s) || NO_HAND.test(s));
+const MAY_LIMIT = word('\\p{L}+n\'t|cannot|cant|wont|shouldnt|doesnt|isnt|arent|didnt|wouldnt|havent|nothing|none|neither|nor|avoid|exclud\\p{L}+|drop|forget|scratch|never ?mind|actually|rather|yet|sorry|tomorrow|tonight|first|once|pause|delay|remove|hang on');
+// "Keep the ferns back". (Two looks, so that a long text of nothing but "keep" stays quick.)
+const KEEP = word('keep'), BACK = word('back');
+// Thumbs down, a cross (three kinds), a stop sign, a raised hand, no entry (two), pause.
+const NO_HAND = /[\u{1F44E}\u274C\u2717\u2716\u{1F6D1}\u270B\u{1F6AB}\u26D4\u23F8]/u;
+// Asked of a message that isPlainOk is true of. What only says which ("C&P 2") is no limit. A photo or a file may
+// hold one.
+export const setsLimit = m => showsMore(m) || sentences(m.text).some(s => LIMITED.test(s) || begins(s) || UNDOES.test(s) || HOLDS_BACK.test(s) || MAY_LIMIT.test(s) || (KEEP.test(s) && BACK.test(s)) || NO_HAND.test(s));
 
 const MAYBE = /(?<![\p{L}\p{N}])(?:yes|yep|yeah|yup|ok|okay|sure|approved?|land|merge|ship|go ahead|go for it|do (?:it|that|both|all))(?![\p{L}\p{N}])|\u{1F44D}|\u{1F44C}|\u2705/u;
 const NUMBERS = /^[\s\d,.&#]*\d[\s\d,.&#]*(?:and[\s\d,.&#]+)*$/;

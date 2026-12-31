@@ -453,7 +453,7 @@ drops a verdict for a request that is no longer open.
   | Any other behind one that waits | together with it, the first one first |
   | One whose first word is "stop" or "wait" (any case) | at once, after any that wait in front of it |
   | A Deny on an approval card, a stop by Face ID, an event | the same |
-  | An Allow on an approval card | at once. The plain OKs that wait stay waiting. Anything else that waits goes in front of it, with all before that; so does a plain OK with a limit or a take-back in any line ("C&P. Don't publish the ferns"). In doubt it goes. "C&P 2" stays |
+  | An Allow on an approval card | at once. The plain OKs that wait stay waiting. Anything else that waits goes in front of it, with all before that; so does a plain OK with a photo or a file, or with a limit or a take-back in any line ("C&P. Don't publish the ferns", "the ferns tomorrow", "keep the ferns back", a no-entry sign). In doubt it goes. "C&P 2" and "C&P, thanks" stay |
   | Anything the channel's stream catches up on, as after a restart | at once |
 
   **Plainly an OK** (`lib/ok-words.mjs`):
@@ -478,7 +478,7 @@ drops a verdict for a request that is no longer open.
 
   **Before you go back to a server from before this:**
   1. `touch ~/.local/state/jarvis-os/busy-hold-off`. What waits goes at once, and nothing new waits.
-  2. Wait a few seconds, until no message on the page says that Jarvis is in the middle of a step.
+  2. Wait a few seconds, until no message on the page says that Jarvis is in the middle of a step, and your last message shows as delivered.
   3. Go back.
   4. Delete the file.
 
@@ -487,8 +487,8 @@ drops a verdict for a request that is no longer open.
   seen it, and this answers nothing in it. If it approves anything, that covers only what you had asked him before that time, as it stood then. For
   anything in it, ask him again. A no, a stop or a limit in this message still counts.]" When he wrote nothing since and it was on its way for 30 seconds
   or more, the time alone: "[Sent 1:05 PM EST, 48 s before it reached you.]" When he allowed an approval card after the tap, behind either of these: "[Jeff allowed 1
-  approval card after he sent this. That card is answered, and this is no second OK for it. If it approves anything, that covers only what you had asked
-  him before he sent it.]" When more of the owner's messages go right behind it: "[1 more message of
+  approval card after he sent this. You have that answer, or the card ended by itself; either way this is no second OK for it. If it approves
+  anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]" When more of the owner's messages go right behind it: "[1 more message of
   Jeff's follows this one. Read it first: fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. …]" They
   stand in front of his words, and words of his that copy one, also with look-alike letters of another alphabet, get a line that says so.
 
