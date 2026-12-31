@@ -25,6 +25,7 @@ A C&P sent while Jarvis is in the middle of a step waits for the step's end, so 
 - "Yes drop it", and a C&P on the next line, goes at once behind an OK or a tap. "Drop it" at the start of a line is a take-back by its shape, and whether it answers a question or takes the OK back can't be told from the words.
 - "C&P all for the ferns" waits behind an OK, and so does "C&P all" with "The ferns can't go yet" on a line below, both as before this build.
 - "C&P whatever is ready and in the meantime water the gate" goes at once behind an OK: "in" behind an "and" reads as naming a part.
+- Ways to leave a part out that no word list catches without taking much else for one: "C&P whatever is ready, save the ferns for Monday", "ferns on Friday", "the ferns still need work". Behind an OK these wait. ("Aside from", "besides", "ignore" and "omit" are on the list [since the same day](2026-12-31-a-step-he-asks-for-waits.md).)
 - An answer tapped on a Needs you card has no text on file, so a Yes there is not seen as an earlier OK. A "C&P 2" behind it waits, as it did before this.
 
 **Checked:** each kind of tap as the server stores it, with the words above, in the hold on a clock of its own; breakages of each rule; both suites. **Not checked:** the real server running, the released channel with a real session.

@@ -473,7 +473,7 @@ drops a verdict for a request that is no longer open.
   | What | When it goes |
   |---|---|
   | A chat message, no turn open | at once |
-  | One that is plainly an OK, a turn open | about a third of a second after the turn's last line, or four minutes after his tap, whichever is first |
+  | One that is plainly an OK, or asks for one step that can't be a correction (both below), a turn open | about a third of a second after the turn's last line, or four minutes after his tap, whichever is first |
   | Any other, in a turn that his own message began, or in any turn for twenty minutes after a message of his, whatever it said ("publish it", a stop), his answer to an approval card (allow or deny) or a stop by Face ID | at once, in the middle of the step, with what waits in front of it |
   | Any other, in a turn that something else began (a run's report, an event), after twenty minutes without any of these | the same as an OK |
   | A second OK behind one that waits | when the turn that the first one began has ended, or at its own four minutes |
@@ -487,9 +487,14 @@ drops a verdict for a request that is no longer open.
   - **With a C&P** (also "c and p", CNP): the line or sentence that holds it has no limiting word (no, not, don't, never, stop, wait, hold, cancel,
     except, but, only, just, skip, leave, later, until, after, if, unless, without, instead) and no question mark. Its other lines, its length and a
     photo are nothing against it: the message is read as one, so a limit in it is read together with its C&P.
-  - **Without one:** a yes, a go ahead, an approved or one letter alone, in at most 60 characters with no photo and nothing beside it but "and", "all",
-    "both", "to", "please", "thanks", "Jarvis" and numbers.
-  - **Within twenty minutes of another OK** it must not be able to change that one, so it is none when it says which (a letter, numbers, "the first", a
+  - **Without one:** a yes (also yep, yeah, sure, ok), a go ahead, "do it", "go for it", "please do", "sounds good", an approved or one letter alone, in at
+    most 60 characters with no photo and nothing beside it but "and", "all", "both", "to", "please", "thanks", "great", "Jarvis" and numbers.
+  - **One step in plain words** ("and restart the pump", "yes, install it"; `stepOf`): one verb of a landing, a sending, a start, an install or work like
+    running the tests, then nothing, "it", or "the" and a few words that name a thing. A limit, a time, a place, a choice, a question or any other word, and it is
+    none. It waits only when it can't correct what an earlier message of his let start: never within twenty minutes of one that names the same kind of step (an hour without an "and"). Behind any
+    other it waits when it says that it comes on top and names the thing, when it begins as a yes and nothing before it can be one, when only a bare C&P stands
+    before it, or when the lead's last question offered this very step ("OK to restart the pump?"). The table: `docs/next/2026-12-31-a-step-he-asks-for-waits.md`.
+  - **Within twenty minutes of another OK** it must not be able to change that one, so it is none when it says which (a letter, numbers, "ok both" but not "yes to both", "the first", a
     name right behind the C&P), when it only speaks of a C&P ("why did you C&P that"), when any line or sentence begins as a take-back does ("just…",
     "actually…", "please don't…"), gives such an order behind a comma, undoes something or says that something should not land, or when it comes with a photo.
     Words for all of it right behind the C&P ("whatever is ready", "what you have", "the lot", "every one of them") pick nothing out; a count ("all eight") may.

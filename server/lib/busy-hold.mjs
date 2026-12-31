@@ -6,9 +6,10 @@
 // line it would have been. Only WHEN a message is handed over changes: never its words, its device, its
 // time, the late rule, or what may approve.
 //
-//   waits            one that is plainly an OK (lib/ok-words.mjs), in any turn; any other of the owner's
-//                    chat messages only in a turn that something else began (a report, an event), and
-//                    when nothing of his reached him in the last LATELY_MS. In their order
+//   waits            one that is plainly an OK (lib/ok-words.mjs), in any turn, and one that asks for one step
+//                    in plain words ("and restart the pump"), under the rule for it below; any other of the
+//                    owner's chat messages only in a turn that something else began (a report, an event),
+//                    and when nothing of his reached him in the last LATELY_MS. In their order
 //   never waits      one whose first word is "stop" or "wait"; an approval card's answer; a stop by Face
 //                    ID; an event; anything a stream sends as it catches up. What waits in front of one
 //                    of these goes first, right then: the channel drops a line whose number is below one
@@ -34,6 +35,13 @@
 //   answers a question of a minute ago would never wait. A tap whose text is the server's own and approves
 //   nothing (tapThatApprovesNothing) is no such OK, whatever words are in it (2026-12-31: "This is not an OK
 //   for it" read as one). Only an OK with a limit or a take-back in it goes at once behind it, as ever.
+// - One that asks for one step counts as a plain OK only when it can't be a correction (2026-12-31). A step with a
+//   limit, a place, a time, a choice or a question in it is none (stepOf). For any other each message of his of the
+//   last while is looked at (mayChangeStep): behind one that names the same kind of step it goes at once ("land the
+//   ferns", then "land the hedge"). Behind any other it waits when he says that it comes on top and names the thing
+//   ("and restart the pump"), when it begins as a yes, or when what stands before it is only a C&P. Messages from
+//   before the lead's last question are not asked when that question offered this very step (askedAt): then it is
+//   the answer. The lead's own words are read for nothing else.
 //
 // The words decide only when a message goes, never whether it approves anything: that is the lead's to
 // read. One taken wrongly for no OK arrives as every message did before.
@@ -57,7 +65,7 @@ import { constants } from 'node:fs';
 import { isInterruption } from './parse-transcript.mjs';
 import { tappedAtOf } from './chat-late.mjs';
 import { lineOf } from './chat-store.mjs';
-import { isPlainOk, limitsMore, mayBeOk, mayChangeOne, setsLimit } from './ok-words.mjs';
+import { addsOne, asksAnything, asksFor, isPlainOk, limitsMore, mayBeOk, mayChangeOne, mayChangeStep, setsLimit, stepOf } from './ok-words.mjs';
 import { askAgainOf } from './refused-note.mjs';
 import { hourOf, undoOf } from './coming-note.mjs';
 import { noOf, planOf } from './ready-note.mjs';
@@ -74,6 +82,9 @@ export const HOLD_MAX_MS = 4 * 60e3;
 export const OLD_PAGE_MAX_MS = 100e3;
 // A landing with its card and its checks is done well within this.
 export const LATELY_MS = 20 * 60e3;
+// How far back his messages are looked at for a step that does not say that it comes on top: it may correct one
+// of a longer turn.
+export const STEP_LATELY_MS = 60 * 60e3;
 // How long the reading may be lost before the log says so.
 export const UNKNOWN_SAY_MS = 5 * 60e3;
 export const LOOK_MS = 100;
@@ -263,6 +274,7 @@ export function createTurnReader({ leads = () => [], endedAt = () => null, watch
 // A typed stop is never held: its first word, whatever stands before it that is no letter or digit.
 const STOP_WORD = /^[^\p{L}\p{N}]*(?:stop|wait)(?![\p{L}\p{N}])/iu;
 export const isTypedStop = m => typeof m?.text === 'string' && STOP_WORD.test(m.text);
+const isOk = m => isPlainOk(m) || stepOf(m) !== null;
 
 // A tap he typed nothing for, whose text is the server's and which is no yes to anything: Ask me again, Not
 // for an hour and its Undo, Not now and Plan the next five under Up next, In plain words, and Swap. Known by
@@ -274,9 +286,10 @@ export const tapThatApprovesNothing = m => NO_YES.some(of => of(m) !== null) || 
 
 // `reader` is createTurnReader's. `off()` true: every message goes at once. `limit()`: how long one may
 // wait now, at most HOLD_MAX_MS. `lately(t)`: what of his reached the server since `t`, his
-// answers to cards and his stops by Face ID too (the store's ownerDidSince). `onChange()` hears when the messages the page is told of (`held()`) change; `sent(m, { why,
-// waited, ok })` as each message of his has gone: whether it waited, whether it is plainly an OK, and
-// `why` it went then:
+// answers to cards and his stops by Face ID too (the store's ownerDidSince); `leadSaid(t)`: the lead's own chat
+// messages since `t` (leadSaidSince). `onChange()` hears when the messages the page is told of (`held()`) change;
+// `sent(m, { why, waited, ok })` as each message of his has gone: whether it waited, whether it is plainly an OK
+// or asks for one step, and `why` it went then:
 //   'atOnce'    no turn was open, or no reading
 //   'hisTurn'   a turn that his own message began was open
 //   'lately'    something else began the turn, and the lead may still be acting on something of his
@@ -287,7 +300,7 @@ export const tapThatApprovesNothing = m => NO_YES.some(of => of(m) !== null) || 
 //   'unread'    it waited, and the reading was lost
 //   'catchUp'   the stream had just opened
 export function createBusyHold({
-  reader, off = () => false, limit = () => HOLD_MAX_MS, lately = () => [], now = () => Date.now(), mono = () => performance.now(), on = HOLD_ON,
+  reader, off = () => false, limit = () => HOLD_MAX_MS, lately = () => [], leadSaid = () => [], now = () => Date.now(), mono = () => performance.now(), on = HOLD_ON,
   onChange = () => {}, sent = () => {}, log = console.log,
   setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, clearTimer = t => clearTimeout(t)
 }) {
@@ -332,7 +345,7 @@ export function createBusyHold({
     const go = (e, why, more) => {
       if (e.his || e.m.kind === 'event' || e.m.kind === 'stop') handed = { at: now(), until: mono() + HANDED_MS, his: e.m.kind !== 'event' };
       try { deliver(e.m, { waited: e.waited, more }); } catch (err) { trouble('handing a message to the lead failed', err); }
-      if (e.his) went(e.m, { why, waited: e.waited, ok: isPlainOk(e.m) });
+      if (e.his) went(e.m, { why, waited: e.waited, ok: isOk(e.m) });
     };
     // The first `n` go, in one go, and whatever without a line stands behind them.
     function release(n, why) {
@@ -347,17 +360,34 @@ export function createBusyHold({
     // How many go when `n` do: nothing that is no plain OK stays behind one that goes.
     const reach = n => Math.max(n, queue.findLastIndex(e => e.his && !e.ok) + 1);
 
-    // Whether `is` true of one of his of the last while.
-    function hadLately(is) {
-      try { return lately(now() - LATELY_MS).some(is); } catch (err) { trouble('his last messages could not be read', err); return true; }
+    // Whether `is` true of one of his since `t`, or of the last while.
+    function hadSince(t, is) {
+      try { return lately(t).some(is); } catch (err) { trouble('his last messages could not be read', err); return true; }
     }
+    const hadLately = is => hadSince(now() - LATELY_MS, is);
     // The lead may still be acting on one that he was handed, whatever it says, or on a card's answer or a
     // stop. (One that waits here he was not handed.)
     const actsOnOne = () => hadLately(m => !queue.some(e => e.m.id === m.id));
     // No plain OK here: one that may change another. (Of chat messages alone: a stop's text is the server's
     // own, and may name a run by a word that reads as an OK.) Behind a tap that approves nothing, only one with
     // a limit in it: which of them an OK means ("C&P 2") can change nothing there.
-    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && hadLately(x => x.kind === 'chat' && x.id !== m.id && mayBeOk(x) && (limitsMore(m) || !tapThatApprovesNothing(x))));
+    const holdsOk = m => (isPlainOk(m) ? !(mayChangeOne(m) && hadLately(x => x.kind === 'chat' && x.id !== m.id && mayBeOk(x) && (limitsMore(m) || !tapThatApprovesNothing(x)))) : holdsStep(m));
+    // One step asked for ("and restart the pump"): as an OK, unless it may change what one of his let start.
+    function holdsStep(m) {
+      const step = stepOf(m);
+      if (step === null) return false;
+      const from = Math.max(now() - (addsOne(step) ? LATELY_MS : STEP_LATELY_MS), askedAt(m, step));
+      return !hadSince(from, x => x.id !== m.id && !tapThatApprovesNothing(x) && mayChangeStep(step, x));
+    }
+    // When the lead offered that step, if his last question before the tap did, as it stood then; or 0. What came
+    // before it is not what the answer to it could change.
+    function askedAt(m, step) {
+      const tapped = tappedAtOf(m);
+      try {
+        const last = leadSaid(now() - STEP_LATELY_MS).findLast(x => x.at < tapped && asksAnything(x.text));
+        return last !== undefined && !(last.editedAt >= tapped) && asksFor(last.text, step) ? last.at : 0;
+      } catch (err) { trouble('the lead\'s last messages could not be read', err); return 0; }
+    }
     // Where the lead is: 'free'; 'his', in a turn that his message began; 'other', in one that something
     // else did; 'settling', at the end of one.
     function where(r) {
@@ -421,7 +451,7 @@ export function createBusyHold({
         look();
       },
       // One of his that the stream sent as it caught up, which waits for nothing.
-      caughtUp: m => { if (!stopped) went(m, { why: 'catchUp', waited: false, ok: isPlainOk(m) }); },
+      caughtUp: m => { if (!stopped) went(m, { why: 'catchUp', waited: false, ok: isOk(m) }); },
       since,
       read: () => reader.look(since),
       // The plain OKs with no limit in them, behind the last of his that is anything else.

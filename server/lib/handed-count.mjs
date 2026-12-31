@@ -13,8 +13,8 @@
 //   waited         how many of the day's were held at all
 //   waitedNoOk     of waited, the ones that were no plain OK: a "no" among them is what must not wait. Not
 //                  there on a day from before it was counted
-//   okOwn, okMid   of own and midStep, the ones that were plainly an OK (lib/ok-words.mjs): the ones that
-//                  counted the first time, and the ones he had to send again
+//   okOwn, okMid   of own and midStep, the ones that were plainly an OK, or since 2026-12-31 asked for one step
+//                  (lib/ok-words.mjs): the ones that counted the first time, and the ones he had to send again
 //   why            for the ones that arrived mid-step, why they had gone when they did (WHYS)
 //
 // The file is server/data/handed-over.json (0600, gitignored), DAYS_KEPT days. One that can't be read as

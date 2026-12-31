@@ -1536,7 +1536,7 @@ if (chatSettings.on && socketsReady) {
     off: killSwitch(join(stateDir, BUSY_HOLD_KILL_FILE), { name: BUSY_HOLD_KILL_FILE }),
     // (Before the chat routes are there no page is known, so the shorter wait.)
     limit: () => (chat?.oldPageOpen() === false ? HOLD_MAX_MS : OLD_PAGE_MAX_MS),
-    lately: t => chatStore.ownerDidSince(t),
+    lately: t => chatStore.ownerDidSince(t), leadSaid: t => chatStore.leadSaidSince(t),
     sent: (m, how) => handedCount.sent(m, how), log: line => console.log(oneLine(line))
   });
   void busyHold.check();

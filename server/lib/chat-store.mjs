@@ -418,7 +418,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
   // The ids of the lead's own chat messages written, or last edited, at `t` or after it, oldest first.
   // (An edit gets no new seq. A routine's message is not the lead's own.)
-  const leadWroteSince = t => messages.filter(m => m.from === 'jarvis' && m.kind === 'chat' && !isRoutineMessage(m) && (m.at >= t || m.editedAt >= t)).map(m => m.id);
+  const isLeadChat = m => m.from === 'jarvis' && m.kind === 'chat' && !isRoutineMessage(m);
+  const leadWroteSince = t => messages.filter(m => isLeadChat(m) && (m.at >= t || m.editedAt >= t)).map(m => m.id);
+  // Those written at `t` or after it, whole.
+  const leadSaidSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (isLeadChat(messages[i])) out.unshift(messages[i]); return out; };
   // The owner's chat messages that came at `t` or after it.
   const ownerSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (isOwnerChat(messages[i])) out.unshift(messages[i]); return out; };
   // The same with his answers to approval cards (allow or deny) and his stops by Face ID.
@@ -1378,7 +1381,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
 
   return {
-    load, append, edit, setState, noteTold, noteHanded, leadWroteSince, ownerSince, ownerDidSince, ownerAfter, afterLine, setStaysBehind: fn => { staysBehind = fn; }, list, unanswered, ack,
+    load, append, edit, setState, noteTold, noteHanded, leadSaidSince, leadWroteSince, ownerSince, ownerDidSince, ownerAfter, afterLine, setStaysBehind: fn => { staysBehind = fn; }, list, unanswered, ack,
     get: id => byId.get(id) ?? null,
     byClientId: id => byClientId.get(id) ?? null,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },

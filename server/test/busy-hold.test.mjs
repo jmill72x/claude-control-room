@@ -11,9 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createBusyHold, createTurnReader, handedRow, isTypedStop, tapThatApprovesNothing, turnRow,
-  beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LATELY_MS, LOOK_LIMIT_MS, LOOK_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
+  beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LATELY_MS, LOOK_LIMIT_MS, LOOK_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, STEP_LATELY_MS, TAILS, UNKNOWN_SAY_MS
 } from '../lib/busy-hold.mjs';
-import { isPlainOk, limitsMore, mayBeOk, mayChangeOne, setsLimit } from '../lib/ok-words.mjs';
+import { asksAnything, asksFor, isPlainOk, limitsMore, mayBeOk, mayChangeOne, mayChangeStep, PLAIN_OK_MAX, setsLimit, STEP_NAME_MAX, stepOf } from '../lib/ok-words.mjs';
 import { ASK_AGAIN_SAY, askAgainRef } from '../lib/refused-note.mjs';
 import { HOUR_SAY, UNDO_SAY, hourRef, undoRef } from '../lib/coming-note.mjs';
 import { PLAN_SAY, noRef, noSay, planRef, yesRef, yesSay } from '../lib/ready-note.mjs';
@@ -183,7 +183,7 @@ const WAITS = [
   ['C&P\nJust the ferns', false], ['C&P. No hedge', false], ['Actually, C&P all', false], ['C&P\n- oh and please don\u2019t land the hedge', false], ['C&P. The first should not land', false],
   ['C&P\nThe hedge looks odd, please undo it', false], ['C&P\nThat was great, leave the hedge', false], ['C&P\nthe ferns \u2014 skip the hedge', false], ['C&P\nI changed my mind on the hedge', false], ['never mind the hedge\nC&P', false], ['C&P\n2) hold the hedge', false], ['C&P\nOh and please not the hedge', false], ['C&P\nCan you undo the hedge', false],
   // Without a C&P.
-  ['Yes'], ['yes to both'], ['Go ahead'], ['go ahead please'], ['approved'], ['yes 2', false], ['B', false], ['(b)', false]
+  ['Yes'], ['yes to both'], ['Yes, both please'], ['yep to both'], ['ok both', false], ['Okay, both', false], ['both ok', false], ['ok, yes to both', false], ['do both', false], ['Go ahead'], ['go ahead please'], ['approved'], ['yes 2', false], ['B', false], ['(b)', false]
 ].map(([text, behind = true, attachments = []]) => ({ text, behind, attachments }));
 const GO = [
   'C&P?', 'Can you C&P all?', 'C&P but not 2', 'C&P. C&P all?', 'C&P 1. Don\'t C&P 2', 'C&P all, not the ferns\nthanks', 'C&P - no wait', 'C&P... no', 'C&P \u{1F44E}', 'don\u2019t C&P', 'I C&P\'d it', 'the CNPs', 'C/P', 'cp',
@@ -207,8 +207,9 @@ test('H2: what may wait: a C&P whose own sentence has no limit and no question, 
 });
 
 test('H2: the longest message he can send is read in a moment', () => {
+  const pump = stepOf({ text: 'and restart the pump' });
   const from = performance.now();
-  for (const text of ['c ', 'C&P ', '1', '? ', '. ', 'please ', 'x', ', don\'t ', '1. ', 'https://?', 'C&P whatever is ready ', 'C&P whatever you have and ', 'whatever is ', 'C&P whatever, and now, ', 'and now ', 'first '].map(s => s.repeat(Math.floor(31990 / s.length)))) for (const m of [{ text: `${text}\nC&P` }, { text: `C&P ${text}` }, { text: `${text} C&P` }]) { isPlainOk(m); mayChangeOne(m); mayBeOk(m); }
+  for (const text of ['c ', 'C&P ', '1', '? ', '. ', 'please ', 'x', ', don\'t ', '1. ', 'https://?', 'C&P whatever is ready ', 'C&P whatever you have and ', 'whatever is ', 'C&P whatever, and now, ', 'and now ', 'first ', 'at once ', 'restart the ', 'take ', 'take       ', '"', '\'a ', '> a\n', '`', 'ok to restart '].map(s => s.repeat(Math.floor(31990 / s.length)))) for (const m of [{ text: `${text}\nC&P` }, { text: `C&P ${text}` }, { text: `${text} C&P` }]) { isPlainOk(m); mayChangeOne(m); mayBeOk(m); stepOf(m); mayChangeStep(pump, { kind: 'chat', ...m }); asksFor(`${m.text}?`, pump); }
   assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms for all of them`);
 });
 test('H2: the words decide only when a message goes: nothing but the hold and its count\'s flag reads them', async () => {
@@ -389,7 +390,7 @@ function rig({ is = 'open', at = T0 - 60e3, other = true, hold = {}, since = T0 
   c.reader = { look: async asked => { c.looks += 1; c.asked = asked; return typeof c.reading === 'function' ? c.reading() : c.reading; } };
   c.hold = createBusyHold({
     reader: c.reader, off: () => c.off, now: () => c.t, mono: () => c.k, setTimer: c.setTimer, clearTimer: x => c.timers.delete(x), log: l => c.logs.push(l),
-    limit: () => c.limit, lately: t => c.all.filter(m => m.from === 'jeff' && m.at >= t),
+    limit: () => c.limit, lately: t => c.all.filter(m => m.from === 'jeff' && m.at >= t), leadSaid: t => c.all.filter(m => m.from === 'jarvis' && m.at >= t),
     onChange: () => c.shown.push(c.hold.held()), sent: (m, how) => { c.why.push([m.id, how.why]); c.how[m.id] = how; }, ...hold
   });
   c.line = c.hold.open({ since, goes: m => m.kind === 'verdict' || m.kind === 'stop' || (m.kind === 'event' && m.dead !== true) || (m.kind === 'chat' && m.from === 'jeff'), deliver: (m, { waited, more }) => { c.out.push([m.id, waited]); if (more > 0) c.more[m.id] = more; } });
@@ -779,6 +780,13 @@ test('M1: the store gives what he did since a time: messages, answers to cards a
     await store.append({ from: 'system', kind: 'event', text: 'a run ended' });
     assert.deepEqual(store.ownerDidSince(T0 + 1000).map(m => [m.kind, m.text]), [['verdict', 'allow'], ['verdict', 'deny'], ['stop', 'stop'], ['chat', 'no, leave it']]);
     assert.deepEqual(store.ownerSince(T0 + 1000).map(m => m.text), ['no, leave it'], 'the chat alone, for the one-screen rule');
+    // The lead's own chat messages: no card, no routine's message, none of before.
+    await store.append({ from: 'jarvis', text: 'a good morning', meta: { routine: 'brief' } });
+    t += 1000;
+    await store.append({ from: 'jarvis', text: 'OK to restart the fern pump?' });
+    assert.deepEqual(store.leadSaidSince(T0 + 1000).map(m => m.text), ['done', 'OK to restart the fern pump?']);
+    assert.deepEqual(store.leadSaidSince(t).map(m => m.text), ['OK to restart the fern pump?']);
+    assert.deepEqual(store.leadSaidSince(t + 1), []);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -992,6 +1000,240 @@ test('words for all of it, then "in", "for", "from", "about" or "on" behind an "
       assert.equal(mayChangeOne({ text }), false, text);
     }
   }
+});
+
+test('"that once" sets a limit and "at once" does not; what leaves something out does, in more words', () => {
+  for (const text of ['C&P that once the tests pass', 'C&P the lot, push that once the ferns are in', 'C&P whatever is ready, do that once the tests pass', 'C&P all, great once the ferns are in']) assert.deepEqual([isPlainOk({ text }), mayChangeOne({ text }), setsLimit({ text })], [true, true, true], text);
+  for (const text of ['C&P all at once', 'At once, C&P', 'C&P all.\nAt once please']) assert.deepEqual([isPlainOk({ text }), mayChangeOne({ text }), setsLimit({ text })], [true, false, false], text);
+  for (const words of ['aside from the ferns', 'besides the ferns', 'ignore the ferns', 'ignoring the ferns', 'omit the ferns', 'omitting the ferns']) for (const text of [`C&P whatever is ready, ${words}`, `C&P all, ${words}`, `C&P all\n${words}`]) {
+    assert.deepEqual([isPlainOk({ text }), mayChangeOne({ text }), setsLimit({ text })], [true, true, true], text);
+  }
+});
+
+// ---- one step in plain words (12-31) ----
+
+// [text, verb, the thing's name, whether he says that it comes on top, whether it begins as a yes]
+const STEPS = [
+  ['And restart the fern pump page', 'restart', 'fern pump page', true, false], ['also send the weekly list', 'send', 'weekly list', true, false], ['restart the pump too', 'restart', 'pump', true, false], ['restart the pump as well', 'restart', 'pump', true, false],
+  ['Yes, and install the new-year update', 'install', 'new-year update', true, true], ['restart it also please', 'restart', '', true, false], ['plus restart my pump!', 'restart', 'pump', true, false],
+  ['restart it', 'restart', '', false, false], ['Restart', 'restart', '', false, false], ['install it', 'install', '', false, false], ['land it', 'land', '', false, false], ['Send it, thank you', 'send', '', false, false], ['run it now', 'run', '', false, false],
+  ['Watering and restart', 'restart', '', false, false], ['Updated and restart the pump', 'restart', 'pump', false, false], ['Done, restart it', 'restart', '', false, false],
+  ['Updated, and restart the pump', 'restart', 'pump', false, false], ['Go ahead, and restart the pump', 'restart', 'pump', false, true], ['Done, , and restart the pump', 'restart', 'pump', false, false], ['Updated, and restart the pump too', 'restart', 'pump', true, false], ['Ok, and restart the pump', 'restart', 'pump', true, false],
+  ['restart the pump again', 'restart', 'pump', false, false],
+  ['Great, restart the pump', 'restart', 'pump', false, false], ['Ok, restart that pump', 'restart', 'pump', false, false], ['restart it. Thanks!', 'restart', '', false, false],
+  ['Yes restart', 'restart', '', false, true], ['yes, restart it please', 'restart', '', false, true], ['Go ahead and restart it', 'restart', '', false, true], ['Yep. Restart the pump.', 'restart', 'pump', false, true], ['please do restart it', 'restart', '', false, true], ['Sounds good, send the list', 'send', 'list', false, true]
+];
+const NO_STEP = [
+  // It changes one, sets a limit, or says no.
+  'restart it instead', 'and restart it instead', 'no, restart the other one', 'and restart the other one', 'restart the right pump', 'and send the new list', 'and send the wrong list', 'just restart it', 'and only restart the pump', 'restart the pump but not the gate', 'don\'t restart it', 'and don\u2019t restart the pump',
+  'restart the pump first', 'and restart the pump once the ferns are in', 'and restart the pump after', 'send the list minus ferns', 'and send the list aside from ferns', 'and send the list, ferns omitted', 'actually restart the pump', 'I mean restart the pump', 'restart the pump \u{1F44E}', 'restart the pump - no',
+  // Where, when, how, to whom.
+  'send it to Fern', 'and send it to Fern', 'and send the list to Fern', 'and send the list from the shed', 'send it back', 'push it to Friday', 'and restart the pump Friday', 'and restart it tomorrow', 'and restart the pump at noon', 'and restart the pump in the garden', 'and restart that quietly', 'and restart the pump slowly', 'start again', 'and start the pump again', 'start it again please',
+  // Dictated, with no comma, or with a slip.
+  'and restart the pump ferns stay', 'and restart the pump ferns look bad', 'and restart the page tests fail', 'and restart the page tests failed', 'and restart the pump skipping ferns',
+  ...['alone', 'solo', 'beforehand', 'prior', 'ahead', 'next', 'ferns stays', 'hedge waits', 'holding ferns', 'leaving ferns', 'pending', 'gate fails', 'gate broke', 'gate broken', 'insted', 'tmr', 'tmrw'].map(w => `and restart the pump ${w}`),
+  // A word of no list in front of the step.
+  'Skipping and restart', 'Moving and restart', 'start over', 'and start it over', 'and restart the pump at 5', 'and land the second',
+  // More than one thing, or something else beside it.
+  'restart the pump and the gate', 'restart it and send it', 'restart it. Send it', 'and restart the pump, smaller pots', 'And restart the pump. Smaller pots', 'The gate is painted. And restart the pump', 'and restart ferns', 'and restart the big old red garden gate pump',
+  // No step of the list, a question, a stop, nothing.
+  'remove the ferns', 'and use the big can', 'change it', 'undo it', 'stop it', 'wait and restart it', 'and restart the pump?', 'can you restart it', 'or restart the pump', 'and', 'thanks', 'constructor', '', 'the restart', 'and restart the pump, C&P'
+];
+
+test('one step in plain words: a known verb, then nothing, "it", or "the" and a few words that name a thing; whatever else stands beside it, it is none', () => {
+  for (const [text, verb, names, adds, answers] of STEPS) {
+    const s = stepOf({ text });
+    assert.deepEqual(s && [s.verb, s.names.join(' '), s.adds, s.answers], [verb, names, adds, answers], text);
+    assert.deepEqual([isPlainOk({ text }), setsLimit({ text })], [false, false], text);
+  }
+  for (const text of NO_STEP) assert.equal(stepOf({ text }), null, text);
+  for (const m of [null, {}, { text: 7 }, { text: 'restart it', attachments: PHOTO }, { text: 'restart it', attachments: SOUND }]) assert.equal(stepOf(m), null);
+  assert.notEqual(stepOf({ text: `restart the${' '.repeat(PLAIN_OK_MAX - 15)}pump` }), null);
+  assert.equal(stepOf({ text: `restart the${' '.repeat(PLAIN_OK_MAX - 14)}pump` }), null);
+  assert.notEqual(stepOf({ text: `restart the ${'fern '.repeat(STEP_NAME_MAX)}` }), null);
+  assert.equal(stepOf({ text: `restart the ${'fern '.repeat(STEP_NAME_MAX + 1)}` }), null);
+});
+
+// What becomes of `text`, sent `after` ms into the turn that `first` began.
+const then = async (first, text, { other = false, after = 13e3 } = {}) => {
+  const c = rig({ is: 'over', at: T0 - 5000 });
+  await c.say('first', typeof first === 'string' ? { text: first } : first);
+  c.opens(other);
+  await c.pass(after);
+  await c.ok('next', text);
+  await c.pass(30e3);
+  return c;
+};
+const HIS_WORDS = 'The gate is mended. C&P, I build the trellis next.';
+
+test('as on 12-31: a step he asks for on top, thirteen seconds behind a message with a C&P in it, waits and begins a turn of its own', async () => {
+  for (const other of [false, true]) {
+    const c = await then(HIS_WORDS, 'And restart the fern pump page', { other });
+    assert.deepEqual(c.ids(), ['first']);
+    assert.deepEqual(c.hold.held(), ['next'], 'the page says that it waits');
+    c.over();
+    await c.pass(SETTLE_MS + LOOK_MS);
+    assert.deepEqual([c.ids(), c.how.next, c.more], [['first', 'next'], { why: 'turnEnd', waited: true, ok: true }, {}]);
+  }
+  // Four minutes from his tap at the most, as any OK.
+  const d = await then(HIS_WORDS, 'And restart the fern pump page');
+  await d.pass(HOLD_MAX_MS - 30e3 - 1);
+  assert.deepEqual(d.ids(), ['first']);
+  await d.pass(1);
+  assert.deepEqual(d.why.at(-1), ['next', 'limit']);
+});
+
+test('a take-back, a limit, a correction, a stop or a wait in the same shape goes at once', async () => {
+  for (const first of [HIS_WORDS, 'C&P', 'yes', 'Restart the pump', 'Get the fern pump going again']) for (const other of [false, true]) for (const text of [
+    'And don\'t restart the fern pump page', 'And not the hedge', 'And leave the hedge', 'And undo the hedge', 'And hold the hedge', 'And only restart the fern pump page', 'And restart the fern pump page first', 'And restart the fern pump page once the tests pass', 'And restart the fern pump page tomorrow',
+    'restart the pump instead', 'no, restart the other one', 'And restart the other one', 'And restart the right pump', 'And send the list aside from ferns', 'And send it to Fern', 'stop', 'And stop the pump', 'wait', 'Wait, restart the pump', 'And wait with the pump', 'And remove the hedge', 'And restart the pump?'
+  ]) {
+    const c = await then(first, text, { other });
+    assert.deepEqual(c.ids(), ['first', 'next'], `${first}, then ${text}`);
+    assert.equal(c.how.next.waited, false);
+  }
+});
+
+test('a step goes at once behind one of the same kind, since it may correct it, also when he says "and"', async () => {
+  for (const [first, text] of [
+    ['Restart the fern pump', 'restart the gate pump'], ['Restart the fern pump', 'And restart the gate pump'], ['Can you reboot the shed box?', 'And restart the gate pump'], ['I am restarting the shed myself', 'And restart the gate pump'], ['Bounce the fern pump', 'yes restart the gate pump'],
+    ['C&P', 'land it'], ['C&P', 'And land the hedge'], [HIS_WORDS, 'And commit the hedge'], [HIS_WORDS, 'And push the hedge'], ['C&P', 'publish it'], ['C&P', 'And ship the hedge'], ['C&P', 'And deploy the hedge'],
+    ['Email the fern list', 'And send the gate list'], ['Post the fern list', 'And send the gate list'], ['Sent you the list', 'And submit the gate list'], ['Reinstall the pump', 'And install the gate update'],
+    // Other words for a sending, and what the step would turn round.
+    ['Reply to Fern with the short list', 'yes send the long list'], ['Respond to Fern', 'And send the long list'], ['Text Fern the list', 'And send the long list'], ['Message Fern', 'yes send the list'], ['Tell Fern', 'And post the list'],
+    ['Uninstall the app', 'yes install the app'], ['Kill the shed server', 'And start the shed server'], ['Shut the pump down', 'And restart the pump'], ['Take the old fern pump down', 'yes restart the pump'], ['Stop the pump', 'And restart the pump'],
+    // Work may be wanted as a part of what runs.
+    ['C&P', 'run the tests'], ['C&P', 'And run the tests'], ['C&P', 'And update the notes'], ['Shoot the list over', 'And build the page']
+  ]) assert.deepEqual((await then(first, text)).ids(), ['first', 'next'], `${first}, then ${text}`);
+  // Another kind of step is none of these.
+  for (const [first, text] of [['C&P', 'And send the list'], ['C&P', 'And install the update'], ['Install the update', 'And restart the pump'], ['Send the list', 'And restart the pump'], ['Run the tests', 'And restart the pump'], ['Update the notes', 'And land the hedge']]) assert.deepEqual((await then(first, text)).ids(), ['first'], `${first}, then ${text}`);
+  // Behind two, the same kind may be the older one.
+  const c = rig({ is: 'over', at: T0 - 5000 });
+  await c.ok('one', 'Restart the fern pump');
+  await c.ok('two', 'C&P');
+  c.opens();
+  await c.pass(60e3);
+  assert.deepEqual(c.ids(), ['one']);
+  await c.ok('three', 'And restart the gate pump');
+  assert.deepEqual(c.ids(), ['one', 'two', 'three']);
+});
+
+test('one that does not say that it comes on top waits behind a bare C&P alone, and a yes behind all that is no yes', async () => {
+  for (const [first, text, waits] of [
+    ['C&P', 'restart the pump', true], ['C&P 1 2, thanks', 'restart it', true], ['C&P 2', 'restart it', true], ['C and P all', 'send the list', true], ['C&P the ferns', 'restart it', false], [HIS_WORDS, 'restart the pump', false], ['C&P but not 2', 'restart it', false], ['C&P?', 'restart it', false],
+    ['How are the ferns?', 'restart it', false], ['Get the fern pump going again', 'restart the gate pump', false], ['Shoot the fern list over', 'send it', false],
+    ['How are the ferns?', 'yes restart it', true], [HIS_WORDS, 'Yes, restart the pump', true], ['Get the shed warm', 'go ahead and restart the pump', true],
+    // To what he said yes is not known here.
+    ...['yes', 'b', 'ok', 'sure, the gate', '2', 'Looks good to me', '\u{1F44D}', 'Yes. C&P', ''].flatMap(first => [[first, 'yes restart it', false], [first, 'restart it', false], [first, 'And restart it', false], [first, 'And restart the pump', true]])
+  ]) for (const other of [false, true]) assert.deepEqual((await then(first, text, { other })).ids(), waits ? ['first'] : ['first', 'next'], `${first}, then ${text}`);
+  // His answer to a card and a stop by Face ID: what they let start is not in their text.
+  for (const first of [{ kind: 'verdict', text: 'allow' }, { kind: 'verdict', text: 'deny' }, { kind: 'stop', text: 'Stop the run: restart the ferns' }]) for (const [text, waits] of [['restart it', false], ['yes restart it', false], ['And restart the pump', true]]) {
+    assert.deepEqual((await then(first, text)).ids(), waits ? ['first'] : ['first', 'next'], `${first.text}, then ${text}`);
+  }
+  // A tap that approves nothing has nothing to change.
+  for (const [name, tap] of Object.entries(NO_YES_TAPS)) assert.deepEqual((await then({ text: tap.text, meta: tapMeta(tap) }, 'restart it')).ids(), ['first'], name);
+});
+
+test('how far back is looked: twenty minutes for one that comes on top, an hour for any other', async () => {
+  for (const [text, ms] of [['And restart the gate pump', LATELY_MS], ['restart the gate pump', STEP_LATELY_MS], ['And restart it', STEP_LATELY_MS]]) for (const [more, ids] of [[0, ['first', 'next']], [1, ['first']]]) {
+    assert.deepEqual((await then('Restart the fern pump', text, { after: ms + more })).ids(), ids, `${text}, ${more}`);
+  }
+});
+
+// The lead's own message, at this moment.
+const asks = (c, text, more = {}) => c.msg(`ask${c.seq}`, { from: 'jarvis', text, ...more });
+
+test('the answer to the lead\'s last question waits, whatever came before that question', async () => {
+  const run = async (ask, text, { before = 'Get the fern pump going again', since = null, more = {}, wait = 1000 } = {}) => {
+    const c = rig({ is: 'over', at: T0 - 5000 });
+    await c.say('first', { text: before });
+    c.opens();
+    await c.pass(1000);
+    for (const a of [].concat(ask)) { asks(c, a, more); await c.pass(wait); }
+    if (since !== null) { await c.say('since', { text: since }); await c.pass(1000); }
+    await c.ok('next', text);
+    await c.pass(5000);
+    return !c.ids().includes('next');
+  };
+  for (const [ask, text] of [
+    ['OK to restart the fern pump?', 'restart it'], ['The gate pump has new parts. OK to restart it?', 'Restart the gate pump'], ['Shall I run the hose test?', 'run it'], ['C&P for the hedge?', 'land it'], ['C&P for the hedge?', 'merge the hedge'], ['**Want me to send the list?** It is short.', 'send it'], ['Should I be restarting the pump now?', 'restart'],
+    [['OK to restart the fern pump?', 'The ferns are fine.'], 'restart it'], ['OK to restart the fern pump?', 'Watering and restart'], ['OK to restart the fern pump?', 'Updated and restart the fern pump'],
+    ['The gate and the hedge are clean. Shall I land them now?', 'land the hedge'], ['The moss is in. OK to land the moss when it is ready?', 'land the moss'],
+    ['May I restart the pump?', 'restart it'], ['Do you want me to restart the pump?', 'restart it'], ['Done. Is it OK to go ahead and restart it?', 'restart it'], ['OK to C&P the hedge?', 'land it'], ['> the gate leaks\n\nIt isn\'t the pump\'s fault. OK to restart the pump?', 'restart the pump']
+  ]) assert.equal(await run(ask, text), true, `${ask} ${text}`);
+  // Even one of the same kind: it was there before he was asked.
+  assert.equal(await run('Landed. OK to land the hedge too?', 'land it', { before: 'C&P' }), true);
+  for (const [ask, text, more] of [
+    ['I restart the fern pump.', 'restart it'], ['Did you see the ferns? I restart the pump.', 'restart it'], ['OK to restart the fern pump?', 'send it'], ['OK to restart the fern pump?', 'restart the gate pump'],
+    ['Restart the fern pump or the gate pump?', 'restart the gate pump'], ['Which one, restart the pump?', 'restart the pump'], ['Should I restart the gate pump instead?', 'restart the gate pump'],
+    // No offer: he asks what was meant, or when it was, or asks in words that offer nothing.
+    ['Landing all three now. Did you want me to land only the ferns?', 'land the ferns', { before: 'C&P all' }], ['Landing all three now. Did you want me to land the ferns?', 'land the ferns', { before: 'C&P all' }],
+    ['Restarting the fern pump now. When did you last restart the gate pump?', 'restart the gate pump', { before: 'Restart the fern pump' }], ['Is that your C&P for the hedge?', 'land the hedge', { before: 'C&P all' }],
+    ['When should I restart the pump?', 'restart it'], ['You said OK to restart the pump, right?', 'restart it'], ['Fern asks: should I restart the pump?', 'restart it'], ['Should I water the ferns while they restart the pump?', 'restart it'], ['OK to stop the pump?', 'start the pump'],
+    ['How are the ferns? OK to restart the pump, as you said.', 'restart the pump'], ['OK to restart the fern pump or the gate pump?', 'restart the gate pump'],
+    // An offer with a limit in it.
+    ['OK to restart the pump once the ferns are in?', 'restart the pump'], ['Shall I land only the ferns?', 'land the ferns', { before: 'C&P all' }],
+    // The thing stands elsewhere in his message, not in the offer.
+    ['Landing the ferns, the hedge and the gate. OK to land the moss too?', 'land the ferns', { before: 'C&P all' }],
+    // (Also with an "it" that is not the thing to land, or a "that" or "this" behind the verb.)
+    ...['OK to land the moss when it is ready?', 'OK to land the moss with them?', 'OK to land that moss?', 'OK to land this?', 'OK to land it\'s moss?'].map(q => [`Landing the ferns, the hedge and the gate. ${q}`, 'land the ferns', { before: 'C&P all' }]),
+    // Somebody else's words.
+    ['Fern wrote: "Can you send the gate list?" I am sending the fern list, as you said.', 'send the gate list', { before: 'Send the fern list' }],
+    ...['"Should I send the gate list?"', '\u201CShould I send the gate list?\u201D', '\u2018Should I send the gate list?\u2019', '\'Shouldn\'t we? Should I send the gate list?\'', '`Should I send the gate list?`', '> Should I send the gate list?', '- > Fern:\nShould I send the gate list?', 'Fern wrote: "It leaks.\nShould I send the gate list?'].map(q => [`I am sending the fern list.\n${q}`, 'send the gate list', { before: 'Send the fern list' }]),
+    // A later question took its place.
+    [['OK to restart the fern pump?', 'How are the ferns?'], 'restart it'],
+    // Not what he had before him as he tapped.
+    ['OK to restart the fern pump?', 'restart it', { more: { editedAt: T0 + 2000 } }],
+    // What he said since may have been the answer already.
+    ['OK to restart the fern pump?', 'restart it', { since: 'the fern one' }], ['OK to restart the fern pump?', 'restart it', { since: 'yes' }], ['OK to restart the fern pump?', 'restart the pump', { since: 'Restart the gate' }],
+    ['OK to restart the fern pump?', 'restart it', { wait: STEP_LATELY_MS - 1000 }]
+  ]) assert.equal(await run(ask, text, more), more?.wait !== undefined, `${[ask].flat().join(' ')} ${more?.since ?? ''} ${text}`);
+  // With a C&P since, which says what it is for.
+  assert.equal(await run('OK to restart the fern pump?', 'restart it', { since: 'C&P' }), true);
+  // Tapped before the question was there: no answer to it.
+  const c = rig({ is: 'over', at: T0 - 5000 });
+  await c.say('first', { text: 'Get the fern pump going again' });
+  c.opens();
+  await c.pass(5000);
+  asks(c, 'OK to restart the fern pump?');
+  await c.pass(1000);
+  await c.say('next', { text: 'restart it', meta: { tappedAt: c.t - 1000 } });
+  assert.deepEqual(c.ids(), ['first', 'next']);
+  // The lead's messages can't be read: as if he had asked nothing, and one line that says so.
+  const d = rig({ is: 'over', at: T0 - 5000, hold: { leadSaid: () => { throw new Error('about ferns'); } } });
+  await d.say('first');
+  d.opens();
+  await d.ok('next', 'restart it');
+  assert.deepEqual(d.ids(), ['first', 'next']);
+  assert.equal(d.logs.length, 1);
+  assert.doesNotMatch(d.logs[0], /ferns|restart/);
+  assert.equal(asksAnything(null), false);
+});
+
+test('a step that waits is an OK in all else: it keeps its own turn, a take-back takes it along, an Allow leaves it, and a short yes in other words waits too', async () => {
+  const c = rig({ other: false });
+  await c.ok('one');
+  await c.ok('two', 'And restart the pump');
+  await c.pass(1000);
+  assert.deepEqual(c.ids(), []);
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.ids(), ['one']);
+  c.opens();
+  await c.pass(2000);
+  answers(c, 'allow', 'allow');
+  assert.deepEqual([c.ids(), c.hold.held()], [['one', 'allow'], ['two']]);
+  await c.say('back', { text: 'the gate can stay' });
+  assert.deepEqual([c.ids(), c.more], [['one', 'allow', 'two', 'back'], { two: 1 }]);
+  for (const text of ['ok', 'Okay thanks', 'yep', 'Sure', 'yeah do it', 'do it', 'go for it', 'Sounds good', 'Looks good!', 'please do', 'Perfect, yes']) {
+    assert.deepEqual([isPlainOk({ text }), mayChangeOne({ text }), mayBeOk({ text })], [true, false, true], text);
+    assert.deepEqual((await then('How are the ferns?', text)).ids(), ['first'], text);
+    assert.deepEqual((await then('yes', text)).ids(), ['first'], text);
+  }
+  // Which one is meant may be another than the OK before it was for.
+  for (const first of ['yes', 'C&P', 'ok']) assert.deepEqual((await then(first, 'yes to both')).ids(), ['first'], first);
+  for (const text of ['do that', 'ok both', 'yes, do both', 'do all']) { assert.deepEqual((await then('How are the ferns?', text)).ids(), ['first'], text); assert.deepEqual((await then('yes', text)).ids(), ['first', 'next'], text); }
+  for (const text of ['ok but leave the ferns', 'sure?', 'I\'m not sure', 'ok wait', 'looks good except the ferns', 'don\'t do it', 'sounds good, the ferns']) assert.equal(isPlainOk({ text }), false, text);
 });
 
 test('H2: at every moment of an OK\'s way, a take-back is never left waiting once the OK has gone', async () => {
@@ -1407,7 +1649,7 @@ async function world({ rows = [prompt(Date.now())] } = {}) {
   w.store = createChatStore({ dir: join(dir, 'chat'), now });
   await w.store.load();
   w.make = () => {
-    w.hold = createBusyHold({ reader: createTurnReader({ leads: () => [{ sessionId: 'lead-1', mains: [file] }] }), now, mono: () => performance.now() + w.ahead, lately: t => w.store.ownerDidSince(t), sent: (m, how) => w.sent.push([m.text, how.why]), log: () => {} });
+    w.hold = createBusyHold({ reader: createTurnReader({ leads: () => [{ sessionId: 'lead-1', mains: [file] }] }), now, mono: () => performance.now() + w.ahead, lately: t => w.store.ownerDidSince(t), leadSaid: t => w.store.leadSaidSince(t), sent: (m, how) => w.sent.push([m.text, how.why]), log: () => {} });
     w.router = createSocketRouter({ store: w.store, now, log: () => {}, pingMs: 60e3, busy: w.hold, verifyRestart: async () => ({ ok: true }) });
   };
   w.make();
@@ -1498,6 +1740,42 @@ test('over the socket: after "publish it", in the turn that a report began, a ta
     assert.ok(Date.now() - from < 1000);
     assert.match(s.taken[1].text, /^\[1 more message of Jeff's follows this one\..*\]\n\nC&P$/);
     assert.equal(s.taken[2].text, 'no, not the pond page');
+  } finally { await w.done(); }
+});
+
+test('over the socket, as on 12-31: the lead asks, a C&P with more beside it begins a turn, and the step asked for right behind it begins the next one', async () => {
+  const w = await world({ rows: [answer(Date.now() - 5000), turnOver(Date.now() - 5000)] });
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    await w.store.append({ from: 'jarvis', text: 'The page of the fern pump has new parts. OK to restart it?' });
+    await w.jeff(HIS_WORDS);
+    await until(() => s.taken.length === 1, 'the C&P');
+    await w.write([channelTurn(Date.now(), 'm_go'), uses(Date.now())]);
+    await rest(300);
+    await w.jeff('And restart the fern pump page');
+    await until(() => w.router.held().length === 1, 'the step to wait');
+    await rest(300);
+    assert.equal(s.taken.length, 1);
+    await w.write([result(Date.now()), answer(Date.now()), turnOver(Date.now())]);
+    await until(() => s.taken.length === 2, 'the step');
+    assert.equal(s.taken[1].text, 'And restart the fern pump page', 'as he wrote it, with no line in front');
+    assert.deepEqual(w.sent.at(-1), ['And restart the fern pump page', 'turnEnd']);
+    // The answer to the lead's question, in a turn that another message of his began.
+    await w.write([channelTurn(Date.now(), 'm_step'), answer(Date.now()), turnOver(Date.now())]);
+    await rest(400);
+    await w.jeff('How are the ferns?');
+    await until(() => s.taken.length === 3, 'the question');
+    await w.write([channelTurn(Date.now(), 'm_ask'), uses(Date.now())]);
+    await rest(300);
+    await w.store.append({ from: 'jarvis', text: 'Fine. OK to send the list?' });
+    await rest(20);
+    await w.jeff('send it');
+    await until(() => w.router.held().length === 1, 'the answer to wait');
+    await w.jeff('no, not the list');
+    await until(() => s.taken.length === 5, 'the take-back');
+    assert.match(s.taken[3].text, /^\[1 more message of Jeff's follows this one\..*\]\n\nsend it$/);
+    assert.equal(s.taken[4].text, 'no, not the list');
   } finally { await w.done(); }
 });
 
@@ -1807,7 +2085,7 @@ test('server.mjs reads the lead\'s own files, hears his hooks\' end, and has the
   assert.ok(src.includes('off: killSwitch(join(stateDir, BUSY_HOLD_KILL_FILE), { name: BUSY_HOLD_KILL_FILE }),'));
   assert.match(src, /createSocketRouter\(\{ store: chatStore,[^\n]* busy: busyHold,/);
   assert.ok(src.includes('limit: () => (chat?.oldPageOpen() === false ? HOLD_MAX_MS : OLD_PAGE_MAX_MS),'), 'M1');
-  assert.ok(src.includes('lately: t => chatStore.ownerDidSince(t),'), 'M1');
+  assert.ok(src.includes('lately: t => chatStore.ownerDidSince(t), leadSaid: t => chatStore.leadSaidSince(t),'), 'M1');
   assert.match(src, /\n {2}void busyHold\.check\(\);\n {2}setInterval\(\(\) => void busyHold\.check\(\), 60e3\)\.unref\(\);/, 'L4');
 });
 
