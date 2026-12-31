@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createBusyHold, createTurnReader, handedRow, isTypedStop, turnRow,
-  beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LOOK_LIMIT_MS, LOOK_MS, OK_LATELY_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
+  beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LATELY_MS, LOOK_LIMIT_MS, LOOK_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
 } from '../lib/busy-hold.mjs';
 import { isPlainOk, mayBeOk, mayChangeOne } from '../lib/ok-words.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
@@ -137,7 +137,7 @@ test('H2: whose turn is open is read back to its first row, on a first look and 
 // whether it may behind one.
 const PHOTO = [{ id: 'x', type: 'image/png' }], SOUND = [{ id: 'x', type: 'audio/mp4' }];
 const WAITS = [
-  ['C&P'], ['C&P all'], ['C&P everything'], ['C&P and yes'], ['Looks good, C&P'], ['Sorry it took so long.\nC&P', false],
+  ['C&P'], ['C&P all'], ['C&P everything'], ['C&P, thanks'], ['Looks good, C&P'], ['Sorry it took so long.\nC&P', false],
   ['The ferns are back in their pots\nC&P'],
   ['I have asked for this like 6 times today. C&P all'], ['Asked like 6 times today C&P all'], ['The H200 pump still drips\n\nC&P all'],
   ['It still hasn\'t landed. C&P'],
@@ -597,16 +597,16 @@ test('H2: in a turn that his own message began, a plain OK waits and counts, and
   await c.say('a');
   assert.deepEqual(c.why, [['a', 'hisTurn']]);
   assert.deepEqual(c.out, [['a', false]]);
-  await c.pass(24e3);
-  await c.ok('b', 'C&P and yes');
+  await c.pass(40e3);
+  await c.ok('b', 'C&P, thanks');
   await c.pass(60e3);
-  assert.deepEqual(c.ids(), ['a'], 'the one of 18:12 waits');
+  assert.deepEqual(c.ids(), ['a'], 'the OK waits');
   c.over();
   await c.pass(SETTLE_MS + LOOK_MS);
   assert.deepEqual(c.why.at(-1), ['b', 'turnEnd']);
   assert.deepEqual(c.how.b, { why: 'turnEnd', waited: true, ok: true });
   assert.deepEqual(c.more, {});
-  // The same words in any turn he did not begin: held as before, OK or not.
+  // In a turn he did not begin, with none of his handed over lately: held, OK or not.
   const d = rig({ other: true });
   await d.say('a');
   await d.pass(60e3);
@@ -651,7 +651,7 @@ test('H2: in a turn he did not begin the two wait, and go in one go at its end, 
   }
 });
 
-test('H2: once he was handed something that may be an OK, a take-back waits nowhere, also in the turn after', async () => {
+test('H2: once he was handed any message of his, a take-back waits nowhere for twenty minutes, also in the turn after; a plain OK still does', async () => {
   // Handed a moment ago, and the file does not show its turn yet.
   const a = rig({ is: 'over', at: T0 - 5000 });
   await a.ok('ok');
@@ -669,8 +669,8 @@ test('H2: once he was handed something that may be an OK, a take-back waits nowh
   await a.pass(2000);
   await a.say('again', { text: 'really, leave it' });
   assert.equal(a.ids().length, 3);
-  // The turn after, which a run's report began.
-  for (const text of ['C&P', 'yes do 2 and 3 please, the gate first', 'B', 'ok', '2']) {
+  // The turn after, which a run's report began. No word of the first one is asked, and a stop counts.
+  for (const text of ['C&P', 'yes do 2 and 3 please, the gate first', 'B', 'ok', '2', 'Publish the ferns page', 'send it', 'Sounds good', 'how are the ferns', 'Stop', 'wait, the gate first', '']) {
     const c = rig({ is: 'over', at: T0 - 5000 });
     await c.say('ok', { text });
     c.opens(true);
@@ -681,19 +681,32 @@ test('H2: once he was handed something that may be an OK, a take-back waits nowh
     await c.pass(60e3);
     assert.equal(c.ids().length, 2, 'another OK waits for its own turn all the same');
   }
-  // Long after, or with nothing like an OK before it: held.
-  const d = rig({ is: 'over', at: T0 - 5000 });
-  await d.ok('ok');
-  d.opens(true);
-  await d.pass(OK_LATELY_MS + 1);
-  await d.say('later');
-  assert.deepEqual(d.ids(), ['ok']);
-  const e = rig({ is: 'over', at: T0 - 5000 });
+  // To the moment, and held after it.
+  for (const [ms, ids] of [[0, ['ok', 'later']], [1, ['ok']]]) {
+    const d = rig({ is: 'over', at: T0 - 5000 });
+    await d.ok('ok', 'send it');
+    d.opens(true);
+    await d.pass(LATELY_MS + ms);
+    await d.say('later');
+    assert.deepEqual(d.ids(), ids);
+  }
+  // Only what he was handed counts: two that wait here wait on. So does an OK that says which behind words
+  // that are no OK: it answers a question, and has nothing to change.
+  const e = rig();
   await e.say('ask', { text: 'how are the ferns' });
-  e.opens(true);
-  await e.pass(60e3);
+  await e.pass(1000);
   await e.say('more', { text: 'and the gate' });
-  assert.deepEqual(e.ids(), ['ask']);
+  await e.pass(1000);
+  assert.deepEqual(e.ids(), []);
+  for (const text of ['b', 'C&P 2']) {
+    const g = rig({ is: 'over', at: T0 - 5000 });
+    await g.say('ask', { text: 'how are the ferns' });
+    g.opens(true);
+    await g.pass(60e3);
+    await g.ok('which', text);
+    await g.pass(60e3);
+    assert.deepEqual(g.ids(), ['ask'], text);
+  }
   // His last messages can't be read: taken as if there had been one.
   const f = rig({ hold: { lately: () => { throw new Error('no'); } } });
   await f.say('a');
@@ -906,8 +919,10 @@ test('a typed stop goes at once, and what waits in front of it goes first', asyn
   assert.deepEqual(c.why[0], ['a', 'passed']);
   await c.pass(HANDED_MS);
   await c.say('d');
+  assert.deepEqual(c.ids(), ['a', 'b', 'halt', 'd'], 'so does what he says next, in the turn that goes on');
+  await c.ok('e');
   await c.pass(5000);
-  assert.deepEqual(c.ids(), ['a', 'b', 'halt'], 'one after it waits again, in the turn that goes on');
+  assert.deepEqual(c.ids(), ['a', 'b', 'halt', 'd'], 'an OK after it waits again');
 });
 
 test('a card\'s answer, a stop by Face ID and an event never wait, and nothing overtakes', async () => {
@@ -1000,7 +1015,7 @@ test('a stream that ends drops what waits, unsent, and a stream of before ends n
   const old = c.line;
   c.line = c.hold.open({ since: 1, goes: () => true, deliver: (m, { waited }) => c.out.push([`new-${m.id}`, waited]) });
   old.stop();
-  await c.say('b');
+  await c.ok('b');
   await c.pass(SHOW_MS + LOOK_MS);
   assert.deepEqual(c.hold.held(), ['b'], 'the page still hears of the new one');
   c.over(T0 - 1);
@@ -1127,7 +1142,28 @@ test('over the socket: with the turn left open it goes at four minutes, and stil
     await until(() => s.lines.length === 1, 'the line');
     assert.equal(s.lines[0].at, m.at);
     assert.equal(s.lines[0].composedAt, undefined);
-    assert.equal(s.lines[0].text, 'the garden gate');
+    assert.match(s.lines[0].text, /^\[Sent [^\]]{5,40}, 24\d s before it reached you\.\]\n\nthe garden gate$/);
+  } finally { await w.done(); }
+});
+
+test('over the socket: after "publish it", in the turn that a report began, a take-back is with him at once; the C&P before it waited', async () => {
+  const w = await world({ rows: [answer(Date.now() - 5000), turnOver(Date.now() - 5000)] });
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    await w.jeff('publish it');
+    await until(() => s.taken.length === 1, 'the go');
+    await w.write([channelTurn(Date.now(), 'm_go'), answer(Date.now()), turnOver(Date.now()), prompt(Date.now())]);
+    await rest(400);
+    await w.jeff('C&P');
+    await until(() => w.router.held().length === 1, 'an OK still waits');
+    assert.equal(s.taken.length, 1);
+    const from = Date.now();
+    await w.jeff('no, not the pond page');
+    await until(() => s.taken.length === 3, 'the take-back');
+    assert.ok(Date.now() - from < 1000);
+    assert.match(s.taken[1].text, /^\[1 more message of Jeff's follows this one\..*\]\n\nC&P$/);
+    assert.equal(s.taken[2].text, 'no, not the pond page');
   } finally { await w.done(); }
 });
 
@@ -1163,7 +1199,7 @@ test('a stream that opens again, and a server that starts again, send what waite
     assert.deepEqual(w.sent, [['the garden gate', 'catchUp']]);
     await w.ack(m.seq);
     // The server goes with one waiting; the channel's process lives on and says hello to the next.
-    const n = await w.jeff('and the ferns');
+    const n = await w.jeff('yes');
     await until(() => w.router.held().length === 1, 'it waits');
     w.hold = null;
     w.token = null;

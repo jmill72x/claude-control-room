@@ -7,20 +7,25 @@
 // - moreNote: more of his messages go right behind this one. The next one may take it back, and it may
 //   reach the lead in the middle of the step this one begins.
 //
+// Where the lead wrote nothing, waitedNote gives the time alone, from WAITED_SAY_MS on: what is asked about
+// may have changed without a word to the owner.
+//
 // Fixed words, a time, numbers and the ids of the lead's own messages: nothing that anybody typed. His
 // own text comes after, and one that copies either line gets a note that says so.
 export const WAITED_IDS_MAX = 5;
+export const WAITED_SAY_MS = 30e3;
 
 const isId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
 
-// `wrote`: the ids of the lead's messages written or edited since the tap, oldest first.
-export function waitedNote({ wrote = [], tappedAt, when }) {
+// `wrote`: the ids of the lead's messages written or edited since the tap, oldest first. `ms`: how long it
+// was on its way, 0 when that is not to be said (the late note says it already).
+export function waitedNote({ wrote = [], ms = 0, tappedAt, when }) {
   const n = wrote.length;
-  if (n === 0) return null;
+  if (n === 0) return ms >= WAITED_SAY_MS ? `[Sent ${when(tappedAt)}, ${Math.round(ms / 1000)} s before it reached you.]` : null;
   const ids = wrote.filter(isId).slice(-WAITED_IDS_MAX);
   const named = ids.length === 0 ? '' : ` (${n > ids.length ? 'the last ones: ' : ''}${ids.join(', ')})`;
   const [were, them] = n === 1 ? ['1 of your messages to Jeff', 'it'] : [`${n} of your messages to Jeff`, 'them'];
-  return `[Sent ${when(tappedAt)}, before ${were}${named} ${n === 1 ? 'was' : 'were'} written or last edited. He had not seen ${them}, and this answers nothing in ${them}. If it approves anything, that covers only what you had asked him before that time, as it stood then. For anything in ${them}, ask him again.]`;
+  return `[Sent ${when(tappedAt)}, before ${were}${named} ${n === 1 ? 'was' : 'were'} written or last edited. He had not seen ${them}, and this answers nothing in ${them}. If it approves anything, that covers only what you had asked him before that time, as it stood then. For anything in ${them}, ask him again. A no, a stop or a limit in this message still counts.]`;
 }
 
 // `more`: how many of his messages follow this one right away. They are on file already, so the
@@ -31,13 +36,14 @@ export function moreNote(more) {
   return `[${head}. Read ${them} first: fetch_history shows ${them} now. Until then do nothing that needs his OK, also if this message gives one. A no, a stop or a limit in ${them} counts even when it reaches you in the middle of a step; a yes there still does not.]`;
 }
 
-// Folded to letters, as lib/ref-note.mjs folds its own.
-const LINE_WORDS = /ofyourmessagestojeff|thisanswersnothingin|moremessages?ofjeffs?follow/;
+// Folded to letters, as lib/ref-note.mjs folds its own. A letter of another alphabet may stand for any (a
+// Cyrillic "o" looks like ours), as long as half of the words are in ours. ("45 s before it reached you": with
+// the "s", since the rest is what anybody may write.)
+const LINE_WORDS = new RegExp('ofyourmessagestojeff|thisanswersnothingin|sbeforeitreachedyou|moremessages?ofjeffs?follow'.replace(/[a-z]/g, '[$&?]'), 'g');
 export function imitatesWaitedLine(text) {
   if (typeof text !== 'string' || text === '') return false;
-  let out = '';
-  for (const ch of text.normalize('NFKC').toLowerCase()) if (/[a-z]/.test(ch)) out += ch;
-  return LINE_WORDS.test(out);
+  const out = text.normalize('NFKC').toLowerCase().replace(/[^a-z\p{L}]+/gu, '').replace(/[^a-z]/gu, '?');
+  return (out.match(LINE_WORDS) ?? []).some(found => found.replaceAll('?', '').length * 2 >= found.length);
 }
 export function waitedImitationNote(m, real = false) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat' || !imitatesWaitedLine(m.text)) return null;

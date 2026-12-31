@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createReminderFile } from '../lib/reminders.mjs';
-import { createHandedCount, handedTable, validDays, DAYS_KEPT, HANDED_FILE_MAX_BYTES, LOOK_FOR_MS, LOOKED_FOR_MAX, WHYS } from '../lib/handed-count.mjs';
+import { createHandedCount, handedTable, validDays, DAYS_KEPT, HANDED_FILE_MAX_BYTES, LOOK_FOR_MS, LOOKED_FOR_MAX, MISSED_SAY, WHYS } from '../lib/handed-count.mjs';
 
 const T0 = new Date(2026, 11, 30, 9, 0).getTime();
 const day = { own: 0, midStep: 0, notSeen: 0, waited: 0, okOwn: 0, okMid: 0, why: {} };
@@ -67,6 +67,26 @@ test('it looks once a tick while one is out, and gives up after ten minutes', as
     for (let i = 0; i < LOOKED_FOR_MAX + 1; i++) c.count.sent({ id: `x${i}` }, atOnce);
     assert.equal(c.count.ids().length, LOOKED_FOR_MAX);
     assert.equal(c.count.view()['2026-12-30'].notSeen, 2);
+  } finally { await c.done(); }
+});
+
+test('five in a row that no row names, and the log says so once, until one is found', async () => {
+  const c = await rig();
+  let n = 0;
+  const lose = times => { for (let i = 0; i < times; i++) { c.count.sent({ id: `m_lost${n += 1}` }, atOnce); c.t += LOOK_FOR_MS; c.tick(); } };
+  try {
+    lose(MISSED_SAY - 1);
+    c.count.sent({ id: 'a' }, atOnce);
+    c.count.saw('a', 'midStep');
+    lose(MISSED_SAY - 1);
+    assert.deepEqual(c.logs, [], 'never five in a row');
+    lose(MISSED_SAY + 2);
+    assert.equal(c.logs.length, 1);
+    assert.match(c.logs[0], /^handed-over: the last 5 of his messages were not found /);
+    c.count.sent({ id: 'b' }, atOnce);
+    c.count.saw('b', 'own');
+    lose(MISSED_SAY);
+    assert.equal(c.logs.length, 2);
   } finally { await c.done(); }
 });
 

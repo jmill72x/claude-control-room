@@ -6,24 +6,27 @@
 // line it would have been. Only WHEN a message is handed over changes: never its words, its device, its
 // time, the late rule, or what may approve.
 //
-//   waits            in a turn that something else began (a report, an event), each of the owner's chat
-//                    messages; in one that his own message began, only one that is plainly an OK
-//                    (lib/ok-words.mjs): the rest goes at once, as it did before. In their order
+//   waits            one that is plainly an OK (lib/ok-words.mjs), in any turn; any other of the owner's
+//                    chat messages only in a turn that something else began (a report, an event), and
+//                    when he was handed none in the last LATELY_MS. In their order
 //   never waits      one whose first word is "stop" or "wait"; an approval card's answer; a stop by Face
 //                    ID; an event; anything a stream sends as it catches up. What waits in front of one
 //                    of these goes first, right then: the channel drops a line whose number is below one
 //                    it has had, so nothing may overtake
 //   until            the turn's end, or HOLD_MAX_MS after his tap, whichever is first
 //
-// A take-back must never wait here while the lead acts on the OK it takes back. So:
+// A take-back must never wait here while the lead acts on the message it takes back. So:
 //
 // - Whenever one goes, every message up to the last that is no plain OK goes with it, in one go. Only
 //   plain OKs ever stay behind, each for a turn of its own.
 // - One that more of his follow in the same go says so to the lead (lib/waited-note.mjs, moreNote): he
 //   does nothing that needs an OK before he has read them.
-// - For OK_LATELY_MS after one that may be an OK, only plain OKs wait, whoever began the turn: what the OK
-//   let start may go on in the turn after its own. And in that time an OK that may change the one
-//   before it (it says which, or a line of it begins as a take-back does) is no plain one.
+// - For LATELY_MS after any message of his, a "stop" too, only plain OKs wait, whoever began the turn: what
+//   it let start may go on in the turn after its own. Its words are not asked: "publish it" starts as much
+//   as a C&P does.
+// - Within LATELY_MS of one that may be an OK, an OK that may change that one (it says which, or a line of
+//   it begins as a take-back does) is no plain one. Here the words are asked, or a "b" or a "C&P 2" that
+//   answers a question of a minute ago would never wait.
 //
 // The words decide only when a message goes, never whether it approves anything: that is the lead's to
 // read. One taken wrongly for no OK arrives as every message did before.
@@ -57,7 +60,7 @@ export const HOLD_MAX_MS = 4 * 60e3;
 // Under the two minutes after which an older page says a message did not get through.
 export const OLD_PAGE_MAX_MS = 100e3;
 // A landing with its card and its checks is done well within this.
-export const OK_LATELY_MS = 20 * 60e3;
+export const LATELY_MS = 20 * 60e3;
 // How long the reading may be lost before the log says so.
 export const UNKNOWN_SAY_MS = 5 * 60e3;
 export const LOOK_MS = 100;
@@ -253,7 +256,7 @@ export const isTypedStop = m => typeof m?.text === 'string' && STOP_WORD.test(m.
 // waited, ok })` as each message of his has gone: whether it waited, whether it is plainly an OK, and
 // `why` it went then:
 //   'atOnce'    no turn was open, or no reading
-//   'hisTurn'   a turn that his own message began was open, or an OK of his had gone lately
+//   'hisTurn'   a turn that his own message began was open, or he was handed another one lately
 //   'turnEnd'   it waited, and the turn ended
 //   'together'  it went right behind one before it
 //   'limit'     it waited as long as one may
@@ -321,14 +324,14 @@ export function createBusyHold({
     // How many go when `n` do: nothing that is no plain OK stays behind one that goes.
     const reach = n => Math.max(n, queue.findLastIndex(e => e.his && !e.ok) + 1);
 
-    // Whether one of his of the last while that `is` true of may be an OK.
-    function okLately(is) {
-      try { return lately(now() - OK_LATELY_MS).some(m => is(m) && mayBeOk(m)); } catch (err) { trouble('his last messages could not be read', err); return true; }
+    // Whether `is` true of one of his of the last while.
+    function hadLately(is) {
+      try { return lately(now() - LATELY_MS).some(is); } catch (err) { trouble('his last messages could not be read', err); return true; }
     }
-    // The lead may still be acting on one that he was handed. (One that waits here he was not.)
-    const actsOnOne = () => okLately(m => !queue.some(e => e.m.id === m.id));
+    // The lead may still be acting on one that he was handed, whatever it says. (One that waits here he was not.)
+    const actsOnOne = () => hadLately(m => !queue.some(e => e.m.id === m.id));
     // No plain OK here: one that may change another.
-    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && okLately(x => x.id !== m.id));
+    const holdsOk = m => isPlainOk(m) && !(mayChangeOne(m) && hadLately(x => x.id !== m.id && mayBeOk(x)));
     // Where the lead is: 'free'; 'his', in a turn that his message began; 'other', in one that something
     // else did; 'settling', at the end of one.
     function where(r) {

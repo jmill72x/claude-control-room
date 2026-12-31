@@ -447,8 +447,8 @@ drops a verdict for a request that is no longer open.
   |---|---|
   | A chat message, no turn open | at once |
   | One that is plainly an OK, a turn open | about a third of a second after the turn's last line, or four minutes after his tap, whichever is first |
-  | Any other, in a turn that something else began (a run's report, an event) | the same |
-  | Any other, in a turn that his own message began, or in any turn for twenty minutes after something like an OK | at once, in the middle of the step, with what waits in front of it |
+  | Any other, in a turn that his own message began, or in any turn for twenty minutes after a message of his, whatever it said ("publish it", a stop) | at once, in the middle of the step, with what waits in front of it |
+  | Any other, in a turn that something else began (a run's report, an event), after twenty minutes without one of his | the same as an OK |
   | A second OK behind one that waits | when the turn that the first one began has ended, or at its own four minutes |
   | Any other behind one that waits | together with it, the first one first |
   | One whose first word is "stop" or "wait" (any case) | at once, after any that wait in front of it |
@@ -471,9 +471,10 @@ drops a verdict for a request that is no longer open.
   **What the lead reads in front of it** (`lib/waited-note.mjs`; on the stream and in the catch-up after a restart, never on the page or in the history).
   When he wrote or edited a message after the tap: "[Sent 1:05 PM EST, before 1 of your messages to Jeff (its id) was written or last edited. He had not
   seen it, and this answers nothing in it. If it approves anything, that covers only what you had asked him before that time, as it stood then. For
-  anything in it, ask him again.]" When more of the owner's messages go right behind it: "[1 more message of Jeff's follows this one. Read it first:
-  fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. …]" Both stand in front of his words, and words of
-  his that copy either get a line that says so.
+  anything in it, ask him again. A no, a stop or a limit in this message still counts.]" When he wrote nothing since and it was on its way for 30 seconds
+  or more, the time alone: "[Sent 1:05 PM EST, 48 s before it reached you.]" When more of the owner's messages go right behind it: "[1 more message of
+  Jeff's follows this one. Read it first: fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. …]" They
+  stand in front of his words, and words of his that copy one, also with look-alike letters of another alphabet, get a line that says so.
 
   Whether a turn is open, and what began it, is read from the lead's own session file (its last rows, never a word kept), found by the sessions pass, so
   for up to a minute after Jarvis or the server starts nothing is held. The hooks' `Stop` can end a wait sooner and nothing else can lengthen one. A file
@@ -483,7 +484,8 @@ drops a verdict for a request that is no longer open.
 
   **Does it work:** `node server/handed-over.mjs` prints a line a day: how many of his messages began a turn of their own, how many arrived in the
   middle of a step and why, how many waited, and of the plain OKs how many counted the first time. Kept in `server/data/handed-over.json`, sixty days of
-  numbers, no id and no word.
+  numbers, no id and no word. When five of his messages in a row are not found in the session file, the log says so: what began a turn is read from the
+  same kinds of row, so after an update of Claude Code it may not be readable either.
 
   **To turn it off:** `touch ~/.local/state/jarvis-os/busy-hold-off` (at once, for one that waits too; delete the file to turn it on again), or `HOLD_ON` in `lib/busy-hold.mjs` set to false and a restart.
 - **A message from Jarvis fits one phone screen** (2026-12-30; `server/lib/one-screen.mjs`). The channel's `reply` and `edit` refuse a message of
@@ -493,7 +495,7 @@ drops a verdict for a request that is no longer open.
   | The message | The most |
   |---|---|
   | The owner wrote nothing in the ten minutes before it, and it asks nothing | 600 characters (`UNASKED_MAX`) |
-  | Any other: he wrote in those ten minutes, or it has choices that get buttons (`lib/choice-rule.mjs`) | 1,200 (`ASKED_MAX`) |
+  | Any other: he wrote in those ten minutes, its `replyTo` names a chat message of his, however old, or it has choices that get buttons (`lib/choice-rule.mjs`) | 1,200 (`ASKED_MAX`) |
   | A sign-off sheet, known by a line that starts "Answer (the whole message):" | none: a program writes it |
 
   - **Not counted:** a block of code with both its fences, and the files that go with the message.

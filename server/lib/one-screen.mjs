@@ -5,7 +5,8 @@
 // the rest as a file with it.
 //
 //   UNASKED_MAX   the owner wrote nothing in the ASKED_MS before it, and it asks him nothing
-//   ASKED_MAX     any other; choices that get buttons (lib/choice-rule.mjs) ask
+//   ASKED_MAX     any other; choices that get buttons (lib/choice-rule.mjs) ask, and a reply that names one
+//                 of his chat messages (`replyTo`) answers it, however long ago he wrote it
 //
 // Not counted: a block of code with both its fences, since a command must arrive whole, and a file that
 // goes with the message. A sign-off sheet, known by its answer line, passes at any length: a program
@@ -19,6 +20,7 @@
 //
 // It also counts, for each local day, his messages, their characters and the refusals: numbers only, in
 // server/data/one-screen.json. A count that can't be kept never holds a message up.
+import { isOwnerChat } from './chat-store.mjs';
 import { choicesOf } from './choice-rule.mjs';
 import { readOwnFile } from './own-file.mjs';
 import { localDay } from './put-off.mjs';
@@ -94,7 +96,8 @@ export function createOneScreen({ chat, off = () => false, kept = async () => fa
     });
   }
 
-  // The number over which `text` is refused, or null when it may go. `asked()`: whether the owner wrote lately.
+  // The number over which `text` is refused, or null when it may go. `asked()`: whether the owner wrote lately
+  // or it answers one of his.
   function over(text, asked) {
     if (!on || off() || typeof text !== 'string') return null;
     const size = sizeOf(text);
@@ -126,15 +129,15 @@ export function createOneScreen({ chat, off = () => false, kept = async () => fa
       log('one screen: the count\'s file could not be read as written; it is set aside and the count starts again');
       try { await file.setAside(); } catch { /* the next write replaces it */ }
     },
-    reply: ({ text, clientId }) => look(replyWords, async () => {
-      const long = over(text, lately);
+    reply: ({ text, clientId, replyTo }) => look(replyWords, async () => {
+      const long = over(text, () => lately() || isOwnerChat(chat.get(replyTo)));
       return long === null || await kept(clientId) ? null : long;
     }),
     // An edit has the room its message had when it was sent, and one that makes it no longer always goes.
     edit: ({ id, text }) => look(editWords, async () => {
       const m = chat.get(id);
       if (!m) return null;
-      const long = over(text, () => lately() || chat.ownerSince(m.at - ASKED_MS).some(x => x.seq < m.seq));
+      const long = over(text, () => lately() || isOwnerChat(chat.get(m.replyTo)) || chat.ownerSince(m.at - ASKED_MS).some(x => x.seq < m.seq));
       return long === null || long.size <= sizeOf(m.text) ? null : long;
     }),
     sent(text) { try { add(d => { d.messages += 1; d.characters += text.length; }); } catch (err) { log(`one screen: a message was not counted (${errorOf(err)})`); } },

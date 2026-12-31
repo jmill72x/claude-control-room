@@ -86,6 +86,20 @@ test('only a chat message of the owner\'s is him writing: not an event, a stop o
   refused(await w.reply(prose(700)), 700, 600);
 });
 
+test('a reply that names one of his chat messages has the longer number, however old that is, and so has an edit of it', async t => {
+  const w = await world(t);
+  const asked = await w.jeff();
+  const event = await w.env.store.append({ from: 'system', kind: 'event', text: 'an invented event', meta: {} });
+  const own = await w.env.store.append({ from: 'jarvis', text: 'the ferns are done' });
+  w.env.clock.t += 5 * 60 * MIN;
+  const r = await w.reply(prose(ASKED_MAX), { replyTo: asked.id });
+  went(r);
+  refused(await w.reply(prose(ASKED_MAX + 1), { replyTo: asked.id }), 1201, 1200);
+  went(await w.edit(r.json.id, prose(1100)));
+  went(await w.edit(r.json.id, prose(1150)));
+  for (const replyTo of [event.id, own.id, 'm_nosuch1', null]) refused(await w.reply(prose(700), { replyTo }), 700, 600);
+});
+
 test('the same text as a file, with two lines on top, goes at once', async t => {
   const w = await world(t);
   const all = prose(1300);

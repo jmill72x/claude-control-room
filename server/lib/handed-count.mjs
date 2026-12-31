@@ -24,6 +24,9 @@ export const HANDED_FILE_MAX_BYTES = 64 * 1024;
 export const LOOK_FOR_MS = 10 * 60e3;
 export const COUNT_LOOK_MS = 1e3;
 export const LOOKED_FOR_MAX = 50;
+// This many in a row that no row names, and the log says so, once until one is found: the same kinds of row
+// say what began a turn (lib/busy-hold.mjs, beganByOther), so a Claude Code that writes them otherwise shows here.
+export const MISSED_SAY = 5;
 export const WHYS = Object.freeze(['atOnce', 'hisTurn', 'turnEnd', 'together', 'limit', 'passed', 'unread', 'catchUp']);
 const NUMBERS = Object.freeze(['own', 'midStep', 'notSeen', 'waited', 'okOwn', 'okMid']);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -39,7 +42,7 @@ export function createHandedCount({ store, look = () => null, now = () => Date.n
   let days = {};
   let saving = Promise.resolve(), said = false;
   const open = new Map();   // id -> { at, why, ok }: in memory only
-  let tick = null;
+  let tick = null, missed = 0;
 
   const save = () => {
     saving = saving.then(() => store.write({ v: 1, days })).then(() => { said = false; }, err => {
@@ -58,6 +61,8 @@ export function createHandedCount({ store, look = () => null, now = () => Date.n
     const m = open.get(id);
     if (!m) return;
     open.delete(id);
+    missed = how === 'notSeen' ? missed + 1 : 0;
+    if (missed === MISSED_SAY) log(`handed-over: the last ${MISSED_SAY} of his messages were not found in the lead's session file; what began a turn, which the busy hold goes by, may not be readable there any more either`);
     add(m.at, d => {
       d[how] += 1;
       if (m.ok && how === 'own') d.okOwn += 1;

@@ -57,6 +57,7 @@ import { isRoutineMessage } from './routine-chat.mjs';
 import { cardLimit, readRefusal } from './refused-cards.mjs';
 import { awayLimit } from './night-card.mjs';
 import { leadTimes, leadText, tappedAtOf } from './chat-late.mjs';
+import { WAITED_SAY_MS } from './waited-note.mjs';
 import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { readFile } from 'node:fs/promises';
@@ -142,13 +143,14 @@ export const historyMessage = m => leadMessage(m);
 // H2 on the busy hold, 2026-12-30): the lead's messages written or edited since its tap, which the owner
 // had not seen, and how many of his own follow it right away. The first is for one that was some time on
 // its way: held until the lead's turn ended, replayed, in the catch-up, or this long on the network. On a
-// message that came straight through nothing is said, since the tap is by the device's clock.
+// message that came straight through nothing is said, since the tap is by the device's clock. One that took
+// WAITED_SAY_MS says at least that (waitedNote).
 export const ON_ITS_WAY_MS = 5e3;
 export function cameOf(m, { store, sentAt, waited = false, more = 0 }) {
   if (!isOwnerChat(m)) return null;
   const tap = tappedAtOf(m);
   const wrote = waited || sentAt - tap >= ON_ITS_WAY_MS ? store.leadWroteSince?.(tap) ?? [] : [];
-  return wrote.length > 0 || more > 0 ? { wrote, more } : null;
+  return wrote.length > 0 || more > 0 || sentAt - tap >= WAITED_SAY_MS ? { wrote, more } : null;
 }
 
 // The owner's chat messages in `list` whose arrival is after `sentAt`: the server's clock

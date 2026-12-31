@@ -275,7 +275,8 @@ export function tappedAtOf(m) {
 // alone too: which message, which letter, and that it is no OK for a step that needs his own words.
 //
 // `came` ({ wrote, more }, lib/chat-socket.mjs, cameOf) is given for one that was some time on its way:
-// what the lead wrote to him since its tap, and how many of his follow it right away. Its lines
+// what the lead wrote to him since its tap (or, when nothing, how long it waited), and how many of his
+// follow it right away. Its lines
 // (lib/waited-note.mjs) stand right after the late note, in front of everything that could be read as
 // an answer, with an imitation note of their own.
 //
@@ -286,7 +287,8 @@ export function leadText(m, sentAt = m?.at, standing = null, came = null) {
   const { at, composedAt } = leadTimes(m, sentAt);
   const notes = [];
   if (composedAt !== null) notes.push(lateNote(composedAt, at));
-  const waited = [waitedNote({ wrote: came?.wrote, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }), moreNote(came?.more)].filter(Boolean);
+  const ms = came === null || composedAt !== null ? 0 : sentAt - tappedAtOf(m);
+  const waited = [waitedNote({ wrote: came?.wrote, ms, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }), moreNote(came?.more)].filter(Boolean);
   notes.push(...waited);
   const answer = answerNote(m, { when: t => when(t, at), tappedAt: tappedAtOf(m) });
   if (answer) notes.push(answer);

@@ -10,7 +10,8 @@
 //   go ahead, an approved or a letter: only when every word of the message is on a short list.
 // - mayChangeOne: might such a message change an OK that came shortly before it, and that the lead may be
 //   acting on by now? Then it must not wait behind that one.
-// - mayBeOk: may the lead be acting on this one? One word that could be an OK is enough.
+// - mayBeOk: is this one that such a message might change? One word that could be an OK is enough. (That a
+//   message with no OK in it goes at once behind anything of his asks no words: lib/busy-hold.mjs.)
 export const PLAIN_OK_MAX = 60;
 
 const plain = text => text.normalize('NFKC').toLowerCase().replace(/[\u2018\u2019]/g, '\'');
