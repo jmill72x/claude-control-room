@@ -84,7 +84,7 @@ to a cloud speech service. NEXT §135 has the go-live steps and what is still un
   the text must not be empty. The server stores `meta.voice = {seconds, engine: "apple",
   edited}`, `edited` meaning the text differs from the transcript, and forgets the job.
   The audio alone goes without `voice`.
-- **What the lead reads** (`server/lib/chat-late.mjs` `voiceNote`, through `leadText` on
+- **What the lead reads** (`server/lib/lead-text.mjs` `voiceNote`, through `leadText` on
   the stream, the restart catch-up and the history call): `[Voice note from Jeff, 0:42,
   transcribed on the mini, read and sent by Jeff.]` (`read, edited and sent` when he
   changed it), after the late note when there is one, then his text. The `.m4a` is an

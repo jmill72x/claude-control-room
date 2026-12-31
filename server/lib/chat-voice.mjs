@@ -5,7 +5,7 @@
 // (tools/voice-helper/transcribe.swift, built by bin/build-voice-helper). The page
 // polls GET /api/chat/voice/<upload id>, puts the text in the composer, and the
 // owner reads it, fixes what he wants and taps Send; the send carries `voice: {id}`
-// and the lead's copy starts with a note saying so (lib/chat-late.mjs voiceNote).
+// and the lead's copy starts with a note saying so (lib/lead-text.mjs voiceNote).
 // No cloud speech: nothing here, nor the helper, uses the network.
 //
 // The helper decodes bytes a paired device sent, so it is kept narrow:

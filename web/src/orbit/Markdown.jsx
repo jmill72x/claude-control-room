@@ -46,7 +46,7 @@ function Blocks({ blocks, tools, all, flat }) {
       case 'h': return <p key={i} className="o-md-p o-md-h"><strong><Inline nodes={b.children} all={all} onGo={tools?.onGo} flat={flat} /></strong></p>;
       case 'code': return tools ? <CodeBlock key={i} block={b} tools={tools} /> : <pre key={i} className="o-md-pre"><code>{b.text}</code></pre>;
       case 'ul': return <ul key={i} className="o-md-list">{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} flat={flat} /></li>)}</ul>;
-      case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} flat={flat} /></li>)}</ol>;
+      case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k} value={b.numbers?.[k]}><Blocks blocks={item} tools={tools} all={all} flat={flat} /></li>)}</ol>;
       default: return null;
     }
   });

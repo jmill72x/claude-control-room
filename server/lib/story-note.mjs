@@ -1,4 +1,4 @@
-// Question of the day (board 4ecc6e0d, NEXT §178): the parts of an answer that lib/chat-late.mjs
+// Question of the day (board 4ecc6e0d, NEXT §178): the parts of an answer that lib/lead-text.mjs
 // and lib/ref-note.mjs need too, which are the stored `meta.ref`, checked again on every read, and
 // the line the lead reads. Apart from the service (lib/story-question.mjs), as ref-note.mjs is
 // from its own, so this file imports nothing of the chat.
@@ -44,7 +44,7 @@ export function storyOf(m) {
   return { id: r.id, no: r.no, swap: false, state: r.state, changed: r.changed, more: r.more, part: r.part, parts: r.parts };
 }
 
-// The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null. What to do
+// The line in front of one on the lead's side (lib/lead-text.mjs leadText), or null. What to do
 // comes first and is the same however old it is: the words are saved before anything else.
 export function storyNote(m) {
   const s = storyOf(m);

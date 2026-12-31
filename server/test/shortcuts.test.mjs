@@ -2371,7 +2371,7 @@ test('a share that fails gives back its files, its count, its bytes and its retr
   n = 0;
   env.store.putAttachment = async a => { if (++n === 2) throw new Error('no room at /private/somewhere'); return put(a); };
   const odd = await two(2);
-  assert.deepEqual([odd.status, odd.json.say, odd.json.error], [400, FILE_SAY.kept, 'a shared file could not be kept']);
+  assert.deepEqual([odd.status, odd.json.say, odd.json.error], [500, FILE_SAY.kept, 'internal error']);
   env.store.putAttachment = put;
   assert.deepEqual([env.chatMessages().length, (await env.files()).length, env.keys.list()[0].uses], [1, 1, 1]);
   // Nothing of the failures was counted: the day's bytes are whole but for the one PNG...

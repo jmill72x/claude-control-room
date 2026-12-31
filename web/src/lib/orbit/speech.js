@@ -18,7 +18,8 @@
 // bubble (markdown.js), so emphasis, headings and inline code read as their words, a
 // link by its label, a bare address as "a link to <host>", and a fenced code block is
 // named and skipped (symbols read one by one help nobody). Each block ends as a
-// sentence, so the voice pauses between paragraphs and list items.
+// sentence, so the voice pauses between paragraphs and list items. A numbered item
+// starts with its number as the bubble shows it ("2: ..."), since he may answer by it.
 //
 // The speaker holds one message at a time. A tap queues every piece of the message at
 // once, inside the tap (mobile Safari speaks only from a user gesture), the pieces at
@@ -59,7 +60,11 @@ function blockWords(blocks) {
   const out = [];
   for (const b of blocks) {
     if (b.type === 'code') out.push(CODE_WORDS);
-    else if (b.type === 'ul' || b.type === 'ol') for (const item of b.items) out.push(...blockWords(item));
+    else if (b.type === 'ul') for (const item of b.items) out.push(...blockWords(item));
+    else if (b.type === 'ol') b.items.forEach((item, k) => {
+      const [head, ...rest] = blockWords(item);
+      if (head) out.push(`${b.numbers?.[k] ?? b.start + k}: ${head}`, ...rest);
+    });
     else if (Array.isArray(b.children)) out.push(sentence(inlineWords(b.children)));
   }
   return out.filter(Boolean);

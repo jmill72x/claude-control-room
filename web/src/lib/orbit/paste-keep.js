@@ -13,7 +13,8 @@
 // Two pages of one device must not both bring the same message back. Each keeps its own record, under a lock
 // the browser lets go of when the page ends (navigator.locks), and only a record nobody holds is taken over.
 // Unpaired, the page forgets and the storage keeps, since a damaged list of devices on the server looks the
-// same from here. Revoked, all of it goes. So does a record a week old.
+// same from here. Revoked, all of it goes, at the latest when JarvisOS is next opened there (taken-off.js).
+// So does a record a week old.
 // Checked by web/test/orbit-paste-keep.test.js.
 import { earlier } from './chat-draft.js';
 import { writtenOf } from './chat.js';

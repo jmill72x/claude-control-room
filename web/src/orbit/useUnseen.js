@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
+import { takenOff } from './takenOff.js';
 import { lastSeq } from '../lib/orbit/chat.js';
 import { SEEN_KEY, parseSeen, reconcile, markSeen, appBadgeCount, applyAppBadge, pollDelay } from '../lib/orbit/unseen.js';
 
@@ -79,6 +80,7 @@ export function useUnseen({ onChat, messages }) {
       busy = true;
       try {
         const p = await api.pairStatus();
+        takenOff.heard(p);
         if (!alive) return;
         if (p.state !== 'paired') { show(0, false); } else {
           const seen = readSeen();

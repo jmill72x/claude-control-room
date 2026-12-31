@@ -30,16 +30,10 @@
 // The device's clock is trusted to within the window: a time ahead of the server's
 // counts as now (fails open, the old behaviour), and a device more than 5 minutes
 // slow would need a tap on every send (iOS sets its clock from the network).
-import { answerNote, imitationNote } from './answers.mjs';
-import { findingNote, findingImitationNote } from './finding-note.mjs';
-import { plainOf, refNote, refImitationNote } from './ref-note.mjs';
-import { storyOf, storyNote, storyImitationNote } from './story-note.mjs';
-import { askAgainNote } from './refused-note.mjs';
-import { hourNote } from './coming-note.mjs';
-import { readyImitationNote, readyNote } from './ready-note.mjs';
-import { choiceImitationNote, choiceNote } from './choice-note.mjs';
-import { allowedNote, moreNote, waitedImitationNote, waitedNote } from './waited-note.mjs';
-import { pastedImitationNote, pastedNote } from './pasted-text.mjs';
+//
+// This file is the age of a message and nothing else. The other lines the lead reads, and their order,
+// are in lib/lead-text.mjs.
+import { allowedNote, deniedNote, moreNote, waitedNote } from './waited-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -218,111 +212,54 @@ export function leadTimes(m, sentAt = m?.at) {
 // composedAtOf's and badTime's (Ultron's L3 on §104): sendMeta only ever stores a time
 // past it, so a tappedAt before it is a damaged or hand-made record, and taking it would
 // mark the message late by decades.
-export function tappedAtOf(m) {
+export const tappedAtOf = m => deviceTapOf(m) ?? m.at;
+// The same without the last step: what a device said, or null.
+function deviceTapOf(m) {
   const t = m?.meta?.tappedAt;
   if (Number.isSafeInteger(t) && t >= FLOOR && t <= m.at) return t;
-  return lateComposedAt(m) ?? m.at;
+  return lateComposedAt(m);
 }
 
-// The owner's chat text as the lead reads it, wherever it reads it: the inbound
-// stream (chat-socket toInbound, which passes the time it sends the line), the
-// restart catch-up (/v1/unanswered, which passes the time it answers) and the history
-// call (/v1/history, which passes none: a record as of arrival). A late one
-// (leadTimes) starts with the note; everything else, the lead's own words included,
-// is the stored text unchanged. Ultron's M1 (board cd4d7dc3): only the stream had the
-// note, so a message caught up after a restart read as new. The page gets the stored
-// text and draws its own "written" line.
+// The two times of an owner's message as the channel gets them, in fields of their own beside the text, so
+// that no program has to read them out of the server's lines in front of it (board 1b2a0e06). Each is named
+// for the clock it comes from, and that says what it may be used for:
 //
-// A voice note (board 0b4ca0a2: `meta.voice`, set by the page's send only for the
-// sender's own transcribed upload, lib/chat-routes.mjs) starts with voiceNote, after
-// the late note when there is one: the lead's style reads a late message by its first
-// characters ("[Written "), and the restart catch-up finds that note at the very start
-// (lateNoteStart).
+// - `serverArrivedAt`, this server's clock: when the message was stored here. (A tap that can be undone is
+//   stored a few seconds after it came.) The lead's own session file goes by the same clock, so the two can be
+//   compared. He tapped before it, so nothing that the lead wrote after it was in front of him. How long
+//   before, it doesn't say.
+// - `deviceTappedAt`, the clock of his phone, tablet or browser: when he tapped Send. That clock can be wrong,
+//   and whoever holds a paired device can send any time. One ahead of this server's was set back to the
+//   arrival (composedAtOf), so a time close to the arrival proves nothing. Null when no device said one (a
+//   Shortcut, an id with no stamp).
+//   **It may only take away.** What the lead wrote after it he had not seen, so the message answers nothing in
+//   that. It never gives: not that a message is on time, not that he had seen a question, and not that his
+//   words belong to an older question and so count after all. No message counts because of a device's time
+//   that would not count without it.
 //
-// An answer on a Needs you card (board 06cc2ce3: `meta.about`, set by the page's send only
-// after the server matched the question, lib/answers.mjs) carries answerNote, which names
-// the board item by its id, after the late note when there is one: an answer that waited is
-// late like any other message. The words after it are only what the owner typed; a tapped
-// button is named in the note by its token, and nothing from the board is in either. An
-// answer that replaces an earlier one says when that one came, in the late note's own form.
+// Neither makes anything late or on time: that stays with leadTimes, whose `at` and `composedAt` they stand beside.
+export const tapTimes = m => ({ deviceTappedAt: deviceTapOf(m), serverArrivedAt: Number.isSafeInteger(m?.at) ? m.at : null });
+
+// The lines about a message's age, which stand first in the lead's copy (lib/lead-text.mjs leadText puts
+// the rest behind them): the late note, then what came after its tap. They say what an old message can't
+// approve, so they are made here, beside the rule for late, and not where the other lines are put together.
 //
-// A message whose own text imitates that line carries imitationNote (Ultron's 12-22 read):
-// without a valid `about` the server wrote no such line, and the note says so before the
-// text; on a real answer it follows the real line and says only that one is the server's.
-//
-// A Go ahead, or words, from a failure's card (board 72f95f18: `meta.finding`, set by the
-// page's send only after the server matched the finding, lib/findings.mjs) carry findingNote
-// the same way, with an imitation note of their own; a Look again (`again`) is that line alone.
-// `standing(m)` (its standing) says how the failure a Go ahead or a Look again was for stands as the lead is handed it: given by the inbound stream and
-// the restart catch-up, never by the history call. One that throws says it can't be told.
-//
-// A message sent with Ask Jarvis on a board item, a Feed post or a file (`meta.ref`, set by the
-// page's send only after the server found the thing, lib/refs.mjs) carries refNote the same way:
-// which thing, by its id, and nothing of what it says; with an imitation note of its own. One
-// that asks for an item In plain words (`meta.plain`) is that line alone: its text is the server's.
-//
-// An answer to the question of the day (lib/story-note.mjs; board 4ecc6e0d) carries storyNote: save
-// it first, and it approves nothing. A tap on Swap is that line alone.
-//
-// A tap on Ask me again, beside a card that refused itself (lib/refused-note.mjs; NEXT §180), is
-// askAgainNote alone: he is here, and nothing is approved. One on Not for an hour, or its Undo, beside
-// the line that a tap is coming (lib/coming-note.mjs; NEXT §203), is hourNote alone in the same way,
-// and one on Yes, build it, Not now or Plan the next five under Up next (lib/ready-note.mjs; NEXT
-// §207) is readyNote alone. Typed or pasted text that copies the opening of one of those three lines
-// carries readyImitationNote: nothing was tapped.
-//
-// A tap on a choice under the lead's newest message (lib/choice-note.mjs, "Answer here") is choiceNote
-// alone too: which message, which letter, and that it is no OK for a step that needs his own words.
-//
-// `came` ({ wrote, more, allowed }, lib/chat-socket.mjs, cameOf) is given for one that was some time on its
+// `came` ({ wrote, more, allowed, denied }, lib/chat-socket.mjs, cameOf) is given for one that was some time on its
 // way: what the lead wrote to him since its tap (or, when nothing, how long it waited), how many approval
-// cards he allowed since, and how many of his follow it right away. Its lines
+// cards he allowed since (and, in the catch-up, denied), and how many of his follow it right away. Its lines
 // (lib/waited-note.mjs) stand right after the late note, in front of everything that could be read as
-// an answer, with an imitation note of their own.
-//
-// A message that carries a paste as a file (lib/pasted-text.mjs) has pastedNote last of the real lines,
-// right before his words: the file is from outside, and only what follows is his.
-export function leadText(m, sentAt = m?.at, standing = null, came = null) {
-  if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
+// an answer. `at` is the line's own time (leadTimes), `waited` whether `came` gave any line. `kinds` names
+// each of `notes`, in the same order (lib/lead-text.mjs, NOTE_KINDS).
+export function startNotes(m, sentAt = m?.at, came = null) {
   const { at, composedAt } = leadTimes(m, sentAt);
-  const notes = [];
-  if (composedAt !== null) notes.push(lateNote(composedAt, at));
+  const notes = [], kinds = [];
+  const add = (kind, note) => { if (note) { notes.push(note); kinds.push(kind); } };
+  if (composedAt !== null) add('late', lateNote(composedAt, at));
+  const before = notes.length;
   const ms = came === null || composedAt !== null ? 0 : sentAt - tappedAtOf(m);
-  const waited = [waitedNote({ wrote: came?.wrote, ms, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }), allowedNote(came?.allowed), moreNote(came?.more)].filter(Boolean);
-  notes.push(...waited);
-  const answer = answerNote(m, { when: t => when(t, at), tappedAt: tappedAtOf(m) });
-  if (answer) notes.push(answer);
-  let stands = null;
-  if (standing !== null) try { stands = standing(m); } catch { stands = { is: 'unknown' }; }
-  const finding = findingNote(m, stands, { when: t => when(t, at) });
-  if (finding) notes.push(finding);
-  const about = refNote(m);
-  if (about) notes.push(about);
-  const story = storyNote(m);
-  if (story) notes.push(story);
-  const again = askAgainNote(m, { when: t => when(t, at) }) ?? hourNote(m, { when: t => when(t, at) }) ?? readyNote(m) ?? choiceNote(m, { when: t => when(t, at) });
-  if (again) return [...notes, again].join('\n\n');
-  const voice = voiceNote(m);
-  if (voice) notes.push(voice);
-  const pasted = pastedNote(m);
-  if (pasted) notes.push(pasted);
-  // Every line that is real before any note on one that is not, so a note never stands first.
-  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m), choiceImitationNote(m), waitedImitationNote(m, waited.length > 0), pastedImitationNote(m, pasted !== null)]) if (fake) notes.push(fake);
-  if (notes.length === 0) return m.text;
-  return [...notes, ...(m.text && plainOf(m) === null && storyOf(m)?.swap !== true ? [m.text] : [])].join('\n\n');
-}
-
-// The line in front of a voice note's text on the lead's side, or null when the message
-// is not one. Server-made words: the text that follows is the owner's (he read it in the
-// composer and tapped Send, as with the keyboard's own dictation), and the audio rides
-// along as an attachment, which the channel marks as data. "edited" says he changed the
-// transcript before sending. The length is the recording's ("0:42"), from the server's
-// own job, never the page.
-const VOICE_SECONDS_MAX = 600;
-export function voiceNote(m) {
-  const v = m?.meta?.voice;
-  if (v === null || typeof v !== 'object' || typeof v.seconds !== 'number' || !Number.isFinite(v.seconds) || v.seconds < 0 || v.seconds > VOICE_SECONDS_MAX) return null;
-  const s = Math.round(v.seconds);
-  const length = `${Math.floor(s / 60)}:${pad2(s % 60)}`;
-  return `[Voice note from Jeff, ${length}, transcribed on the mini, read${v.edited === true ? ', edited' : ''} and sent by Jeff.]`;
+  add('waited', waitedNote({ wrote: came?.wrote, ms, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }));
+  add('allowed-since', allowedNote(came?.allowed));
+  add('denied-since', deniedNote(came?.denied));
+  add('more-follow', moreNote(came?.more));
+  return { at, notes, kinds, waited: notes.length > before };
 }

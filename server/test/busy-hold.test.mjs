@@ -14,7 +14,7 @@ import {
   beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LATELY_MS, LOOK_LIMIT_MS, LOOK_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
 } from '../lib/busy-hold.mjs';
 import { isPlainOk, mayBeOk, mayChangeOne, setsLimit } from '../lib/ok-words.mjs';
-import { allowedNote } from '../lib/waited-note.mjs';
+import { allowedNote, deniedNote } from '../lib/waited-note.mjs';
 import { createChatStore, lineOf } from '../lib/chat-store.mjs';
 import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { STALE_SEND_MS } from '../lib/chat-late.mjs';
@@ -105,6 +105,27 @@ test('H2: what began a turn: a report, an event or a card\'s notice is something
   const quoting = channelTurn(T0, 'a');
   quoting.message.content = '<channel source="x" chat_id="jos" message_id="a">see <channel chat_id="jos-events"></channel>';
   assert.equal(beganByOther(quoting), false);
+});
+
+// A tag as the channel (0.4.18) writes it for a reply that did not reach him, its fields in its order.
+const unsent = t => ({ ...channelTurn(t, 'a'), message: { role: 'user', content: '<channel source="x" chat_id="jos-unsent" user="system" why="long" reply_id="r1" reply_to="a" queued="2026-12-30T14:00:00.000Z" ts="2026-12-30T15:00:00.000Z">\n[unsent] A reply of yours did not reach him.\n</channel>' } });
+
+test('a turn that the channel\'s word of an unsent reply began is not his; his own message that quotes one is', async () => {
+  assert.equal(beganByOther(unsent(T0)), true);
+  const quoting = channelTurn(T0, 'a');
+  quoting.message.content = '<channel source="x" chat_id="jos" message_id="a" user="jeff">what is chat_id="jos-unsent"? <channel chat_id="jos-unsent" user="system"></channel>';
+  assert.equal(beganByOther(quoting), false);
+  const env = await files();
+  try {
+    const rows = [channelTurn(T0, 'a'), answer(T0 + 1), unsent(T0 + 2), uses(T0 + 3), result(T0 + 4)];
+    await writeFile(env.path, jsonl(rows));
+    assert.deepEqual(await env.reader().look(SINCE), { is: 'open', at: T0 + 4, other: true }, 'on a first look');
+    await writeFile(env.path, jsonl(rows.slice(0, 2)));
+    const reader = env.reader();
+    assert.equal((await reader.look(SINCE)).is, 'over');
+    await appendFile(env.path, jsonl(rows.slice(2)));
+    assert.deepEqual(await reader.look(SINCE), { is: 'open', at: T0 + 4, other: true }, 'read on');
+  } finally { await env.done(); }
 });
 
 test('H2: whose turn is open is read back to its first row, on a first look and while reading on', async () => {
@@ -1270,7 +1291,7 @@ test('over the socket: not streamed while the file shows a turn open, and stream
     await w.write([answer(Date.now()), turnOver(Date.now())]);
     const took = await until(() => s.lines.length === 1, 'the line');
     assert.ok(took < 2000, `${took} ms`);
-    assert.deepEqual(s.lines[0], { type: 'message', seq: m.seq, id: m.id, at: m.at, text: 'the garden gate is fine', replyTo: null, device: 'a tablet', attachments: [] }, 'his words, device and time, and no late mark');
+    assert.deepEqual(s.lines[0], { type: 'message', seq: m.seq, id: m.id, at: m.at, deviceTappedAt: m.meta.tappedAt, serverArrivedAt: m.at, serverNotes: [], text: 'the garden gate is fine', replyTo: null, device: 'a tablet', attachments: [] }, 'his words, device and times, and no late mark');
     assert.deepEqual(w.router.held(), []);
     assert.equal((await w.ack(m.seq)).json.deliveredSeq, m.seq);
     assert.equal(w.store.get(m.id).state, 'delivered');
@@ -1546,6 +1567,26 @@ test('what the lead wrote while one waited is no answer to it: the catch-up afte
     const plain = await w.jeff('thanks');
     await until(() => s.taken.length === 2, 'the next one');
     assert.equal(w.store.get(plain.id).readAfter, undefined);
+  } finally { await w.done(); }
+});
+
+test('a request whose card he denied, and then Jarvis starts again before he answers: the catch-up says that he said no', async () => {
+  const w = await world();
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const before = await w.jeff('Water the ferns');
+    await card(w, 'abcde', 'deny');
+    const after = await w.jeff('And the pond?');
+    await until(() => s.taken.length === 3, 'all three');
+    assert.ok(s.taken.every(l => !(l.text ?? '').includes('denied')), 'the session that hears the no itself is told nothing of it');
+    await w.ack(after.seq);
+    w.token = null;
+    w.make();
+    await w.hello(200);
+    const { json } = await w.call({ path: '/v1/unanswered' });
+    assert.deepEqual(json.messages.map(x => [x.id, x.text]), [[before.id, `${deniedNote(1)}\n\nWater the ferns`], [after.id, 'And the pond?']]);
+    assert.equal((await w.call({ path: '/v1/history' })).json.messages.find(x => x.id === before.id).text, 'Water the ferns');
   } finally { await w.done(); }
 });
 

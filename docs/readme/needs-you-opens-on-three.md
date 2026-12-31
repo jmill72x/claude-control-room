@@ -38,14 +38,18 @@ One that comes in first stands in a row of its own over the others, so on an iPa
 - his finger is on something over the list;
 - it is the first 1.5 seconds after he came.
 
-**While cards come in,** the list and what is under it on the page take no tap for 0.7 s, and the line rests just as long after it moved. What stands over the list is held only when it moved too, by such a scroll or by a line that came in over it. The open approval card's Allow and Deny are never held by this. While that card, or another card over the list, is on the screen, the page scrolls for no card of the list: the card over it is the one that stays.
+**While cards come in,** the list and what is under it on the page take no tap for 0.7 s, and the line rests just as long after it moved. What stands over the list is held only when it moved too, by such a scroll or by a line that came in over it, and what stands over the panel on the page (Stepping out, Before bed and the like) rests with it. Each rest runs its whole time from its own last move: a second change that moves only the list does not end the one over it. The open approval card's Allow and Deny are never held by this. While that card, or another card over the list, is on the screen, the page scrolls for no card of the list: the card over it is the one that stays.
 
 **When a card comes, goes or changes places under "Urgent elsewhere",** the whole list moves with it. The list, what is under it on the page and the other cards there then take no tap for 0.7 s, from the very draw that moves them, on every device and with any place picked. An approval's card there is never held by this. Nor does it happen when he picks another place himself.
 
-**Answer one at a time and Jarvis's picks** lie over the page, and nothing in them moves when the page does, so no rest of the page reaches them. One thing in them still waits its second: the line about an approval card that has just come in, with Show it.
+**When the last card of the place he started on goes,** the page changes to the whole list by itself. All of the panel but the open approval card, what stands over the panel and what is under it then take no tap for 0.7 s, from the first draw of that list, on an iPhone, an iPad and a Mac. An approval's card that goes from Urgent elsewhere into the list rests with it; it has no Allow, only the way to Chat.
+
+**The first line of the panel** is as high when it counts an approval as when nothing waits, so long as its words take as many lines, so nothing under it moves on an iPhone.
+
+**Answer one at a time and Jarvis's picks** lie over the page, and nothing in them moves when the page does, so no rest of the page reaches them. One thing in them waits a second: Show it, in the line about an approval card, from the first draw of that line, also when the page has not read the card itself yet or it can be answered only at the mini. More cards, or another question, do not make it wait again; a line that went and comes again does. Nothing comes in under that line: the word of a new message, in a run opened from Chat, stands over it.
 
 - Kept in the browser: the day on which they were last shown (`ccr.orbit.needs-shown`). Which place it is stays in the page's memory, as before.
 - Counted: a tap on the line, as `needsmore` ([what gets opened](what-gets-opened.md)).
 - **To turn it off:** `SHORT_ON = false` in `web/src/lib/orbit/short-needs.js`, and build the page.
 
-Code: `web/src/lib/orbit/short-needs.js` (the rules; no React), `restLine` in `places.js`, `web/src/orbit/useShortNeeds.js` (when it is settled; `hold`, what stays in its place; `useElseRest`, the rest when Urgent elsewhere changes), `ShortNeeds.js`, `short-needs.css`. Tests: `web/test/orbit-short-needs.test.js`.
+Code: `web/src/lib/orbit/short-needs.js` (the rules; no React), `restLine` in `places.js`, `web/src/orbit/useShortNeeds.js` (when it is settled; `hold`, what stays in its place; `useElseRest`, the rest when Urgent elsewhere changes; `useTurnRest`, the one when the page goes to the whole list), `ShortNeeds.js`, `ShowIt.js`, `short-needs.css`; the first line's height is in `your-word.css`. Tests: `web/test/orbit-short-needs.test.js`.

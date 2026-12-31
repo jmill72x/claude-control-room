@@ -75,13 +75,21 @@ export function useElseRest(filter, keys) {
   return useHeld(n, SETTLE_MS, { first: false });
 }
 
+// True for as long from the draw in which the page itself changed the start's place to the whole list, as the last
+// card of that place went (settleStart, places.js): the cards of the list are others then, and stand elsewhere.
+//   turns  how often it has; Waiting.jsx counts them, since only it knows that the change was not his own pick
+export const toWhole = (was, next) => was.filter !== null && next.filter === null;
+export const useTurnRest = turns => useHeld(turns, SETTLE_MS, { first: false });
+
 //   state   Needs you's; `panel` its section
 //   full    the panel as it was before this (waitingView's); `list` every card of its list, `every` all there are
 //   must, answered  short-needs.js, choose
 export function useShortNeeds({ loaded, state, full, list, every, must, answered, panel }) {
   const [drawn, setDrawn] = useState(null);
   const [back, setBack] = useState(false);
-  const [moves, setMoves] = useState({ n: 0, over: false }); // `over`: what stands over the list moved too
+  // How often the list has moved, and what stands over it. Counted apart, so that each rests its whole time after its
+  // own last move: a second change that moves only the list ends nothing over it.
+  const [moves, setMoves] = useState(0), [overs, setOvers] = useState(0);
   const fresh = useRef(true); // he has just come, and has touched nothing yet
   const finger = useRef(null); // what his finger is on
   const came = useRef(null);
@@ -116,8 +124,8 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
     const moved = !alike(next, drawn);
     if (!moved && !back) return undefined;
     let live = true;
-    const change = () => { setBack(false); if (moved) { setDrawn(next); setMoves(m => ({ n: m.n + 1, over: false })); } };
-    queueMicrotask(() => { if (live && hold(panel.current, change, { came: anew ? 0 : cameOver(drawn, next), finger: finger.current })) flushSync(() => setMoves(m => ({ ...m, over: true }))); });
+    const change = () => { setBack(false); if (moved) { setDrawn(next); setMoves(n => n + 1); } };
+    queueMicrotask(() => { if (live && hold(panel.current, change, { came: anew ? 0 : cameOver(drawn, next), finger: finger.current })) flushSync(() => setOvers(n => n + 1)); });
     return () => { live = false; };
   });
 
@@ -128,7 +136,7 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
     had.current = [...panel.current.querySelectorAll('.o-wcard-head')].map(e => e.id);
     writeShown(storage, today);
     setDrawn({ ...drawn, open: true });
-    setMoves(m => ({ n: m.n + 1, over: false }));
+    setMoves(n => n + 1);
   };
   useEffect(() => {
     if (had.current === null) return;
@@ -138,7 +146,8 @@ export function useShortNeeds({ loaded, state, full, list, every, must, answered
   });
   // Cards came in or changed places a moment ago: the list and what is under it
   // take no tap (short-needs.css, data-list-still). What stands over it has not moved, the approval card with it;
-  // when it has (hold), that takes none either, the approval card left out (data-over-still).
-  const shifted = useHeld(moves.n, SETTLE_MS, { first: false });
-  return { view: shortView(drawn, full, list, every), show, shifted, over: shifted && moves.over };
+  // when it has (hold), that takes none either, nor what stands over the panel; the approval card is left out
+  // (data-over-still).
+  const shifted = useHeld(moves, SETTLE_MS, { first: false }), over = useHeld(overs, SETTLE_MS, { first: false });
+  return { view: shortView(drawn, full, list, every), show, shifted, over };
 }

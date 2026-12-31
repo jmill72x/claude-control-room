@@ -415,7 +415,8 @@ test('the screen: every button waits for the hold, a pick not yet seen is shown 
   assert.equal((jsx.match(/answers\.send\(/g) ?? []).length, 1);
   assert.match(jsx, /key=\{`\$\{row\.id\} \$\{row\.question\}`\}/, 'new words are unread words');
   assert.match(jsx, /const late = act => \(\) => \{ if \(performance\.now\(\) - opened\.current >= PICK_HOLD_MS\) act\(\); \};/, 'a double tap on the line does not open and close it');
-  assert.deepEqual([...jsx.slice(jsx.indexOf('o-run-foot')).matchAll(/onClick=\{([^}]*)\}/g)].map(m => m[1]), ['late(onApprovals)', 'late(onClose)'], 'nor any button at the bottom');
+  assert.deepEqual([...jsx.slice(jsx.indexOf('o-run-foot')).matchAll(/onClick=\{([^}]*)\}/g)].map(m => m[1]), ['late(onClose)'], 'nor any button at the bottom');
+  assert.match(jsx, /<ShowIt onShow=\{onApprovals\} \/>/, '(Show it waits by itself: orbit-short-needs.test.js)');
   assert.match(jsx, /onClick=\{late\(onClose\)\}>Close/);
   assert.match(jsx, /aria-modal="true"/);
   assert.match(jsx, /\{STILL_ASKS\}/);

@@ -568,10 +568,9 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
    too, so the card has the Chat tab's colours, light and dark. */
 .o-wait-ok { display: flex; flex-direction: column; gap: 8px; }
 /* The second after that card came, ended or went: what is under it has moved (Waiting.jsx). Not in Answer one at a
-   time or the picks, which lie over the page and stay as they are, but for their line about that card, which has
-   just come in over the end of what he reads. */
-[data-still] :is(button, a, summary, label, input, textarea, select):not(dialog.o-run *),
-[data-still] dialog.o-run .o-run-ok button { pointer-events: none; }
+   time or the picks, which lie over the page and stay as they are. Show it, in their line about that card, waits
+   by itself (ShowIt.js), and only once. */
+[data-still] :is(button, a, summary, label, input, textarea, select):not(dialog.o-run *) { pointer-events: none; }
 .o-wait-ok-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .o-wait-ok-title { font-weight: 700; color: var(--c-heading); }
 .o-wait-ok-note { margin: 0; font-size: 0.9em; font-weight: 600; color: var(--c-amber); }
@@ -1210,6 +1209,7 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-meta { display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 0.7em; color: var(--c-sub); }
 .o-chat-mine .o-chat-meta { color: var(--c-mine-sub); }
 .o-chat-during { margin: 0; font-size: 0.7em; line-height: 1.4; text-align: right; color: var(--c-mine-sub); }
+.o-chat-listover { margin: 8px 0 2px; padding-top: 8px; border-top: 1px solid var(--c-rule); font-size: 0.95em; line-height: 1.4; font-weight: 600; color: var(--c-heading); }
 .o-chat-edited { font-style: italic; }
 .o-chat-via { white-space: nowrap; }
 .o-chat-keys { display: flex; flex-direction: column; gap: 8px; }

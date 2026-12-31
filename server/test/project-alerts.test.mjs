@@ -140,6 +140,25 @@ test('a duplicate within ten minutes answers its push\'s own word and counts, wi
   assert.equal(m.sent.length, 4);
 });
 
+test('an alert that can wait never stands for a louder one with the same words: that one is pushed, and then stands for both', async () => {
+  for (const loud of ['warning', 'critical']) {
+    const m = make();
+    await m.post({ severity: 'info' });
+    assert.equal((await m.post({ severity: 'info' })).duplicate, true);
+    assert.deepEqual(await m.post({ severity: loud }), { ok: true, push: 'on', devices: devices(2, 2) }, loud);
+    for (const severity of ['info', loud, 'warning']) assert.equal((await m.post({ severity })).duplicate, true, `${severity} after ${loud}`);
+    assert.deepEqual(m.sent.map(a => a.severity), ['info', loud]);
+    assert.equal(m.sent[0].tag, m.sent[1].tag, 'it takes the quiet one\'s place on the lock screen');
+  }
+  // Nor while the quiet one is still on its way.
+  let land;
+  const m = make({ push: (a, n) => (n === 1 ? new Promise(ok => { land = () => ok(TOOK); }) : Promise.resolve(TOOK)) });
+  const quiet = m.post({ severity: 'info' });
+  assert.equal((await m.post({ severity: 'critical' })).push, 'on');
+  land();
+  assert.equal((await quiet).push, 'on');
+});
+
 test('a push still going after 15 s, or asked for again meanwhile, is pending with 0; once it lands its duplicates answer what it reached', async () => {
   let land;
   const m = make({ push: () => new Promise(r => { land = r; }) });

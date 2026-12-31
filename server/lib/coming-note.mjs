@@ -42,7 +42,7 @@ function tapOf(m, type, text) {
 export const hourOf = m => tapOf(m, 'hour', HOUR_SAY);
 export const undoOf = m => tapOf(m, 'hour-undo', UNDO_SAY);
 
-// The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null. His text is not
+// The line in front of one on the lead's side (lib/lead-text.mjs leadText), or null. His text is not
 // after it: the line says it all.
 export function hourNote(m, { when = at => new Date(at).toISOString() } = {}) {
   const u = undoOf(m);

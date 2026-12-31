@@ -36,7 +36,7 @@ application/json`, body `{ "title", "body"?, "severity"?, "kind"? }` and no othe
   capped at 16 KB.
 - `severity`: `"info"`, `"warning"` (the default) or `"critical"`. A `jarvis-down` alert sent
   as `info` is taken as `warning`. Info pushes at normal
-  urgency; the other two at high. The card's chip says Critical, Warning or Notice.
+  urgency, and at night [without a sound](a-quiet-night.md); the other two at high. The card's chip says Critical, Warning or Notice.
 - `kind`: `"jarvis-down"` (the lead is not running, or started degraded), `"jarvis-back"`
   (he is answering again: it ends the earlier `jarvis-down` alerts, below) or `"other"`
   (the default). A `jarvis-down` alert gets the "Bring Jarvis Back" button in the strip

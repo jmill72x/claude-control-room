@@ -4,6 +4,8 @@
 // the scheme check. Every message here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { LISTS } from '../../server/test/helpers/landing-lists.mjs';
 import { growth, GROWTH_MAX } from './growth.js';
 import { parseMarkdown, parseInline, safeHref, markdownPlain, MD_MAX_INPUT, MD_MAX_DEPTH, MD_MAX_INLINE_DEPTH } from '../src/lib/orbit/markdown.js';
 import { quoteLine } from '../src/lib/orbit/chat.js';
@@ -198,6 +200,25 @@ test('hostile links never become links: their text stays as text', () => {
   assert.deepEqual(linksIn(parseMarkdown('[https://ok.example](javascript:alert(1))')), [], 'a refused link is all text, its label too');
   assert.equal(markdownPlain('[*a*](javascript:x)'), '[*a*](javascript:x)');
   assert.equal(markdownPlain('![alt](https://x.example/p.png)'), '![alt](https://x.example/p.png)');
+});
+
+test('a numbered list keeps the numbers it was written with, in any order; the same one on every line counts on', () => {
+  const numbers = md => { const [b] = parseMarkdown(md).children; return [b.start, b.numbers ?? null]; };
+  assert.deepEqual(numbers('2. a\n5. b'), [2, [2, 5]]);
+  assert.deepEqual(numbers('1. a\n\n2. b\n   more\n6. c'), [1, [1, 2, 6]]);
+  assert.deepEqual(numbers('3. a\n1. b'), [3, [3, 1]]);
+  assert.deepEqual(numbers('1. a\n3. b\n3. c'), [1, [1, 3, 3]]);
+  assert.deepEqual(numbers('1. a\n1. b\n2. c'), [1, [1, 1, 2]]);
+  assert.deepEqual(numbers('1. a\n3. b\n2. c\n4. d'), [1, [1, 3, 2, 4]], 'also when the last one fits');
+  for (const [md, start] of [['1. a\n2. b\n3. c', 1], ['4. a\n5. b', 4], ['1. a\n1. b\n1. c', 1], ['3. a\n3. b', 3], ['7. a', 7]]) assert.deepEqual(numbers(md), [start, null], md);
+  assert.equal('numbers' in parseMarkdown('- a\n- b').children[0], false);
+  // The rows of a list of builds are answered by these numbers.
+  for (const { text } of Object.values(LISTS)) {
+    const written = [...text.matchAll(/^([1-9])\. /gm)].map(m => Number(m[1]));
+    const list = parseMarkdown(text).children.find(b => b.type === 'ol');
+    assert.deepEqual(list.numbers ?? list.items.map((_, k) => list.start + k), written, text);
+  }
+  assert.match(readFileSync(new URL('../src/orbit/Markdown.jsx', import.meta.url), 'utf8'), /<ol key=\{i\} className="o-md-list" start=\{b\.start\}>\{b\.items\.map\(\(item, k\) => <li key=\{k\} value=\{b\.numbers\?\.\[k\]\}>/);
 });
 
 test('raw HTML, scripts and on* attributes are only ever text', () => {

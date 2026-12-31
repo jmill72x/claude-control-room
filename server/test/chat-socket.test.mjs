@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createChatStore } from '../lib/chat-store.mjs';
@@ -88,6 +88,74 @@ async function setup({ wrap = s => s, router = {} } = {}) {
   return env;
 }
 const msgs = lines => lines.filter(l => l.type === 'message');
+
+// The channel keeps a reply and says it again after a 5xx, and gives it up after a 4xx.
+test('a reply whose file can\'t be written is answered 500, leaves no file behind however often it comes, and goes whole once there is room', async () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64').toString('base64');
+  const state = { full: 0 };
+  const env = await setup({ wrap: s => Object.assign(Object.create(s), {
+    putAttachment: async a => { if (state.full === 1 && a.name === 'b.png') throw Object.assign(new Error('ENOSPC: no space left, write /private/somewhere'), { code: 'ENOSPC' }); return s.putAttachment(a); },
+    append: async m => { if (state.full === 2) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return s.append(m); }
+  }) });
+  const error = console.error;
+  console.error = () => {};
+  try {
+    await env.hello();
+    const files = () => readdir(join(env.dir, 'chat', 'files'));
+    const file = name => ({ name, type: 'image/png', data: PNG });
+    const reply = (list = [file('a.png'), file('b.png')]) => env.call({ method: 'POST', path: '/v1/reply', body: { clientId: 'r-1', text: 'The fern, twice', files: list } });
+    for (state.full of [1, 1, 2]) {
+      const r = await reply();
+      assert.deepEqual([r.status, r.json], [500, { error: 'internal error' }]);
+      assert.deepEqual(await files(), [], 'the first of the two is gone as well');
+    }
+    state.full = 0;
+    // What the store itself refuses stays final, and leaves nothing either.
+    const bad = await reply([file('a.png'), { name: 'b.png', type: 'image/png', data: 'bm8=' }]);
+    assert.deepEqual([bad.status, (await files()).length], [415, 0]);
+    assert.equal((await reply()).status, 200);
+    assert.equal((await reply()).json.duplicate, true);
+    assert.equal((await files()).length, 2);
+    // The store's own write, refused by the disk itself.
+    await chmod(join(env.dir, 'chat', 'files'), 0o500);
+    const shut = await env.call({ method: 'POST', path: '/v1/reply', body: { clientId: 'r-2', text: 'One more', files: [file('c.png')] } });
+    await chmod(join(env.dir, 'chat', 'files'), 0o700);
+    assert.equal(shut.status, 500);
+  } finally { console.error = error; await env.done(); }
+});
+
+test('GET /v1/status says when the lead last answered the owner: a card, a brief, a digest and a reply to an event don\'t count, and with no answer at all it is null', async () => {
+  const env = await setup();
+  try {
+    const last = async () => { const r = await env.stranger({ path: '/v1/status' }); assert.equal(r.status, 200); assert.ok('lastAnswerAt' in r.json, 'always there, by this name'); return r.json.lastAnswerAt; };
+    const later = () => { env.clock.t += 60e3; };
+    assert.equal(await last(), null, 'an empty thread');
+    const asked = await env.store.append({ from: 'jeff', text: 'Is the fern watered?', state: 'queued' });
+    assert.equal(await last(), null, 'he asked, and has no answer yet');
+    later();
+    await env.store.append({ from: 'jarvis', text: 'An invented brief.', meta: { routine: 'brief' } });
+    await env.store.append({ from: 'jarvis', text: 'An invented digest.', meta: { routine: 'digest' } });
+    // A card is stored as the lead's own message, of the kind permission.
+    const card = async requestId => { later(); await env.store.openPermission({ requestId, tool: 'Bash', description: 'Water the fern', inputPreview: '{}' }); };
+    await card('abcde');
+    assert.equal(env.store.newest(1)[0].kind, 'permission');
+    assert.equal(env.store.newest(1)[0].from, 'jarvis');
+    assert.equal(await last(), null, 'a card that waits is no answer');
+    const event = await env.store.append({ from: 'system', kind: 'event', text: 'An invented event.' });
+    later();
+    await env.store.append({ from: 'jarvis', text: 'Looking at it.', replyTo: event.id });
+    assert.equal(await last(), null);
+    later();
+    const answer = await env.store.append({ from: 'jarvis', text: 'It is.', replyTo: asked.id });
+    assert.equal(await last(), answer.at);
+    later();
+    await env.store.append({ from: 'jarvis', text: 'Still looking.', replyTo: event.id });
+    await env.store.append({ from: 'jeff', text: 'And the moss?', state: 'queued' });
+    await card('abcdf');
+    assert.equal(await last(), answer.at, 'and what came after it doesn\'t move it, a card after his next message either');
+    assert.equal(env.store.lastJarvisAt(), env.clock.t, 'the page\'s slow state counts the card, as before');
+  } finally { await env.done(); }
+});
 
 test('replay sends every queued message after the cursor, past one page of 100, each once and in order; the ack then marks them all delivered', async () => {
   const env = await setup();

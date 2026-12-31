@@ -486,6 +486,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // (replyTo an event's id) answers the event, not anything the owner said, and a
   // routine's message (the brief, the digest: lib/routine-chat.mjs) answers nothing.
   const answersOwner = m => m.from === 'jarvis' && !isRoutineMessage(m) && !(m.replyTo && byId.get(m.replyTo)?.kind === 'event');
+  // And one he wrote in the chat: an approval card is stored as the lead's too, and answers nothing.
+  const wroteToOwner = m => m.kind === 'chat' && answersOwner(m);
 
   // The owner's chat messages after the lead's last answer to the owner, within 24
   // hours, oldest first. Events are never the owner's, and the lead's replies to them
@@ -494,7 +496,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   function unanswered() {
     const at = now();
     let lastJarvis = 0;
-    for (const m of messages) if (answersOwner(m) && m.seq > lastJarvis) lastJarvis = m.seq;
+    for (const m of messages) if (wroteToOwner(m) && m.seq > lastJarvis) lastJarvis = m.seq;
     return messages.filter(m => (m.seq > lastJarvis || m.readAfter >= lastJarvis) && m.from === 'jeff' && m.kind === 'chat' && at - m.at <= UNANSWERED_WINDOW_MS);
   }
 
@@ -1319,7 +1321,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     // Cut by code points, never UTF-16 units: half a surrogate pair is not text, and
     // encodeURIComponent throws on it when the name is served (dispositionFor).
     const safeName = Array.from(String(name ?? 'file').toWellFormed().replace(/[\\/\u0000-\u001f\u007f]/g, '_')).slice(0, 120).join('') || 'file';
-    await writeFile(join(filesDir, id), data, { mode: 0o600, flag: 'wx' });
+    // A write that failed half way (a full disk) leaves no part of the file behind.
+    try { await writeFile(join(filesDir, id), data, { mode: 0o600, flag: 'wx' }); } catch (err) { await unlink(join(filesDir, id)).catch(() => {}); throw err; }
     return { id, name: safeName, type: kind, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
   }
 
@@ -1387,6 +1390,9 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     newest: n => (Number.isInteger(n) && n > 0 ? messages.slice(-n) : []),
     // The page's "slow" state: an answer to an event is not an answer to the owner.
     lastJarvisAt: () => lastFrom('jarvis', answersOwner),
+    // When the lead last wrote to the owner in the chat, or null (GET /v1/status, lib/chat-socket.mjs). Not an
+    // approval card, which is stored as the lead's too: while one waits, the watch must still page the owner.
+    lastAnswerAt: () => lastFrom('jarvis', wroteToOwner),
     lastJeffAt: () => lastFrom('jeff'),
     // The times of the first and the last of the owner's chat messages after `after`
     // (isOwnerChat), or null when there is none, for the idle wake-up's reset

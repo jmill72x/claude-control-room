@@ -34,15 +34,16 @@ sends its own ntfy unless `devices.reached` is 1 or more, so every doubt here an
   are counted (Count this iPhone, or push.countedDevices)`.
 - **Duplicates,** by source and ref, for 10 minutes from the push: `"duplicate": true` with
   that push's own answer and no second push; `pending` while it is still going. A push no
-  device took is no duplicate and is tried again.
+  device took is no duplicate and is tried again. Nor is a `warning` or `critical` one after an `info` one with the
+  same words, since that one may have made no sound: it is pushed, and takes the first one's place on the lock screen.
 - **Limits** of its own, in memory, in rolling windows: 6 an hour and 15 a day for a source, 10
   and 30 for all of them. The last 2, 4, 3 and 6 of those are kept for `critical`, which may
   use every slot. Only a push still going, or one a device took, uses a slot; one with
   no answer after 2 minutes has hung and uses none, unless a device took it after all. The checks run
   in this order: the kill file, a duplicate, the limits.
 - **The push:** `<agent's name>: <title>`, then `Details are in the Feed tab in JarvisOS.` or
-  `Its details are not all in the Feed. Ask Jarvis for the rest.` Urgent unless `info`, at any
-  hour, kept 6 hours for a phone that is away. No Topic and a tag of its own, so no alert takes
+  `Its details are not all in the Feed. Ask Jarvis for the rest.` Urgent unless `info`, which at
+  night makes [no sound](a-quiet-night.md); at any hour, kept 6 hours for a phone that is away. No Topic and a tag of its own, so no alert takes
   another's place; a tap opens the Feed.
 - **The kill file** is the local alerts': `local-alerts-off` stops both, checked on every post.
 - **Not kept or shown:** no strip, Needs you, ack, re-send or event, and nothing on disk. The

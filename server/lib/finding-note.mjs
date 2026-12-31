@@ -1,7 +1,7 @@
 // The parts of a finding on a failure's card (lib/findings.mjs has the rules; board 72f95f18)
-// that lib/chat-late.mjs needs too: its hash, its three lines, the stored `meta.finding` and
+// that lib/lead-text.mjs needs too: its hash, its three lines, the stored `meta.finding` and
 // the line the lead reads. Apart from the service because that reads the events, whose file
-// already imports the chat's socket, which imports lib/chat-late.mjs.
+// already imports the chat's socket, which imports lib/lead-text.mjs.
 import { createHash } from 'node:crypto';
 import { NOT_AN_OK } from './answers.mjs';
 
@@ -82,7 +82,7 @@ function whichFailure(f, when) {
   ].filter(Boolean).join(', ');
 }
 
-// The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null for any
+// The line in front of one on the lead's side (lib/lead-text.mjs leadText), or null for any
 // other message. Server-made words, ids, the whole hash, the job's configured name and how
 // many failures the reply answered; the owner's typed words follow it, and nothing of the
 // finding is in it. A Look again is this line and nothing else: it says which failure it is

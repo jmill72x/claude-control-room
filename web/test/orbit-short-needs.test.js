@@ -10,7 +10,8 @@ import { waitingCards, waitingView, WAIT_SHOWN } from '../src/lib/orbit/waiting.
 import { placeFilter, restLine, settleStart, WHOLE } from '../src/lib/orbit/places.js';
 import { alike, ARRIVE_MS, arrive, cameOver, choose, inOrder, modeOf, mustOf, NEEDS_KEY, NEEDS_SHOWN, readShown, SHORT_ON, shortView, step, writeShown } from '../src/lib/orbit/short-needs.js';
 import { RestLine } from '../src/orbit/ShortNeeds.js';
-import { hold, onCard, slotAt, useElseRest, useShortNeeds } from '../src/orbit/useShortNeeds.js';
+import { ShowIt } from '../src/orbit/ShowIt.js';
+import { hold, onCard, slotAt, toWhole, useElseRest, useShortNeeds, useTurnRest } from '../src/orbit/useShortNeeds.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const TODAY = '2031-05-13', NOW = new Date(2031, 4, 13, 15, 0).getTime();
@@ -187,7 +188,7 @@ test('the last folded card goes while he is there: the cards stay in their order
   assert.deepEqual([ids(web), web.rest, web.none], [['low', 'mid', 'high'], '4 more on a website. Show more.', true]);
   assert.equal(first.view.none, false);
   const jsx = src('orbit/Waiting.jsx');
-  assert.match(jsx, /<RestLine words=\{view\.rest\} short=\{view\.none \? \{ \.\.\.short, show: showAll \} : short\} \/>/);
+  assert.match(jsx, /<RestLine words=\{view\.rest\} short=\{\{ \.\.\.short, show: view\.none \? showAll : short\.show, /);
   // And one that comes in after that is in its line again.
   assert.equal(panel(cardsOf([...three, item('new', 'here')]), { was: few.drawn }).view.rest, '1 more to answer here. Show more.');
 });
@@ -278,8 +279,8 @@ test('the approval card over the list is as it was: the hold is the list\'s and 
   const jsx = src('orbit/Waiting.jsx'), hook = src('orbit/useShortNeeds.js');
   // The page's own hold knows nothing of these cards.
   assert.match(jsx, /const still = useHeld\(card \? [^\n]*, SETTLE_MS, \{ first: false \}\);/);
-  assert.equal(jsx.match(/short\.shifted/g).length, 1);
-  assert.match(jsx, /className="o-panel o-wait" ref=\{panel\} data-list-still=\{short\.shifted \|\| rests \? '' : undefined\} data-else-still=\{rests \? '' : undefined\} data-over-still=\{short\.over \? '' : undefined\}>/);
+  assert.equal(jsx.match(/short\.shifted/g).length, 2, 'the list, and the line under it');
+  assert.match(jsx, /className="o-panel o-wait" ref=\{panel\} data-list-still=\{short\.shifted \|\| rests \|\| turned \? '' : undefined\} data-else-still=\{rests \? '' : undefined\} data-over-still=\{short\.over \|\| turned \? '' : undefined\}>/);
   assert.ok(jsx.indexOf('<HomeCard') < jsx.indexOf('className="o-wcards"'), 'it stands over the list');
   assert.doesNotMatch(src('orbit/HomeCard.jsx') + src('orbit/Chat.jsx'), /list-still|short-needs|useShortNeeds/);
   // Every rule of the hold starts at the list's cards or after the panel.
@@ -293,7 +294,7 @@ test('the approval card over the list is as it was: the hold is the list\'s and 
   assert.doesNotMatch(readFileSync(new URL('../src/orbit/orbit.css', import.meta.url), 'utf8'), /list-still/);
   assert.match(hook, /finger\.current = e\.target/);
   assert.match(hook, /\{ came: anew \? 0 : cameOver\(drawn, next\), finger: finger\.current \}/);
-  assert.match(hook, /flushSync\(\(\) => setMoves\(m => \(\{ \.\.\.m, over: true \}\)\)\)/);
+  assert.match(hook, /finger: finger\.current \}\)\) flushSync\(\(\) => setOvers\(n => n \+ 1\)\); \}\);/);
   assert.match(jsx, /\{view\.top > 0 && <div className="o-wcards o-wcards-top">\{view\.shown\.slice\(0, view\.top\)\.map\(draw\)\}<\/div>\}/);
   assert.match(css, /\.o-wcards\.o-wcards-top \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(hook, /LIFTS = \['pointerup', 'pointercancel'\]/);
@@ -330,13 +331,93 @@ test('one that comes, goes or changes places under "Urgent elsewhere" rests the 
   assert.ok(panel(cardsOf(items, { approvalWaits: [ok] })).view.elsewhere[0].approval);
 });
 
-test('a rest never reaches Answer one at a time or the picks, but for their line about an approval card', () => {
+// What the rule in the page's own style says of a tap: the selectors of the rules that take it, by the mark they hang on.
+const deaf = (css, mark) => css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').filter(r => r.includes('pointer-events: none')).flatMap(r => r.split('{')[0].split(/,\n/)).map(s => s.trim()).filter(s => s.includes(mark));
+
+test('what stands over the panel rests with what stands over the list, since the same scroll moved it', () => {
+  const above = deaf(src('orbit/short-needs.css'), '~ .o-wait[data-over-still]');
+  assert.deepEqual(above, [
+    '.o-main > :is(button, a):has(~ .o-wait[data-over-still])',
+    '.o-main > :has(~ .o-wait[data-over-still]) :is(button, a, summary, label, input, textarea, select):not(dialog *)'
+  ], 'a dialog opened from there lies over the page and has not moved');
+  // It is what comes before the panel on the page, and no approval card is there: those are the panel's own.
+  const page = src('orbit/Overview.jsx'), main = page.slice(page.indexOf('<main className="o-wrap o-main">'));
+  assert.ok(main.length > 100);
+  for (const el of ['<SteppingOut', '<BeforeBed', '<NightLine', '<DayLine', '<KeepLine', '<Since']) assert.ok(main.indexOf(el) > 0 && main.indexOf(el) < main.indexOf('homeSections('), el);
+  assert.doesNotMatch(page, /HomeCard|RefusedCards|ReleaseCard/);
+});
+
+test('a second change ends no rest over the list: the two are counted apart, each for its whole time after its own last move', () => {
+  const hook = src('orbit/useShortNeeds.js');
+  assert.match(hook, /const \[moves, setMoves\] = useState\(0\), \[overs, setOvers\] = useState\(0\);/);
+  assert.match(hook, /const shifted = useHeld\(moves, SETTLE_MS, \{ first: false \}\), over = useHeld\(overs, SETTLE_MS, \{ first: false \}\);\n {2}return \{ view: shortView\(drawn, full, list, every\), show, shifted, over \};/);
+  // Nothing but a move of what stands over the list touches its count, and nothing takes from either.
+  assert.deepEqual(hook.match(/set(Moves|Overs)\([^)]*\)/g), ['setMoves(n => n + 1)', 'setOvers(n => n + 1)', 'setMoves(n => n + 1)']);
+});
+
+test('the start\'s place is empty and the page goes to the whole list: that rests from its very first draw, his own pick does not', () => {
+  const after = (...draws) => {
+    let said = null;
+    const Probe = () => { const [n, setN] = useState(0); said = useTurnRest(draws[n]); if (n < draws.length - 1) setN(n + 1); return null; };
+    renderToStaticMarkup(createElement(Probe));
+    return said;
+  };
+  assert.deepEqual([after(0), after(0, 0), after(0, 1), after(0, 1, 1), after(1)], [false, false, true, true, false], 'not as the panel comes up');
+  // The very change that settleStart makes when the last card of the place goes, on a phone and on a Mac.
+  for (const [start, other] of [['here', 'mini'], ['mini', 'here']]) {
+    const was = { start, filter: placeFilter(start), all: false }, places = list => waitingView(cardsOf(list)).places;
+    assert.equal(toWhole(was, settleStart(was, places([...many(1, start), ...many(2, other)]))), false, 'one is left');
+    assert.equal(toWhole(was, settleStart(was, places(many(2, other)))), true, start);
+    const fresh = { start, filter: null, all: false };
+    for (const list of [many(2, other), many(2, start)]) assert.equal(toWhole(fresh, settleStart(fresh, places(list))), false, 'as the page comes up');
+  }
+  // Only there is it counted, in the same step as the change; the line under the cards waits as well.
+  const jsx = src('orbit/Waiting.jsx');
+  assert.equal(jsx.match(/setTurns\(/g).length, 1);
+  assert.match(jsx, /const turned = useTurnRest\(turns\);\n {2}useLayoutEffect\(\(\) => \{[^}]*if \(toWhole\(state, next\)\) setTurns\(n => n \+ 1\);\n {4}setState\(s => settleStart\(s, view\.places\)\);/);
+  assert.match(jsx, /<RestLine words=\{view\.rest\} short=\{\{ \.\.\.short, show: view\.none \? showAll : short\.show, shifted: short\.shifted \|\| turned \}\} \/>/);
+});
+
+test('Show it, in the line about an approval card, takes no tap from its very first draw, whatever the page knows of the card', () => {
+  const html = renderToStaticMarkup(createElement(ShowIt, { onShow: () => {} }));
+  assert.equal(html, '<button type="button" class="o-btn o-btn-accent" disabled="">Show it</button>');
+  const code = src('orbit/ShowIt.js');
+  assert.match(code, /import \{ SETTLE_MS \} from '\.\.\/lib\/orbit\/home-card\.js';/, 'the second an approval card itself takes');
+  assert.match(code, /const held = useHeld\('line', SETTLE_MS\);/, 'once for each time the line comes, not for each card');
+  for (const f of ['orbit/QuestionRun.jsx', 'orbit/Picks.jsx']) {
+    // Another key when its card has gone: a line that comes again is drawn, and waits, anew.
+    assert.match(src(f), /<div key=\{room\.current\.gone \? 'gone' : 'line'\} [^\n]*>\n\s*<span>\{room\.current\.text\}<\/span>\n\s*<ShowIt onShow=\{onApprovals\} \/>/, f);
+    assert.doesNotMatch(src(f), />Show it</, f);
+  }
+});
+
+test('nothing comes in under Show it in Answer one at a time: the word of a new message stands over that line', () => {
+  const jsx = src('orbit/QuestionRun.jsx'), foot = jsx.slice(jsx.indexOf('<div className="o-run-foot">'));
+  const at = s => { const i = foot.indexOf(s); assert.ok(i > 0, s); return i; };
+  assert.ok(at('className="o-run-fresh"') < at('<ShowIt') && at('<ShowIt') < at('<div className="o-run-go">'));
+  assert.equal(jsx.match(/o-run-fresh/g).length, 1);
+  // And nothing else between the card's line and the bottom buttons.
+  assert.doesNotMatch(foot.slice(at('<ShowIt'), at('<div className="o-run-go">')), /<p|\{fresh/);
+  assert.match(src('orbit/question-run.css'), /\.o-run-foot \{ flex: none;/);
+});
+
+test('the first line of the panel is as high when it begins to count an approval as when nothing waits', () => {
+  const css = src('orbit/your-word.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = name => Object.fromEntries(css.split('}').map(r => r.split('{')).find(([s]) => s.trim() === name)[1].split(';').map(d => d.split(/:(.*)/s).map(x => x?.trim())).filter(d => d[0]));
+  const base = rule('.o-wordline'), none = { ...base, ...rule('.o-wordline-none') };
+  const px = v => { assert.match(v, /^\d+px/); return parseFloat(v); };
+  // Its height with so many lines of words, and the room that is left for the words beside them.
+  const size = (r, lines) => [Math.max(px(r['min-height']), 2 * px(r.border) + 2 * px(r.padding) + lines * px(r['line-height'])), px(r.border) + px(r.padding.split(' ')[1])];
+  for (const lines of [1, 2, 3]) assert.deepEqual(size(none, lines), size(base, lines), `${lines} lines`);
+});
+
+test('a rest never reaches Answer one at a time or the picks: Show it waits by itself, and so only once', () => {
   for (const f of ['orbit/QuestionRun.jsx', 'orbit/Picks.jsx']) {
     assert.match(src(f), /<dialog ref=\{dialog\} className="o-run[ "]/, f);
     assert.match(src(f), /className=\{`o-run-ok\$\{/, f);
   }
   const css = src('orbit/orbit.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.deepEqual(css.match(/[^{}]*\[data-still\][^{}]*\{[^}]*\}/g).map(r => r.trim()), ['[data-still] :is(button, a, summary, label, input, textarea, select):not(dialog.o-run *),\n[data-still] dialog.o-run .o-run-ok button { pointer-events: none; }']);
+  assert.deepEqual(css.match(/[^{}]*\[data-still\][^{}]*\{[^}]*\}/g).map(r => r.trim()), ['[data-still] :is(button, a, summary, label, input, textarea, select):not(dialog.o-run *) { pointer-events: none; }']);
   // The dialogs stand in the panel in front of its lists, so what is held "after the list" is never in one.
   const jsx = src('orbit/Waiting.jsx');
   for (const at of ['<QuestionRun', '<PicksScreen']) assert.ok(jsx.indexOf(at) > 0 && jsx.indexOf(at) < jsx.indexOf('className="o-wcards'), at);

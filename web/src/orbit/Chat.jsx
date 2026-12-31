@@ -20,6 +20,7 @@ import { BriefBubble } from './BriefBubble.jsx';
 import { Choices } from './Choices.jsx';
 import { choiceDesk, useChoiceDesk } from './chatChoices.js';
 import { choiceMark, choiceNote, choicesUnder } from '../lib/orbit/chat-choices.js';
+import { listLines } from '../lib/orbit/landing-over.js';
 import { asksIn } from '../lib/orbit/paper-names.js';
 import { SetAside } from './SetAside.jsx';
 import { BackupAlerts } from './BackupAlerts.jsx';
@@ -38,6 +39,8 @@ import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { usePasteKept } from './pasteKeep.js';
 import { chipWords, isPaste, KEPT, NOT_KEPT, roomFor, takePaste } from '../lib/orbit/long-paste.js';
+import { sentPaste, sizeWords, unsentPaste } from '../lib/orbit/paste-chip.js';
+import { PasteChip } from './PasteChip.jsx';
 import { canDropRef } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL, countsAs, earlier } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
@@ -333,9 +336,10 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
     // Smooth only over a short way: a long glide (thousands of rows) takes seconds and
     // shows nothing, and the mark would fade before it landed.
     const far = Math.abs(el.getBoundingClientRect().top - window.innerHeight / 2) > 2 * window.innerHeight;
-    // Of a question taller than its place on the screen the end is shown, where it asks, and not the middle.
+    // Of a question taller than its place on the screen the end is shown, where it asks, and not the middle; so
+    // is that of a list that is over, where it says so.
     const foot = () => bottom.current.getBoundingClientRect().top - 12;
-    const tall = whole.current === target && el.offsetHeight > foot() - document.querySelector('.o-chat-banner').getBoundingClientRect().bottom;
+    const tall = (whole.current === target || el.querySelector('.o-chat-listover') !== null) && el.offsetHeight > foot() - document.querySelector('.o-chat-banner').getBoundingClientRect().bottom;
     // He is reading there now: a message that grows at the end must not take him back to it.
     // (The jump's own scroll says so only when it goes up, and only once it has moved.)
     following.current = false;
@@ -385,6 +389,8 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   // (Read out of a message's words: one that can't be read has no buttons, and the thread stays.)
   const choices = tried('choices', () => choicesUnder({ state: choiceState, messages, now, cardsUp }), null);
   const choiceLost = tried('choices', () => choiceNote({ state: choiceState, messages, now }), null);
+  // The line under a list of builds that is over (lib/orbit/landing-over.js), by the message's id.
+  const listOver = tried('message', () => listLines(messages, now), null);
   // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
   const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}:${canClear(p)}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
   const cardsList = useCardsKept(`${cards.map(p => `${p.requestId}:${p.view}:${canClear(p)}`).join(' ')} ${askShown}`);
@@ -436,7 +442,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} during={duringWords(row.message, tickFor(row.message, messages, waitsTurn(row.message, chat.status)), chat.status, now)} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} during={duringWords(row.message, tickFor(row.message, messages, waitsTurn(row.message, chat.status)), chat.status, now)} choices={choices !== null && choices.message === row.message.id ? choices : null} over={listOver?.get(row.message.id) ?? null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         <RefusedHere line={refused} now={now} onGrow={onGrow} rest={() => bottom.current} />
         {storyUp && <StoryRow view={tale.view} stale={tale.stale} spoke={tale.spoke} onGrow={onGrow} rest={() => bottom.current} />}
@@ -563,14 +569,14 @@ function Unsent({ m, chat, onGrow }) {
 // A message whose words can't be drawn shows them as they were written (Markdown.jsx); one that can't be
 // drawn at all does so in a bubble of its own (Net.jsx). Either is a change of its height.
 const Row = props => <Net kind="message" n={props.m.seq} reset={props.m.text} onFall={props.onGrow} fallback={<MessageWritten m={props.m} />}><Message {...props} /></Net>;
-function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onGo, onResult, onGrow, during = null, choices = null }) {
+function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onGo, onResult, onGrow, during = null, choices = null, over = null }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's. A word for
   // a place in the settings is a button there (lib/orbit/go-there.js).
   const copies = takesCopy(m);
   const goes = placesStand(m);
   const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command), onGo: goes ? onGo : null } : null), [copies, goes, m.id, onResult, onGo]);
-  // The line under his message makes it taller, so the thread keeps its end in view.
-  useEffect(() => { if (during !== null) onGrow(); }, [during, onGrow]);
+  // The line under his message, or under a list that is over, makes it taller, so the thread keeps its end in view.
+  useEffect(() => { if (during !== null || over !== null) onGrow(); }, [during, over, onGrow]);
   // A notice carries its own time in its words ("… restarted 08:06").
   const mid = m.id ?? undefined;
   const foundClass = found ? ' o-chat-found' : '';
@@ -612,15 +618,21 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
               ? isAudioType(a.type)
                 // A voice note plays here, from the server in byte ranges (Safari asks so).
                 ? <audio key={a.id} className="o-chat-audio" controls preload="none" src={attachmentUrl(a.id)} aria-label={`Voice note, ${fileSize(a.bytes)}`} />
-                : (!isPhotoType(a.type)
+                : (sentPaste(m, a)
+                // A long paste of his: a tap copies it, and Download stands beside it.
+                ? <PasteChip key={a.id} words={sizeWords(a, false)} file={a} download={`Download ${fileLabel(a)}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`} />
+                : !isPhotoType(a.type)
                 // A PDF or a text file is a chip that downloads (the server sends
                 // it as an attachment), never rendered in the page.
                 ? <a key={a.id} className="o-chat-file o-chat-pdf" href={attachmentUrl(a.id)} download={a.name} aria-label={`Download ${fileLabel(a)}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`}>{a.type === PDF_TYPE && <PdfIcon />}<span className="o-chat-pdf-name">{fileLabel(a)}</span><span className="o-chat-pdf-size">{fileSize(a.bytes)}</span></a>
                 : <button key={a.id} type="button" className="o-chat-photo" onClick={() => onView(a)} aria-label={`Open ${a.name}`}><img src={attachmentUrl(a.id)} alt={a.name} loading="lazy" /></button>)
+              : unsentPaste(m, i) !== null
+              ? <PasteChip key={`paste-${i}`} words={sizeWords(a, !m.failed)} text={unsentPaste(m, i)} />
               : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{fileLabel(a)} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
           </div>
         )}
         {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} names={!mine && asksIn(m.text) ? 'items' : true} />)}
+        {over && <p className="o-chat-listover">{over}</p>}
         {!m.text && onCard?.tap && <div className="o-chat-text">{onCard.tap}</div>}
         <div className="o-chat-meta">
           {!mine && !pending && m.kind === 'chat' && m.text && <SpeakButton m={m} speaking={speaking} loading={speechLoading} canSpeak={canSpeak} />}
@@ -1117,7 +1129,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`} className="o-chat-file">
               {isPaste(f)
-                ? <span>{chipWords(f)}</span>
+                ? <PasteChip words={chipWords(f)} text={f.text} />
                 : <span>{f.kind === 'pdf' && <PdfIcon />}{f.name} · {fileSize(f.blob?.size ?? f.bytes)}{f.width ? ` · ${f.width}×${f.height}` : ''}</span>}
               <button type="button" className="o-chat-iconbtn" aria-label={isPaste(f) ? 'Take the pasted text out' : `Remove ${f.name}`} onClick={() => { setFiles(list => list.filter((_, j) => j !== i)); if (pasted?.added === null) setPasted(null); }}>×</button>
             </li>

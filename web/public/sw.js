@@ -55,6 +55,9 @@ function bellAt(address) {
 // Something that has waited a day (chat-push.mjs, waited): one tag, so a later one takes its place.
 // A tap opens the Overview, as a bell's does.
 const WAITED_TAG = 'jos-waited';
+// An alert that comes without a sound at night (server/lib/quiet-night.mjs) and brings no tag has one of its own:
+// a push that takes another's place makes no sound, so a later alert that must be heard never takes this one's.
+const ownTag = n => (n.silent === true ? { 'jos-local': 'jos-local-quiet', 'jos-chat': 'jos-chat-quiet' }[tagFor(n)] ?? tagFor(n) : tagFor(n));
 const toOverview = tag => BELL_TAG.test(String(tag)) || tag === WAITED_TAG;
 // The list of builds that are ready to land (server/lib/landing-push.mjs): one each, so that the page can
 // clear it once the list is over. A tap opens the Chat at the list: that shape of address alone.
@@ -98,10 +101,11 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('push', event => {
   const n = readPayload(event.data);
-  const tag = tagFor(n);
+  const tag = ownTag(n);
   const shown = self.registration.showNotification(String(n.title || 'Jarvis'), {
     body: String(n.body || ''),
     tag,
+    ...(n.silent === true ? { silent: true } : {}),
     // An approval or its reminder that takes an older one's place still sounds (board
     // e7427be1): a second card 18 s after the first must not land silently. So does a
     // project's alert that comes round again after its ten minutes.

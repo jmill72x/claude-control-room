@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { LANDINGS_ON, LIST_LIFE_MS, LIST_MAX, answerWords, isLandingPush, landingAt, landingPush, landingTag, landingTitle, landingWords, landingsOf, landingsOver } from '../lib/landing-push.mjs';
 import { ASK_BODIES, askLine } from '../lib/ask-push.mjs';
-import { payloadFor, BODIES, CHAT_QUIET_MS, CHAT_REPEAT_MS } from '../lib/chat-push.mjs';
+import { payloadFor, BODIES, CHAT_QUIET_MS, CHAT_REPEAT_MS, TOPICS } from '../lib/chat-push.mjs';
+import { listLines } from '../../web/src/lib/orbit/landing-over.js';
 import { ASKED_MAX, UNASKED_MAX, sizeOf } from '../lib/one-screen.mjs';
 import { createCardNotices, PLAIN } from '../lib/card-notices.mjs';
 import { createRoutineChat } from '../lib/routine-chat.mjs';
@@ -83,7 +84,7 @@ test('the push: the number and fixed words, the Chat at that message, a tag of i
     const m = await p.say(text);
     const { headers, ...payload } = phone.opened().at(-1);
     assert.deepEqual(payload, { web_push: 8030, notification: { title: TITLE[n], body: n === 1 ? 'One answer lands it' : 'One answer lands them', navigate: `/#chat/${m.seq}/${m.id}`, app_badge: 1, tag: landingTag(m.id) } });
-    assert.deepEqual([headers.Topic, headers.TTL, headers.Urgency], ['jos-chat', '3600', 'normal'], 'as any chat message');
+    assert.deepEqual([headers.Topic, headers.TTL, headers.Urgency], ['jos-landings', '3600', 'normal'], 'as any chat message, under a Topic of its own');
   }
   assert.equal(p.sent.length, Object.keys(LISTS).length);
   const all = JSON.stringify([phone.opened().map(x => x.notification), p.logs]);
@@ -162,6 +163,14 @@ test('the minute: a list gets through once after a "New message", as a question 
   assert.deepEqual(p.said(phone).at(-1), ['Jarvis', ASK_BODIES[0]]);
 });
 
+test('the Topic of a list is its own: a "New message", a question, an offline line or an approval beside it has another', async t => {
+  const p = await make(t);
+  const phone = await p.device('phone');
+  for (const text of [LISTS.two.text, 'A report.', ASKS, LISTS.mixed.text]) { await p.advance(2 * CHAT_REPEAT_MS); await p.say(text); }
+  assert.deepEqual(phone.opened().map(x => x.headers.Topic), ['jos-landings', 'jos-chat', 'jos-chat', 'jos-landings']);
+  assert.equal(Object.entries(TOPICS).filter(([, topic]) => topic === TOPICS.landings).length, 1);
+});
+
 // ---- when it may leave the lock screen ----
 
 test('it is over once he wrote, a newer list came, its time ran out or it was edited; not before, and not by a Shortcut, a report or an event', async t => {
@@ -186,7 +195,43 @@ test('it is over once he wrote, a newer list came, its time ran out or it was ed
   const fourth = await p.say(LISTS.one.text);
   assert.equal((await p.env.store.edit(fourth.id, 'That list is closed.')).ok, true);
   assert.equal(p.isOver(fourth), true);
+  const fifth = await p.say(LISTS.one.text);
+  assert.equal(p.isOver(fifth), false);
+  assert.equal((await p.env.store.edit(fifth.id, LISTS.two.text)).ok, true);
+  assert.equal(p.isOver(fifth), true, 'it still reads as a list, but an edited one takes no answer');
+  assert.equal(landingPush(p.env.store.get(fifth.id)), null, 'nor is it announced as one');
   assert.equal(LIST_LIFE_MS, 12 * 3600e3);
+});
+
+test('the page\'s copy of the rule is the same file, letter for letter', async () => {
+  const [mine, page] = await Promise.all(['../lib/landing-list.mjs', '../../web/src/lib/orbit/landing-list.js'].map(f => readFile(new URL(f, import.meta.url), 'utf8')));
+  assert.equal(page, mine);
+  assert.doesNotMatch(mine, /^import /m);
+});
+
+test('the page has a line under a list exactly when its notification may go, in 500 made-up threads', () => {
+  let seed = 7;
+  const pick = list => { seed = (seed * 1103515245 + 12345) % 2147483648; return list[Math.floor(seed / 65536) % list.length]; };
+  const HOUR = 3600e3, T0 = Date.UTC(2027, 0, 2);
+  const kinds = [
+    { from: 'jarvis', text: LISTS.two.text }, { from: 'jarvis', text: LISTS.one.text.trim() }, { from: 'jarvis', text: LISTS.mixed.text }, { from: 'jarvis', text: 'A report.' }, { from: 'jarvis', text: 'A report.' },
+    { from: 'jarvis', text: `${LISTS.two.text}\nClosed.`, editedAt: T0 }, { from: 'jarvis', text: LISTS.mixed.text, editedAt: T0 },
+    { from: 'jeff', text: 'C&P all' }, { from: 'jeff', text: 'C&P' }, { from: 'jeff', text: 'hold 3' }, { from: 'jeff', text: 'What is 2?' }, { from: 'jeff', text: 'C&P 2', meta: { about: { item: 'x' } } }, { from: 'jeff', text: 'C&P all', state: 'undelivered' },
+    { from: 'jeff', text: 'C&P all', meta: { shortcut: { key: 'k' } } }, { from: 'jeff', kind: 'stop', text: 'stop' }, { from: 'system', kind: 'event', text: 'x' }, { from: 'jarvis', kind: 'permission', text: LISTS.two.text }
+  ];
+  let over = 0, open = 0;
+  for (let n = 0; n < 500; n++) {
+    let at = T0;
+    const all = Array.from({ length: pick([1, 2, 3, 5, 9]) }, (_, i) => { at += pick([0, 1, 5]) * HOUR; return { kind: 'chat', ...pick(kinds), seq: i + 1, id: `m_abc${n}def${i}`, at }; });
+    const now = at + pick([0, 11, 12, 13]) * HOUR;
+    const lines = listLines(all, now);
+    for (const m of all.filter(x => x.kind === 'chat' && x.from === 'jarvis' && x.text !== 'A report.')) {
+      const gone = landingsOver({ size: all.length, newest: () => all }, [hashOf(m.id)], now).size === 1;
+      assert.equal(lines.has(m.id), gone, JSON.stringify([all.map(x => [x.from, x.text.slice(0, 9)]), m.seq]));
+      if (gone) over++; else open++;
+    }
+  }
+  assert.ok(over > 200 && open > 50, `${over} ${open}`);
 });
 
 test('the page\'s question about its notifications answers for a list too, and leaves the cards as they were', async t => {

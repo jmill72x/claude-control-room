@@ -74,7 +74,7 @@ const builds = n => `${n} ${n === 1 ? 'build' : 'builds'}`;
 // program that reads it, and the file by its hash. Fixed words; 'could start now' is that program's
 // own line for an entry that stands as `start`.
 export const YES_CHECK = 'Before you start it, run `ready-build list`. Start only if the entry reads \'could start now\', and only from a design file whose SHA-256 is the `sha` in `ready-build list --json`.';
-// The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null. His text is not
+// The line in front of one on the lead's side (lib/lead-text.mjs leadText), or null. His text is not
 // after it: the line says it all.
 export function readyNote(m) {
   const y = yesOf(m);

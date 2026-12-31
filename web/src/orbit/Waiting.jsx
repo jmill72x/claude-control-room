@@ -35,7 +35,7 @@ import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
 import { placeFilter, settleStart } from '../lib/orbit/places.js';
 import { modeOf, mustOf } from '../lib/orbit/short-needs.js';
-import { useElseRest, useShortNeeds } from './useShortNeeds.js';
+import { toWhole, useElseRest, useShortNeeds, useTurnRest } from './useShortNeeds.js';
 import { RestLine } from './ShortNeeds.js';
 import './short-needs.css';
 import { wordLine } from '../lib/orbit/your-word.js';
@@ -333,9 +333,16 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   const covered = running || picks !== null;
   const releaseShown = useReleaseShown() && (whole || desk.rest);
   // Before the first paint with the board, so the whole list never shows for a moment. Not
-  // under a run: it is the picked place's, and would become another's.
+  // under a run: it is the picked place's, and would become another's. When that takes away the
+  // place he was looking at, all that is drawn anew rests, over the list too.
+  const [turns, setTurns] = useState(0);
+  const turned = useTurnRest(turns);
   useLayoutEffect(() => {
-    if (!loading && !running && settleStart(state, view.places) !== state) setState(s => settleStart(s, view.places));
+    if (loading || running) return;
+    const next = settleStart(state, view.places);
+    if (next === state) return;
+    if (toWhole(state, next)) setTurns(n => n + 1);
+    setState(s => settleStart(s, view.places));
   });
   // "Show all" goes with its line: the focus moves to the one that takes its place.
   const showing = useRef(null);
@@ -436,7 +443,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   );
 
   return (
-    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted || rests ? '' : undefined} data-else-still={rests ? '' : undefined} data-over-still={short.over ? '' : undefined}>
+    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel} data-list-still={short.shifted || rests || turned ? '' : undefined} data-else-still={rests ? '' : undefined} data-over-still={short.over || turned ? '' : undefined}>
       {whole && <WordLine line={line} onGo={onWord} />}
       <div className="o-wait-head">
         <div className="o-wait-count">
@@ -519,7 +526,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
             )}
           </div>
           </Question>
-          {view.rest && <RestLine words={view.rest} short={view.none ? { ...short, show: showAll } : short} />}
+          {view.rest && <RestLine words={view.rest} short={{ ...short, show: view.none ? showAll : short.show, shifted: short.shifted || turned }} />}
           {(view.more > 0 || view.fewer) && (
             <button type="button" className="o-btn o-btn-quiet o-more" onClick={() => setState(s => ({ ...s, all: !s.all, open: null }))}>
               {view.fewer ? 'Show fewer' : `Show all ${view.more}${view.place ? ` ${view.place.showing}` : ''}`}

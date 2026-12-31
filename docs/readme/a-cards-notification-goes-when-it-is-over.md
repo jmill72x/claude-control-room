@@ -1,6 +1,6 @@
 ### A card's notification goes when the card is over (built 2026-12-25)
 
-An approval's notification stayed on the lock screen after the card was answered, and went on saying that it needed an answer. Now JarvisOS closes it once the card is over: answered on any device or at the Mac mini, refused by itself, or gone with its session. One whose card still waits is never closed. The words of a notification are as they were.
+An approval's notification stayed on the lock screen after the card was answered, and went on saying that it needed an answer. Now JarvisOS closes it once the card is over: answered on any device or at the Mac mini, refused by itself, or gone with its session. One whose card still waits is never closed. The words of a notification are as they were. The notification of a list of builds goes the same way: [when builds wait to land](when-landings-wait.md).
 
 **What an iPhone or iPad really does.** This is read from WebKit's source and bug reports in December 2026 and is not yet tried on a real one:
 

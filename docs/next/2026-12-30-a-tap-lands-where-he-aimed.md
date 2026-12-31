@@ -22,7 +22,7 @@ How it works now: [Needs you opens on three](../readme/needs-you-opens-on-three.
 
 - "C&P the first" goes with the Allow as well now, since "ask me first" can't be told from it. It arrives in the middle of the step, as it did before the hold.
 - Not caught: a time alone ("the ferns at 9"), "when I say so", "apart from", "other than", typing errors.
-- When the last card to answer here goes while urgent ones of other places stand there, the panel still changes to the whole list with no rest; a list drawn whole has none for one that comes in first; buttons over the panel that a scroll moves have none; a second change can end the rest over the list early.
+- A list drawn whole has no rest for one that comes in first. (The other three that stood here are closed: [the last moves rest too](2026-12-31-the-last-moves-rest-too.md).)
 
 **Checked:** the whole web suite; the server's tests of the hold, the notes, pasted text and the late line; the real page on a scratch server with invented asks, 390 and 820 px: what a tap would hit in every frame drawn after a card came or went, and every button of the two dialogs as an approval card came in. The page from before this fails the same check. Broken versions of each rule fail a test.
 

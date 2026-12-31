@@ -36,9 +36,14 @@ test('links read by their text, a bare address as "a link to" its host, never th
   assert.equal(speechText('[**the** plan](https://x.example/p)'), 'the plan.');
 });
 
-test('list items each end as a sentence; numbers are left out', () => {
-  assert.equal(speechText('- one\n- two\n\n3. three\n4. four!'), 'one. two. three. four!');
+test('list items each end as a sentence, and a numbered one starts with its number as the bubble shows it', () => {
+  assert.equal(speechText('- one\n- two\n\n3. three\n4. four!'), 'one. two. 3: three. 4: four!');
   assert.equal(speechText('- outer\n  - inner'), 'outer. inner.');
+  assert.equal(speechText('2. fern\n5. shed'), '2: fern. 5: shed.', 'he answers by these');
+  assert.equal(speechText('1. fern\n1. shed'), '1: fern. 2: shed.');
+  assert.equal(speechText('2. fern\n\n   and moss\n   1. pot'), '2: fern. and moss. 1: pot.');
+  assert.equal(speechText('1. fern\n2. ![](x)\n3. **\n4.\n5. shed').includes('undefined'), false);
+  assert.equal(speechText('4. ```\n   x\n   ```'), `4: ${CODE_WORDS}`);
 });
 
 test('chunks: whole sentences up to the limit, long ones cut at a space, a long word cut hard', () => {

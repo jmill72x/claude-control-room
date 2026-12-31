@@ -16,7 +16,8 @@ import {
   DEFAULT_WORDS, REASON_WORDS, TRANSCRIBE_TIMEOUT_MS, SANDBOX_EXEC, LOCALE, WAITING_MAX
 } from '../lib/chat-voice.mjs';
 import { sniffType, sniffAudio, createChatStore, MAX_PAGE_TEXT } from '../lib/chat-store.mjs';
-import { leadText, voiceNote, lateNote, STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { lateNote, STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { leadText, voiceNote } from '../lib/lead-text.mjs';
 import { makeChatEnv } from './helpers/chat-env.mjs';
 
 const REPO = new URL('../../', import.meta.url);

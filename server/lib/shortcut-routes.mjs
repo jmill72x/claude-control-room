@@ -740,7 +740,7 @@ export function createShortcutRoutes({
       } else if (shared !== '') {
         // `textOnly`: the words decide nothing about the file's type. Text that begins
         // like a PDF or a picture is still kept, and served, as text/plain (Ultron's L5).
-        try { attachments.push(await store.putAttachment({ name: SHARED_NAME, type: 'text/plain', data: Buffer.from(shared.replaceAll(NUL, ''), 'utf8'), textOnly: true })); } catch (err) { throw new Refusal(err.status ?? 400, 'the shared text could not be kept', 'JarvisOS could not keep the shared text.'); }
+        try { attachments.push(await store.putAttachment({ name: SHARED_NAME, type: 'text/plain', data: Buffer.from(shared.replaceAll(NUL, ''), 'utf8'), textOnly: true })); } catch (err) { throw new Refusal(err.status ?? 500, 'the shared text could not be kept', 'JarvisOS could not keep the shared text.'); }
         body = text || SHARED_WORDS;
         what.push('shared text, attached');
       }
@@ -770,7 +770,7 @@ export function createShortcutRoutes({
         // like no picture and no PDF, or classifyFile had called it one.
         let a;
         try { a = await store.putAttachment({ name: cleanFileName(f.filename, kind), type: kind, data }); } catch (err) {
-          throw new Refusal(err.status ?? 400, 'a shared file could not be kept', err.status === 413 ? FILE_SAY.fileTooBig : FILE_SAY.kept);
+          throw new Refusal(err.status ?? 500, 'a shared file could not be kept', err.status === 413 ? FILE_SAY.fileTooBig : FILE_SAY.kept);
         }
         attachments.push(a);
         // Against the day's bytes: the larger of what came and what is kept (a JPEG

@@ -132,6 +132,8 @@ test('listing after a seq or before an id, the unanswered rule, and the delivery
     assert.deepEqual(store.unanswered(), []);
     await store.append({ from: 'jeff', text: 'q6', clientId: 'c6' });
     assert.deepEqual(store.unanswered().map(m => m.text), ['q6']);
+    await store.openPermission({ requestId: 'abcde', tool: 'Read', description: 'An invented card', inputPreview: '{}' });
+    assert.deepEqual(store.unanswered().map(m => m.text), ['q6'], 'an approval card is no answer');
     for (let i = 7; i <= 20; i++) await store.append({ from: 'jeff', text: `q${i}`, clientId: `c${i}` });
     assert.equal(store.unanswered().length, 15, 'all of them: the catch-up\'s cut to the channel\'s room is lib/chat-catchup.mjs');
     await store.append({ from: 'jeff', text: 'x'.repeat(9000), clientId: 'big' });
@@ -679,7 +681,7 @@ test('a message from the page is queued, reaches the channel\'s inbound stream, 
   const un = await unix({ path: '/v1/unanswered' });
   assert.deepEqual(un.json.messages.map(m => m.text), ['hi there', 'second']);
   assert.equal(un.json.omitted, 0);
-  assert.deepEqual(Object.keys(un.json.messages[0]).sort(), ['at', 'attachments', 'device', 'editedAt', 'from', 'id', 'kind', 'meta', 'replyTo', 'seq', 'state', 'text']);
+  assert.deepEqual(Object.keys(un.json.messages[0]).sort(), ['at', 'attachments', 'device', 'deviceTappedAt', 'editedAt', 'from', 'id', 'kind', 'meta', 'replyTo', 'seq', 'serverArrivedAt', 'serverNotes', 'state', 'text']);
   assert.deepEqual((await unix({ method: 'POST', path: '/v1/ack', body: { seq: 1, epoch: env.store.epoch } })).json, { deliveredSeq: 2, epoch: env.store.epoch }, 'never back');
   assert.equal((await unix({ method: 'POST', path: '/v1/ack', body: { seq: 'x' } })).status, 400);
   const after = await tcp({ path: '/api/chat/messages', headers: { cookie: env.phone } });

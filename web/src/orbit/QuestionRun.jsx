@@ -5,6 +5,7 @@ import { Linked } from './Linked.jsx';
 import { Named, Question } from './IdName.jsx';
 import { askTexts } from '../lib/orbit/id-names.js';
 import { useNamesHold } from './idNames.js';
+import { ShowIt } from './ShowIt.js';
 import { useSettled } from './useSettled.js';
 import { pickFirst, pickLast } from '../lib/orbit/go-through.js';
 import { END, moveOn, sentFrom, putAway, dropIn, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
@@ -163,13 +164,14 @@ export function QuestionRun({ view, open, setRun, answers, reminders = null, now
         </div>
       </div>
       <div className="o-run-foot">
+        {/* Over the approval line, never under it: the foot grows upwards, so Show it stays where it is when this comes. */}
+        {fresh && <p className="o-run-fresh" role="status">{fresh}</p>}
         {room.current && (
           <div key={room.current.gone ? 'gone' : 'line'} className={`o-run-ok${room.current.gone ? ' o-run-ok-gone' : ''}`} role={room.current.gone ? undefined : 'alert'}>
             <span>{room.current.text}</span>
-            <button type="button" className="o-btn o-btn-accent" onClick={onApprovals}>Show it</button>
+            <ShowIt onShow={onApprovals} />
           </div>
         )}
-        {fresh && <p className="o-run-fresh" role="status">{fresh}</p>}
         <div className="o-run-go">
           <button type="button" className="o-btn" onClick={onClose}>{phase === 'end' ? leave : 'Enough for now'}</button>
           {view.go && <button type="button" className="o-btn o-btn-solid" disabled={view.wait} onClick={() => setRun(run => moveOn(run, openRef.current, view.question, view.asked))}>{view.go}</button>}

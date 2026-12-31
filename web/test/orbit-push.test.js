@@ -136,6 +136,26 @@ test('sw.js: the list of builds that are ready has its own tag, and a tap opens 
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-message' \? messageHash\(e\.data\.at\) : null\);/);
 });
 
+test('sw.js: an alert that is silent at night is shown without a sound, and never where a later one must be heard', async () => {
+  const w = loadWorker();
+  const push = (title, rest = {}) => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title, body: 'Details.', navigate: '/#feed', ...rest } }) } });
+  const tag = `jos-project-${'a'.repeat(16)}`;
+  await push('Local alert: The disk has room again', { silent: true });
+  await push('JarvisOS', { silent: true });
+  await push('Writer: Drafts are ready', { silent: true, tag });
+  assert.deepEqual(w.shown.map(n => [n.tag, n.silent, n.renotify]), [['jos-local-quiet', true, undefined], ['jos-chat-quiet', true, undefined], [tag, true, true]]);
+  // Without it, or with anything but true, it is as it always was.
+  for (const rest of [{}, { silent: false }, { silent: null }, { silent: 'true' }]) await push('Local alert: The server is down', rest);
+  await push('Writer: Drafts are ready', { tag });
+  assert.deepEqual(w.shown.slice(3).map(n => [n.tag, n.renotify, Object.hasOwn(n, 'silent')]), [...Array(4).fill(['jos-local', undefined, false]), [tag, true, false]]);
+});
+
+test('the settings say that an alert that can wait makes no sound at night, and in the hours the server keeps', async () => {
+  const { NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR } = await import('../../server/lib/night-card.mjs');
+  assert.deepEqual([NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR], [23, 7]);
+  for (const subscribed of [true, false]) assert.match(pushView({ support: 'ok', server: 'on', permission: 'granted', subscribed }).text, /From 11 PM to 7 AM an alert that can wait comes without a sound\.$/);
+});
+
 test('sw.js: a local script\'s alert has its own tag, never the approval\'s or the chat\'s, whatever its body says', async () => {
   const w = loadWorker();
   const data = obj => ({ json: () => obj });

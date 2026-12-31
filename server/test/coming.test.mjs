@@ -15,7 +15,7 @@ import { createReminderFile } from '../lib/reminders.mjs';
 import { createFront } from '../lib/front.mjs';
 import { createFrontRoutes } from '../lib/front-routes.mjs';
 import { isQuiet } from '../lib/events.mjs';
-import { leadText } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { payloadFor, ttlFor, TOPICS } from '../lib/chat-push.mjs';
 import { BELL_TAG } from '../lib/tell-when.mjs';
 import { REPUSH_KINDS } from '../lib/repush.mjs';

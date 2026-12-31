@@ -257,7 +257,7 @@ test('a message of his that came in behind the run is one quiet line; his own, e
   assert.match(hook, /since: lastSeq\(messages\) \}\);/);
   assert.match(src('GoThrough.jsx'), /fresh=\{freshLine\(through\.messages, at\.since\)\}/);
   assert.match(src('GoThrough.jsx'), /onPlace=\{to => setAt\(a => \(a === null \? a : \{ \.\.\.a, place: to\.id, run:/, 'the next place keeps the count');
-  assert.match(src('QuestionRun.jsx'), /\{fresh && <p className="o-run-fresh" role="status">\{fresh\}<\/p>\}\s*<div className="o-run-go">/, 'in the foot, where no answer button moves');
+  assert.match(src('QuestionRun.jsx'), /\{fresh && <p className="o-run-fresh" role="status">\{fresh\}<\/p>\}\s*\{room\.current && \(/, 'at the top of the foot, where neither an answer button nor Show it moves');
 });
 
 // ---- never a Go with it ----

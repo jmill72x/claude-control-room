@@ -121,14 +121,16 @@ drops a verdict for a request that is no longer open.
   "Jarvis's channel restarted HH:MM" in local time, shown in the chat and never pushed; that
   hello must pass the restart check below, and a bye with no hello for 2 minutes is alerted
   once as `channel-silent`), `unanswered` (the restart catch-up, `{messages, omitted}`:
-  the owner's unanswered chat messages up to the delivery cursor, newest first into at
+  the owner's chat messages after the lead's last chat reply to him (an approval card is no reply, so a request
+  that only raised a card is listed) up to the delivery cursor, newest first into at
   most 10 and the channel's 8,000-character room, oldest first in the answer; never
   empty when any are open, the newest cut down if it alone is too big, and a note on
   the oldest listed when older ones were left out: `lib/chat-catchup.mjs`, NEXT.md §42;
   one handed over more than 5 minutes after its Send tap starts with the late note, and
   the left-out note goes after that note, never in front of it, NEXT.md §103-§104),
   `reply` (deduped on `clientId`; answers `{id, seq}`; one that is too long is refused, as is
-  an edit: see "A message from Jarvis fits one phone screen"),
+  an edit: see "A message from Jarvis fits one phone screen"; a 4xx is final, and a 5xx, also for a file the
+  disk had no room for, means say it again, with nothing of it left on disk),
   `edit` (the lead's own chat messages, 24 hours; never a routine's brief or digest,
   which is `jarvis`'s too: 403, board c73778aa), `history` (`before` is a message id),
   `attachment/:id` (the bytes with their type), `permission-request`, `heartbeat` and
@@ -227,7 +229,10 @@ drops a verdict for a request that is no longer open.
   device's name; its rules are under "Approvals as buttons" below) and `GET /api/chat/status` (§2.6: online, waiting on you, slow after 10
   minutes unanswered, offline after 45 s without a heartbeat, or 20 s once the channel's
   inbound stream has closed from its end; it also names the asking device, `device: {id,
-  name}`, for the settings sheet's "this device" mark). Search is `GET
+  name}`, for the settings sheet's "this device" mark). A program on the machine asks the channel's
+  socket instead: `GET /v1/status` there, with no token, also gives `lastAnswerAt`, when the lead
+  last wrote to the owner, or null. An approval card, a brief, a digest and a reply to an event don't count. The
+  jarvis repo's watch for "Jarvis isn't answering" reads it by that name. Search is `GET
   /api/chat/search?q=<words>&limit=<n>` (`server/lib/chat-search.mjs`, tested by
   `server/test/chat-search.test.mjs`): read-only, a paired device with the owner's login,
   the same read rule as `/api/feed`. It looks only at the text of chat messages (both
@@ -266,7 +271,8 @@ drops a verdict for a request that is no longer open.
   by `web/src/orbit/Markdown.jsx`, tested by `web/test/orbit-markdown.test.js`): bold and
   italic (`*`, `_`; an underscore inside a word stays literal), inline code, fenced code
   blocks (the lead's own wrap and have Copy: "Copy a command, paste its result" below; any other scrolls sideways inside the bubble), bulleted and numbered lists (nested by
-  indent, at most 6 deep), headings shown as bold lines, `[text](url)` links, and bare or
+  indent, at most 6 deep; numbers are shown as written, in any order, and
+  the same one on every line, "1." each time, counts on from it), headings shown as bold lines, `[text](url)` links, and bare or
   `<…>`-wrapped `http(s)` URLs. A link's target must be `http`, `https` or `mailto`, is
   rebuilt by `URL`, and opens in a new tab (`target="_blank"`, `rel="noopener
   noreferrer"`); any other target leaves the whole `[text](url)` as text. A link can't
@@ -341,7 +347,8 @@ drops a verdict for a request that is no longer open.
   reads right across a clock change; GMT+9
   style where a zone has no short name): the inbound stream's line
   (which also carries `composedAt`), the restart catch-up (`/v1/unanswered`) and the
-  history call (`/v1/history`), all from one function, `leadText` (the stored text, and
+  history call (`/v1/history`), all from one function, `leadText` in `lead-text.mjs`, with
+  the lines about a message's age from `startNotes` in `chat-late.mjs` (the stored text, and
   the page's copy, stay as typed). A page built before this sends no
   `composedAt`; the time in its `clientId` (`p_<ms in base 36>_…`) is used instead. A
   `composedAt` that is not whole milliseconds from 2020 on is refused with a 400 (board
@@ -383,7 +390,25 @@ drops a verdict for a request that is no longer open.
   no tap time (a Shortcut, one stored before this) is measured from its arrival, as
   before. `meta.composedAt` still means "stored late" and is what the page's "written"
   line reads, so the page is unchanged.
-  The device's clock is trusted: one ahead of the server's counts as now, and one more than 5
+  **When he tapped, in fields** (since 2026-12-31): the stream's line and the catch-up's message
+  say how a message came in three fields beside the text, so that no program has to read it out
+  of the lines in front of his words (`wayOf` in `chat-socket.mjs`). The history has none: a
+  message there reads as it arrived.
+
+  | Field | What it is | What it may be used for |
+  | --- | --- | --- |
+  | `serverArrivedAt` | when this server stored the message, by its own clock, in ms | He tapped before it, so nothing the lead wrote after it was in front of him. The lead's session file goes by the same clock. It does not say how long before. |
+  | `deviceTappedAt` | when he tapped Send, by the clock of his device, in ms; `null` when no device said (a Shortcut) | **Only to take away:** he had not seen what the lead wrote after it. That clock can be wrong or made up, and one that is ahead is set back to the arrival. So it never makes a message count, be on time, or belong to an older question. |
+  | `serverNotes` | the kind of each of the server's lines in front of his words, in order; `[]` when there is none | Go by this and not by the words. Text of his that copies a line never gets that line's kind. |
+
+  The kinds (`NOTE_KINDS` in `lead-text.mjs`): `late`, `waited`, `allowed-since`, `denied-since`,
+  `more-follow`, `card-answer`, `go-ahead`, `about`, `story`, `button`, `choice`, `voice`, `paste`,
+  `copied` and, first on every message of a catch-up, `catch-up`. A reader that meets a kind it
+  doesn't know takes it as a line in front. The text, `at` and `composedAt` are what they were, and
+  what is late is still decided by those two. A channel that doesn't know the fields (0.4.18 and
+  older) leaves them out.
+
+  For a late mark the device's clock is trusted: one ahead of the server's counts as now, and one more than 5
   minutes slow would need a tap on every send. Why: on 2026-11-20 two iPad messages written
   at 12:10, during an outage, arrived at 15:38 as the page woke, with no tap, and were read
   as new. The banner over the thread follows `/api/chat/status` and the
@@ -408,7 +433,9 @@ drops a verdict for a request that is no longer open.
   on each upload and every 10 minutes); at most 8 wait per device (429 past that). The
   pending list lives in memory, so at start any file in `data/chat/files` that no message
   carries and that is over an hour old is deleted too (an upload left unsent at the last
-  stop), with a `chat: removed N unsent uploads` line.
+  stop), with a `chat: removed N unsent uploads` line. An upload the Mac can't write (a full
+  disk, say) is a 507, "the Mac could not store that file. Try again in a moment"; the error
+  itself goes to the log alone.
 - **"Jarvis is working"** (2026-12-28). While a turn of the lead's own runs, the banner says so and for how long, and a message
   of the owner's that came during it and has no answer says "Delivered while Jarvis was in the middle of something" under it.
   `lib/lead-turn.mjs` reads it from the hook events that `POST /api/ingest/needs-you` already gets, and from one time the sessions pass
@@ -488,7 +515,9 @@ drops a verdict for a request that is no longer open.
   anything in it, ask him again. A no, a stop or a limit in this message still counts.]" When he wrote nothing since and it was on its way for 30 seconds
   or more, the time alone: "[Sent 1:05 PM EST, 48 s before it reached you.]" When he allowed an approval card after the tap, behind either of these: "[Jeff allowed 1
   approval card after he sent this. You have that answer, or the card ended by itself; either way this is no second OK for it. If it approves
-  anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]" When more of the owner's messages go right behind it: "[1 more message of
+  anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]" When he denied one, in the
+  catch-up alone, since the session that heard the no may be gone: "[Jeff denied 1 approval card after he sent this. If it was for what this message asks, that no
+  still stands, unless he said yes to it later: do not ask for it again and do not do it another way. Tell him what was left undone.]" When more of the owner's messages go right behind it: "[1 more message of
   Jeff's follows this one. Read it first: fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. …]" They
   stand in front of his words, and words of his that copy one, also with look-alike letters of another alphabet, get a line that says so.
 
@@ -512,7 +541,7 @@ drops a verdict for a request that is no longer open.
   |---|---|
   | The owner wrote nothing in the ten minutes before it, and it asks nothing | 600 characters (`UNASKED_MAX`) |
   | Any other: he wrote in those ten minutes, its `replyTo` names a chat message of his, however old, or it has choices that get buttons (`lib/choice-rule.mjs`) | 1,200 (`ASKED_MAX`) |
-  | A sign-off sheet, known by a line that starts "Answer (the whole message):" | none: a program writes it |
+  | The list of builds that are ready to land, word for word as the program writes it, up to 850 ([when builds wait to land](when-landings-wait.md)) | 1,200 as well, since it asks him something |
 
   - **Not counted:** a block of code with both its fences, and the files that go with the message.
   - **An edit** has the room its message had when it was sent, or the longer number if he wrote in the last ten minutes. One that makes a message no
@@ -565,7 +594,8 @@ drops a verdict for a request that is no longer open.
   Mac's own voice where the server offers it (the next bullet), and otherwise with the
   browser's `speechSynthesis` (page only, no server call), in an on-device voice only
   (`localService === true`, set on every utterance; since 2026-11-16), so the text never
-  goes to a network voice such as Chrome's "Google US English". Which on-device voice is
+  goes to a network voice such as Chrome's "Google US English". A numbered item is read with
+  its number ("2: ..."), as the bubble shows it. Which on-device voice is
   the device's own choice (2026-11-16): Chat settings has a "Read-aloud voice" list of the
   browser's on-device voices (name and language, the page's and the browser's language
   first, "Automatic" on top) and a "Play a sample" button that speaks one sentence from
@@ -763,7 +793,8 @@ drops a verdict for a request that is no longer open.
   has no stream open and has had none in the last 10 s (one that closed under 10 s ago is
   checked again when the 10 s are up and skipped if it opened a stream after the message),
   at most once a minute per device while it stays away (when that message has answer buttons it
-  says so instead, see [when a message asks him something](when-a-message-asks.md)); "Jarvis needs an approval" for a
+  says so instead, see [when a message asks him something](when-a-message-asks.md), and so does the list of
+  builds, see [when builds wait to land](when-landings-wait.md)); "Jarvis needs an approval" for a
   permission request, to every device, urgent, at most once per device each 15 s (a
   request inside that window is held and pushed at its end only if a request is still
   open then, so a burst is one push; a push the send queue drops starts no window and

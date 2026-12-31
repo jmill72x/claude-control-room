@@ -20,9 +20,11 @@ can be read from a phone or an iPad. Read-only: nothing here edits, moves or del
 - **Listed but not opened:** a file with text shaped like a key or password
   (`server/lib/secret-shape.mjs`), under its file name and never its heading, and one over 256 KB.
   Both are checked again as a file is opened. The check for files (`fileSecretShapes`) knows
-  every shape the lead's own scan does (Cloudflare, Discord, ntfy, npm, Google, Stripe and
+  nearly every shape the lead's own scan does (Cloudflare, Discord, ntfy, npm, Google, Stripe and
   GitLab among them); the chat keeps the shorter list. It knows shapes, not every secret: a
-  password in plain words would show.
+  password in plain words would show. Cloudflare's tokens (`cfut_` and its like) and a tunnel's
+  secrets are in both lists; its older keys, which look like much else, count only in a file and
+  only after their own name.
 - **Hidden characters:** an opened file with characters that show as nothing (zero-width ones,
   ones that turn the reading order) says so under its title: "has 3 hidden characters". The text
   is not changed.

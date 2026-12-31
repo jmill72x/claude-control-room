@@ -11,6 +11,9 @@
 // hash of the alert's exact words) and whether the Feed has all of it (`feed`). The push says
 // "<agent's name>: <title>" and one of two fixed lines (lib/chat-push.mjs, projectAlert).
 //
+// The same alert twice within PROJECT_DEDUPE_MS is pushed once. But an `info` one makes no sound at night
+// (lib/quiet-night.mjs), so it never stands for a louder one with the same words: that one is pushed.
+//
 // Its own route and limits, because the local alerts' (three pushes an hour) are shared with
 // "Jarvis is down". Nothing is shown in the strip or Needs you, acknowledged, sent again,
 // told to Jarvis or written to disk: the Feed entry is the record. The log says the source,
@@ -73,7 +76,7 @@ const devicesOf = r => {
 // for every window here, so a change of the wall clock moves none of them.
 export function createProjectAlerts({ push = () => null, killed = () => false, mono = () => performance.now(), log = console.log, waitMs = PROJECT_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   // One for each push of the last day that is still going (`devices` null) or that any device
-  // took: { m, id, source, critical, push, devices }. One that no device took is removed as it
+  // took: { m, id, source, info, critical, push, devices }. One that no device took is removed as it
   // answers: it counts against no limit, so an outage the caller retries through uses nothing
   // up, and the same alert may be tried again. One that only a device not counted took stays:
   // its duplicate is not pushed again, and answers 0, so the caller's ntfy still goes.
@@ -106,7 +109,8 @@ export function createProjectAlerts({ push = () => null, killed = () => false, m
     try { off = killed() === true; } catch { /* unknown reads as on */ }
     if (off) return answer(alert, m, 'killed');
     const id = `${alert.source}\n${alert.ref}`;
-    const same = started.findLast(s => s.id === id && m - s.m < PROJECT_DEDUPE_MS);
+    const info = alert.severity === 'info';
+    const same = started.findLast(s => s.id === id && m - s.m < PROJECT_DEDUPE_MS && (info || !s.info));
     if (same) return same.devices === null ? answer(alert, m, 'pending') : answer(alert, m, same.push, same.devices, true);
     let send = null;
     try { send = push(); } catch { send = null; }
@@ -114,7 +118,7 @@ export function createProjectAlerts({ push = () => null, killed = () => false, m
     const critical = alert.severity === 'critical';
     if (!fits(started.filter(s => s.source === alert.source), PROJECT_LIMITS.source, critical, m) || !fits(started, PROJECT_LIMITS.all, critical, m)) return answer(alert, m, 'capped');
 
-    const slot = { m, id, source: alert.source, critical, push: null, devices: null };
+    const slot = { m, id, source: alert.source, info, critical, push: null, devices: null };
     started.push(slot);
     const settle = (word, devices, took = 0) => {
       slot.push = word;

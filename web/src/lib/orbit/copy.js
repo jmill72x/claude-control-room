@@ -77,7 +77,18 @@ export function hyphenRuns(line) {
 // Both are called right in the tap: a browser gives the clipboard to nothing else. A browser
 // that has none (a page not on https), or refuses, or whose own Paste prompt was turned down,
 // answers false or null.
+//
+// The text of a long paste may still be on its way when he copies something else (paste-chip.js). The later copy
+// counts, so each one begins here and ends the one before it, which would land over it later. Answers the
+// signal that the copy begun now is over.
+let coming = null;
+export function startClip() {
+  coming?.abort();
+  coming = new AbortController();
+  return coming.signal;
+}
 export async function writeClip(nav, text) {
+  startClip();
   try { await nav.clipboard.writeText(text); return true; } catch { return false; }
 }
 export async function readClip(nav) {

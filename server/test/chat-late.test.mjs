@@ -20,8 +20,7 @@ import { toInbound, historyMessage, createSocketRouter, SESSION_HEADER } from '.
 import * as sock from '../lib/chat-socket.mjs';
 import * as late from '../lib/chat-late.mjs';
 import { STALE_SEND_MS, composedAtOf, staleSend, lateMeta, lateNote, lateBy, when, badTime, lateComposedAt } from '../lib/chat-late.mjs';
-// Read through the namespace so the file loads, and fails by test, before leadText exists.
-const leadText = m => late.leadText(m);
+import { leadText } from '../lib/lead-text.mjs';
 
 const MIN = 60e3, HOUR = 3600e3;
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
@@ -491,10 +490,10 @@ test('M1 (dacb4f5d): leadTimes and toInbound mark by the send time; without one,
   const sent = T + 2 * HOUR;
   const line = toInbound(m, { sentAt: sent });
   assert.deepEqual([line.at, line.composedAt, line.text], [sent, T, `${lateNote(T, sent)}\n\ngo`]);
-  assert.equal(line.text, late.leadText(m, sent));
+  assert.equal(line.text, leadText(m, sent));
   assert.deepEqual([toInbound(m).at, 'composedAt' in toInbound(m), toInbound(m).text], [T, false, 'go'], 'no send time: as stored');
   // Only the owner's chat: an event, a stop or a verdict replayed late keeps its own rules.
-  assert.equal(late.leadText({ ...m, from: 'jarvis' }, sent), 'go');
+  assert.equal(leadText({ ...m, from: 'jarvis' }, sent), 'go');
   const verdict = toInbound({ seq: 2, id: 'm_v', at: T, from: 'jeff', kind: 'verdict', meta: { requestId: 'abcde', behavior: 'allow', answeredAt: T } }, { sentAt: sent });
   assert.deepEqual(verdict, { type: 'verdict', seq: 2, requestId: 'abcde', behavior: 'allow', answeredAt: T, device: null });
 });
@@ -738,8 +737,8 @@ test('L2 (52301e7b): sendMeta keeps the tap on every timed send; leadTimes and t
   assert.deepEqual(late.leadTimes(m, T + MIN + 1), { at: T + MIN + 1, composedAt: T - 4 * MIN }, 'a millisecond more: late, written at the tap');
   assert.deepEqual(late.leadTimes(m, T + 2 * HOUR), { at: T + 2 * HOUR, composedAt: T - 4 * MIN }, 'long in the store: written at the tap, not the arrival');
   assert.deepEqual(late.leadTimes(m, T - HOUR), { at: T, composedAt: null }, 'a clock set back marks nothing');
-  assert.equal(late.leadText(m, T + MIN + 1), `${lateNote(T - 4 * MIN, T + MIN + 1)}\n\ngo`);
-  assert.equal(late.leadText(m, T + MIN), 'go');
+  assert.equal(leadText(m, T + MIN + 1), `${lateNote(T - 4 * MIN, T + MIN + 1)}\n\ngo`);
+  assert.equal(leadText(m, T + MIN), 'go');
   // A tap that can't be right is not used: the arrival stands in, as before.
   for (const bad of [T + 1, String(T - 4 * MIN), T - 4 * MIN + 0.5, null]) {
     const b = { ...m, meta: { tappedAt: bad } };
@@ -762,7 +761,7 @@ test('L2 (52301e7b): sendMeta keeps the tap on every timed send; leadTimes and t
     assert.deepEqual(late.leadTimes(lateOne, T + 2 * HOUR), { at: T + 2 * HOUR, composedAt: T - HOUR });
   }
   // The lead's own messages and events carry no note whatever their meta.
-  assert.equal(late.leadText({ ...m, from: 'jarvis' }, T + HOUR), 'go');
+  assert.equal(leadText({ ...m, from: 'jarvis' }, T + HOUR), 'go');
 });
 
 // ---- Ultron's lows on §104 (board d057ed73, 2026-12-15) ----
@@ -822,7 +821,7 @@ test('L3 (§104): tappedAtOf and leadTimes ignore a tappedAt before 2020, as com
     const b = { ...m, meta: { tappedAt: old } };
     assert.equal(late.tappedAtOf(b), T, String(old));
     assert.deepEqual(late.leadTimes(b, T + MIN + 1), { at: T, composedAt: null }, String(old));
-    assert.equal(late.leadText(b, T + MIN + 1), 'go', String(old));
+    assert.equal(leadText(b, T + MIN + 1), 'go', String(old));
   }
   // The floor itself is a time: 2020-01-01T00:00Z counts.
   const floor = { ...m, at: Date.UTC(2020, 0, 1, 0, 1), meta: { tappedAt: Date.UTC(2020, 0, 1) } };
@@ -838,8 +837,8 @@ test('12-15 low 2: lateComposedAt ignores a composedAt before 2020, and when() a
   for (const old of [-9e15, -Number.MAX_SAFE_INTEGER, 0, 1000, Date.UTC(2019, 11, 31, 23, 59, 59, 999)]) {
     const b = { ...m, meta: { composedAt: old } };
     assert.equal(lateComposedAt(b), null, String(old));
-    assert.doesNotThrow(() => late.leadText(b, T + MIN), String(old));
-    assert.equal(late.leadText(b, T + MIN), 'go', String(old));
+    assert.doesNotThrow(() => leadText(b, T + MIN), String(old));
+    assert.equal(leadText(b, T + MIN), 'go', String(old));
     assert.deepEqual(late.leadTimes(b, T + MIN), { at: T, composedAt: null }, String(old));
   }
   // The floor itself counts.
@@ -852,6 +851,6 @@ test('12-15 low 2: lateComposedAt ignores a composedAt before 2020, and when() a
   assert.equal(when(T, NaN).includes('an unknown time'), false, 'a bad reference only adds the day');
   // An arrival past the range (a damaged record) still gives a lead line, with the words.
   const far = { ...m, at: 9e15, meta: { composedAt: T } };
-  assert.doesNotThrow(() => late.leadText(far, 9e15));
-  assert.match(late.leadText(far, 9e15), /^\[Written .+, delivered an unknown time: \d+ days late\./);
+  assert.doesNotThrow(() => leadText(far, 9e15));
+  assert.match(leadText(far, 9e15), /^\[Written .+, delivered an unknown time: \d+ days late\./);
 });

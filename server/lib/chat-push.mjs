@@ -11,7 +11,8 @@
 //   question, one such push goes inside a minute that a "New message" began, and begins one of its own.
 //   When that message is the list of builds that are ready to land (lib/landing-push.mjs), the push says
 //   "3 builds are ready to land", "One answer lands them": the number and fixed words. The same minute as
-//   a question's; a tag of its own, and a tap opens the Chat at the list.
+//   a question's; a tag and a Topic of its own, so that no later "New message" takes the place of a list
+//   a phone has not had yet; and a tap opens the Chat at the list.
 // - "Jarvis needs an approval": a permission request, to every device, urgent. At
 //   most one per device each 15 s: a request inside that window is held, and pushed
 //   at its end only if a request is still open then (a burst of requests is one
@@ -160,6 +161,7 @@ import { STORY_WORDS, STORY_TAG } from './story-question.mjs';
 import { createCardHold } from './front.mjs';
 import { COMING_WORDS } from './coming.mjs';
 import { lowWords } from './ready.mjs';
+import { goesQuiet, silenced } from './quiet-night.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -221,7 +223,8 @@ const ELLIPSIS = String.fromCodePoint(0x2026);
 // status (a refusal now logs the service's reason too, send below). A multiple of 4 is
 // right under either reading. A test holds every Topic here to that, to the base64url
 // letters and to 32 characters.
-export const TOPICS = Object.freeze({ chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit', question: 'jos-question', 'not-read': 'jos-no-usage' });
+// `landings`: a chat push that is the list of builds (isLandingPush); a newer list replaces an older one's.
+export const TOPICS = Object.freeze({ chat: 'jos-chat', landings: 'jos-landings', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit', question: 'jos-question', 'not-read': 'jos-no-usage' });
 // A re-send's Topic, by the item it is for (lib/repush.mjs). The chat's and the alert's
 // are their own (Ultron's 12-15 M2): under `jos-chat` a re-send would have replaced an
 // undelivered "Jarvis is offline", which shares it. An approval's re-send says what the
@@ -433,11 +436,14 @@ export function createPushService({
   const said = r => (typeof r?.reason === 'string' ? ` ${r.reason}` : '');
   async function send(target, kind, body = null, tag = null) {
     if (!vapid) return { outcome: 'off' };
+    // At night an alert that can wait comes without a sound (lib/quiet-night.mjs).
+    const quietly = goesQuiet(kind, body, now());
+    const payload = payloadFor(kind, target.push.origin, body, tag);
     const tokenKind = kind === 'token-off' || kind === 'token-changed';
     const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || kind === 'remind' || kind === 'question' || kind === 'check' || kind === 'coming' || tokenKind || ((kind === 'alert' || kind === 'project') && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
-    const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind === 'limit' && body === NOT_READ_TEXT ? 'not-read' : kind];
+    const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind === 'limit' && body === NOT_READ_TEXT ? 'not-read' : kind === 'chat' && isLandingPush(body) ? 'landings' : kind];
     const r = await sendPush({
-      subscription: target.push, payload: payloadFor(kind, target.push.origin, body, tag), vapid,
+      subscription: target.push, payload: quietly ? silenced(payload) : payload, vapid,
       urgency: urgent ? 'high' : 'normal', topic: topic ?? null, ttl: ttlFor(kind, body), now: now(), fetchImpl, testHosts
     });
     if (r.outcome === 'gone') {
@@ -447,7 +453,7 @@ export function createPushService({
       onEvent({ kind: 'push-forbidden', device: target.name });
     } else if (r.outcome !== 'sent') {
       log(`push: a ${kind} push to ${target.name} failed (${r.status || 'no answer'}${said(r)})`);
-    }
+    } else if (quietly) log(`push: it is night, so the ${kind} push to ${target.name} went without a sound`);
     return r;
   }
   // Every send is tracked, so a test (and a shutdown) can wait for them.

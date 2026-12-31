@@ -21,7 +21,7 @@ import { createReadyRoutes, NOT_APPROVER, READY_PATH } from '../lib/ready-routes
 import { NOT_AN_OK } from '../lib/answers.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
 import { isQuiet } from '../lib/events.mjs';
-import { leadText } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { refNote } from '../lib/ref-note.mjs';
 import { payloadFor, ttlFor, TOPICS } from '../lib/chat-push.mjs';
 import { BELL_TAG } from '../lib/tell-when.mjs';

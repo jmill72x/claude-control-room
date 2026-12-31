@@ -20,7 +20,7 @@ import { cardWaits, mergeCardWaits, approvalWaits, pageWaits, pageAnswered, thre
 import { agentKey, checkNeedsYou, createNeedsYouStore } from '../lib/needs-you.mjs';
 import { checkAnswer } from '../lib/wait-answers.mjs';
 import { commandKey } from '../lib/call-match.mjs';
-import { leadText } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { NOT_AN_OK } from '../lib/answers.mjs';
 import { cardLimit, createRefusedCards, readRefusal, CLOSED_MAX, KEEP_MS, LINES_MAX, REFUSED_FILE } from '../lib/refused-cards.mjs';
 import { ASK_AGAIN_SAY, askAgainNote, askAgainOf, askAgainRef } from '../lib/refused-note.mjs';

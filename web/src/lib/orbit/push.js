@@ -34,6 +34,6 @@ export function pushView({ support, permission, subscribed, server }) {
   if (support !== 'ok') return { text: 'This browser can\'t show notifications from the chat.', action: null };
   if (server === 'off') return { text: 'Notifications are not set up on the server yet.', action: null };
   if (permission === 'denied') return { text: 'Notifications are blocked for this app. Allow them in Settings, then come back.', action: null };
-  if (subscribed) return { text: 'Notifications are on for this device: new messages while you are away, every approval, and Jarvis going offline. They never show what a message says.', action: 'off' };
-  return { text: 'Get a notification for new messages while you are away, every approval, and Jarvis going offline. They never show what a message says.', action: 'on' };
+  if (subscribed) return { text: 'Notifications are on for this device: new messages while you are away, every approval, and Jarvis going offline. They never show what a message says. From 11 PM to 7 AM an alert that can wait comes without a sound.', action: 'off' };
+  return { text: 'Get a notification for new messages while you are away, every approval, and Jarvis going offline. They never show what a message says. From 11 PM to 7 AM an alert that can wait comes without a sound.', action: 'on' };
 }

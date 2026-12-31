@@ -222,6 +222,23 @@ test('the store never removes a file a message carries', async () => {
   } finally { await env.close(); }
 });
 
+test('an upload the Mac can\'t store is a 507 that says so in fixed words, with nothing of the path in it, and is logged', async () => {
+  const env = await makeChatEnv(), error = console.error, logged = [];
+  console.error = (...a) => { logged.push(a); };
+  try {
+    const phone = await env.pair('phone'), put = env.store.putAttachment;
+    const up = (type, body, more = {}) => env.call({ method: 'POST', path: '/api/chat/attachments?name=p', headers: { cookie: phone.cookie, 'content-type': type, ...more }, body });
+    env.store.putAttachment = async () => { throw Object.assign(new Error('ENOSPC: write /private/somewhere'), { code: 'ENOSPC' }); };
+    for (const r of [await up('image/jpeg', JPEG), await up('text/plain', Buffer.from('The far bed'), { 'x-jos-paste': '1' })]) assert.deepEqual([r.status, r.json], [507, { error: 'the Mac could not store that file. Try again in a moment' }]);
+    assert.deepEqual(logged.map(a => [a[0], a[1].code]), Array(2).fill(['chat: an upload could not be stored', 'ENOSPC']));
+    env.store.putAttachment = async () => { throw Object.assign(new Error('the file is over 10 MB'), { status: 413 }); };
+    const big = await up('image/jpeg', JPEG);
+    assert.deepEqual([big.status, big.json, logged.length], [413, { error: 'the file is over 10 MB' }, 2], 'the store\'s own no keeps its words');
+    env.store.putAttachment = put;
+    assert.equal((await up('image/jpeg', JPEG)).status, 200);
+  } finally { console.error = error; await env.close(); }
+});
+
 // Ultron's 2026-11-11 review of jos/push, low 6: the pending list lives in memory,
 // so an upload never sent before a stop stays on disk for 90 days unless the next
 // start removes it.

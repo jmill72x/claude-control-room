@@ -10,6 +10,7 @@ import { faceIdError, setupWords, pendingWords, askedWords } from '../lib/orbit/
 import { askedNote } from '../lib/orbit/machine-ask.js';
 import { RECOVER_COMMAND, RECOVER_WHERE, POLL_MS, RESTART_JARVIS, RESTART_JARVIS_SAYS, RUNS_CHANGED, buttonState, recoverCard, sheetPhase, sheetNotes, runsWarning, toneOf, verdictWords } from '../lib/orbit/recover.js';
 import { clock } from '../lib/orbit/page.js';
+import { writeClip } from '../lib/orbit/copy.js';
 import { RunbookLink } from './Runbook.jsx';
 
 const RecoverContext = createContext(null);
@@ -58,12 +59,7 @@ export function RecoverProvider({ down, children }) {
 export function CommandLine({ command = RECOVER_COMMAND }) {
   const [copied, setCopied] = useState(null);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied('Copied');
-    } catch {
-      setCopied('Copy failed: select the line instead');
-    }
+    setCopied(await writeClip(window.navigator, command) ? 'Copied' : 'Copy failed: select the line instead');
   };
   return (
     <div className="o-recover-cmd">

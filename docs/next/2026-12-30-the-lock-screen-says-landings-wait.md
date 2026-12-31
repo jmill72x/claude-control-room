@@ -15,12 +15,10 @@ jarvis repo for now, so nothing shows until the owner turns it on there.
 
 **Found on the way, and fixed: a longer list would have been refused.** The rule of one screen lets 600 characters through when he wrote nothing in the
 last ten minutes and nothing is asked. It knew a list only by a line the program no longer writes ("Answer (the whole message):"), so
-a list of 601 to 850 characters, sent unasked, would not have arrived. It counts as a question now, with 1,200. The old line still passes.
+a list of 601 to 850 characters, sent unasked, would not have arrived. It counts as a question now, with 1,200.
 
-**Left**
+**Left** (what a tap on an old list shows, its Topic and the old sheet's exemption: done in `2026-12-30-an-old-list-says-it-is-over.md`)
 
-- The table in `docs/readme/the-chat-with-the-lead-agent.md` ("A message from Jarvis fits one phone screen") doesn't name the list yet: another build
-  had that page open. Its row "Any other" should say so, and the old sheet's row can go with `SHEET` in `one-screen.mjs`.
 - Another message of Jarvis's right after the list, while the push still waits its 10 s, makes it "New message". His rule is to send the list last.
 - A list that comes inside the minute after a question's push gets no push of its own, as for a second question.
 - Not seen on a real iPhone or iPad: the notification, the tap, and that closing takes it off the lock screen.

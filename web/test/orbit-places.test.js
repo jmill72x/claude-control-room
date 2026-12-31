@@ -261,7 +261,7 @@ test('any pick ends the start, it is settled before the first paint and never un
   const sets = code.match(/setState\(s => \(\{[^\n]*filter:[^\n]*/g);
   assert.equal(sets.length, 6, 'a tile or place, Show all, the word line, a pick\'s card, the next place, the approvals from the run or the picks');
   for (const s of sets) assert.match(s, /start: null/);
-  assert.match(code, /useLayoutEffect\(\(\) => \{\s*if \(!loading && !running && settleStart\(state, view\.places\) !== state\) setState\(s => settleStart\(s, view\.places\)\);/);
+  assert.match(code, /useLayoutEffect\(\(\) => \{\s*if \(loading \|\| running\) return;\s*const next = settleStart\(state, view\.places\);\s*if \(next === state\) return;\s*if \(toWhole\(state, next\)\) setTurns\(n => n \+ 1\);\s*setState\(s => settleStart\(s, view\.places\)\);\s*\}\);/);
   assert.match(code, /start: Boolean\(state\.start\)/);
   assert.match(code, /<p>\{view\.start\.line\}<\/p>/);
   assert.ok(code.indexOf('<HomeCard') < code.indexOf('view.start.line') && code.indexOf('view.start.line') < code.indexOf('view.elsewhere.map(draw)'));

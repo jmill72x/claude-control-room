@@ -215,6 +215,15 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     return { id: d.id, name: d.name, login: d.login ?? null, approver: d.approver === true };
   }
 
+  // Whether the cookie is one of a device that was taken off the list. Its page then deletes what it kept
+  // of his (web/src/lib/orbit/taken-off.js). It grants nothing, and a list that could not be read has no rows.
+  function wasTakenOff(cookieHeader) {
+    const token = readCookie(cookieHeader, COOKIE_NAME);
+    if (!token || token.length > 128) return false;
+    const hash = sha256(token);
+    return devices.some(d => d.revokedAt && same(d.tokenSha256, hash));
+  }
+
   // Step 1: a new device asks to pair. One pending at a time; a stale one is replaced.
   function start(name) {
     return serial(async () => {
@@ -268,10 +277,12 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     });
   }
 
-  // Step 3: the new device, holding its pairing cookie, collects the real one.
+  // Step 3: the new device, holding its pairing cookie, collects the real one. One with no pairing
+  // cookie that was taken off the list hears that.
   function status(pairCookieHeader) {
     return serial(async () => {
       const pairToken = readCookie(pairCookieHeader, PAIR_COOKIE_NAME);
+      if (!pairToken && wasTakenOff(pairCookieHeader)) return { ok: true, state: 'revoked' };
       if (!pending || !pairToken || !same(sha256(pairToken), pending.pairSha256)) return { ok: true, state: 'none' };
       if (now() - pending.createdAt >= PAIR_CODE_TTL_MS) { pending = null; return { ok: true, state: 'expired' }; }
       if (!pending.approved) return { ok: true, state: 'pending', expiresAt: pending.createdAt + PAIR_CODE_TTL_MS };

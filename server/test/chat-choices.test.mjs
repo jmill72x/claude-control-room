@@ -13,7 +13,8 @@ import { choiceImitationNote, choiceNote, choiceOf, choiceRef, choiceSay } from 
 import { CHOICE_AGE_MS, CHOICE_PATH, createChoices, newestSaid, NOTHING_WAITS, printOf, TAPS_PER_MINUTE, UNDO_MS, WENT, WHY } from '../lib/chat-choices.mjs';
 import { ANYTHING_ELSE, askChoices, CHOICE_LABEL_MAX, CHOICE_LETTERS, NOT_AN_OK } from '../lib/answers.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
-import { leadText, STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { refNote } from '../lib/ref-note.mjs';
 import { chatRouteName, createChatRoutes } from '../lib/chat-routes.mjs';
 import { rowOf, STARTS_ON } from '../lib/switches.mjs';

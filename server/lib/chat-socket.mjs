@@ -56,7 +56,8 @@ import { publicMessage, lineOf, isOwnerChat, isMessageId, isClientId, isAttachme
 import { isRoutineMessage } from './routine-chat.mjs';
 import { cardLimit, readRefusal } from './refused-cards.mjs';
 import { awayLimit } from './night-card.mjs';
-import { leadTimes, leadText, tappedAtOf } from './chat-late.mjs';
+import { leadTimes, tapTimes, tappedAtOf } from './chat-late.mjs';
+import { leadCopy } from './lead-text.mjs';
 import { WAITED_SAY_MS } from './waited-note.mjs';
 import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
@@ -131,13 +132,27 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 //
 // `standing` (lib/findings.mjs) goes with `sentAt`: how the failure a Go ahead was for stands
 // as it is handed over (leadText). `came` is cameOf's, for the catch-up alone too.
+//
+// In the catch-up an owner's message has the stream's three fields as well (wayOf), with `catch-up` first among
+// the notes: told again after a restart, it is never a fresh answer. The history has none of them: a message
+// there reads as it arrived, so a note missing there would say that nothing had happened on its way.
 export const leadMessage = (m, sentAt, standing = null, came = null) => {
   // (`readAfter` is the page's: lib/chat-store.mjs, noteHanded.)
   const { readAfter: _page, ...fields } = publicMessage(m);
-  const out = { ...fields, text: leadText(m, sentAt, standing, came) };
+  const { text, notes } = leadCopy(m, sentAt, standing, came);
+  const out = { ...fields, text, ...(sentAt !== undefined && isOwnerChat(m) ? wayOf(m, ['catch-up', ...notes]) : {}) };
   return isRoutineMessage(m) ? { ...out, from: 'system' } : out;
 };
 export const historyMessage = m => leadMessage(m);
+
+// What an owner's message says of its way here, in fields beside the text (board 1b2a0e06), so that no program
+// has to read it out of the lines in front of his words:
+// - `deviceTappedAt` and `serverArrivedAt` (lib/chat-late.mjs, tapTimes: what each may be used for);
+// - `serverNotes`: the kind of each line of the server's in front of his words, in order (lib/lead-text.mjs,
+//   NOTE_KINDS), `[]` when there is none.
+// The text, `at` and `composedAt` are what they were, and a channel that doesn't know the fields leaves them
+// out. They make no message count that didn't, and none late or on time.
+const wayOf = (m, serverNotes) => ({ ...tapTimes(m), serverNotes });
 
 // What the lead's copy of an owner's message says of its way to him (leadText's `came`; Ultron's H1 and
 // H2 on the busy hold, 2026-12-30): the lead's messages written or edited since its tap, which the owner
@@ -146,14 +161,17 @@ export const historyMessage = m => leadMessage(m);
 // its way: held until the lead's turn ended, replayed, in the catch-up, or this long on the network. On a
 // message that came straight through nothing is said, since the tap is by the device's clock. One that took
 // WAITED_SAY_MS says at least that (waitedNote).
+// `restart`: for the catch-up, whose reader may never have heard a no of his: the cards he denied since, too.
 export const ON_ITS_WAY_MS = 5e3;
-export function cameOf(m, { store, sentAt, waited = false, more = 0 }) {
+export function cameOf(m, { store, sentAt, waited = false, more = 0, restart = false }) {
   if (!isOwnerChat(m)) return null;
   const tap = tappedAtOf(m);
   const slow = waited || sentAt - tap >= ON_ITS_WAY_MS;
   const wrote = slow ? store.leadWroteSince?.(tap) ?? [] : [];
-  const allowed = slow ? (store.ownerDidSince?.(tap) ?? []).filter(x => x.kind === 'verdict' && x.meta?.behavior === 'allow').length : 0;
-  return wrote.length > 0 || allowed > 0 || more > 0 || sentAt - tap >= WAITED_SAY_MS ? { wrote, more, ...(allowed > 0 ? { allowed } : {}) } : null;
+  const answers = slow ? (store.ownerDidSince?.(tap) ?? []).filter(x => x.kind === 'verdict') : [];
+  const count = behavior => answers.filter(x => x.meta?.behavior === behavior).length;
+  const allowed = count('allow'), denied = restart ? count('deny') : 0;
+  return wrote.length > 0 || allowed > 0 || denied > 0 || more > 0 || sentAt - tap >= WAITED_SAY_MS ? { wrote, more, ...(allowed > 0 ? { allowed } : {}), ...(denied > 0 ? { denied } : {}) } : null;
 }
 
 // The owner's chat messages in `list` whose arrival is after `sentAt`: the server's clock
@@ -201,10 +219,12 @@ export function toInbound(m, { eventOk = () => false, stopOk = () => false, sent
   // the history call for the first) and carries `composedAt`, from which the channel
   // (0.4.12 on) puts written= and late="1" in the tag. `at` is the tag's `ts`: when the message reached
   // the server, or, on a line sent more than 5 minutes after that, when the line went.
-  // An old message read as new misleads the lead: a late one is never a go.
+  // An old message read as new misleads the lead: a late one is never a go. How it came goes in
+  // fields of its own as well (wayOf).
   if (m.from === 'jeff' && m.kind === 'chat') {
     const { at, composedAt } = leadTimes(m, sentAt ?? m.at);
-    return { type: 'message', seq: lineOf(m), id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at, standing, came), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
+    const { text, notes } = leadCopy(m, sentAt ?? m.at, standing, came);
+    return { type: 'message', seq: lineOf(m), id: m.id, at, ...(composedAt === null ? {} : { composedAt }), ...wayOf(m, notes), text, replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
   }
   // A verdict only from the owner's side and naming its request (L8): the store makes
   // them from a device's tap alone, and anything else in the store is never one.
@@ -479,7 +499,8 @@ export function createSocketRouter({
 
   async function rest(req, res, url, path) {
     {
-      if (req.method === 'GET' && path === '/v1/status') return json(res, 200, { ...status(), seq: store.seq, epoch: store.epoch, deliveredSeq: store.deliveredSeq });
+      // lastAnswerAt: when the lead last wrote to the owner (no card counts), or null. The jarvis repo's watch reads it by this name.
+      if (req.method === 'GET' && path === '/v1/status') return json(res, 200, { ...status(), seq: store.seq, epoch: store.epoch, deliveredSeq: store.deliveredSeq, lastAnswerAt: store.lastAnswerAt() });
       // Everything from here on is the current client's alone.
       requireHolder(req);
       // Any request from the holder shows its channel is alive (heartbeats come every 15 s).
@@ -698,7 +719,7 @@ export function createSocketRouter({
         const behind = clockBehind(list.filter(m => lineOf(m) <= store.deliveredSeq), at);
         if (behind.count) log(clockBehindLine('the restart catch-up', behind));
         // Numbered by its line, as the cursor is: the channel leaves out what lies behind that too.
-        return json(res, 200, fitCatchUp(list.map(m => leadMessage({ ...m, seq: lineOf(m) }, at, standing, busy ? cameOf(m, { store, sentAt: at, waited: true }) : null)), { upTo: store.deliveredSeq }));
+        return json(res, 200, fitCatchUp(list.map(m => leadMessage({ ...m, seq: lineOf(m) }, at, standing, busy ? cameOf(m, { store, sentAt: at, waited: true, restart: true }) : null)), { upTo: store.deliveredSeq }));
       }
       if (req.method === 'POST' && path === '/v1/reply') {
         const body = await readBody(req, REPLY_BODY_MAX);
@@ -716,13 +737,23 @@ export function createSocketRouter({
         const long = await oneScreen?.reply(body);
         if (long) throw new HttpError(400, long);
         const attachments = [];
-        for (const f of files) {
-          if (!isObject(f) || typeof f.data !== 'string') throw new HttpError(400, 'each file is { name, type, data } with data in base64');
-          let data;
-          try { data = Buffer.from(f.data, 'base64'); } catch { throw new HttpError(400, 'a file\'s data is not base64'); }
-          try { attachments.push(await store.putAttachment({ name: f.name, type: f.type, data })); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
+        let m;
+        try {
+          for (const f of files) {
+            if (!isObject(f) || typeof f.data !== 'string') throw new HttpError(400, 'each file is { name, type, data } with data in base64');
+            let data;
+            try { data = Buffer.from(f.data, 'base64'); } catch { throw new HttpError(400, 'a file\'s data is not base64'); }
+            // The store's own no has a status. Anything else is a write that failed (a full disk, say): a 500, after
+            // which the channel keeps the reply and says it again. A 4xx is final there.
+            try { attachments.push(await store.putAttachment({ name: f.name, type: f.type, data })); } catch (err) { throw err.status ? new HttpError(err.status, err.message) : err; }
+          }
+          m = await store.append({ from: 'jarvis', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, clientId: body.clientId, attachments });
+        } catch (err) {
+          // It comes again with all its files (from channel 0.4.18 on every few seconds, before that at its next
+          // hello or reply): none of these may stay, or they fill the disk.
+          for (const a of attachments) await store.removeAttachment(a.id);
+          throw err;
         }
-        const m = await store.append({ from: 'jarvis', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, clientId: body.clientId, attachments });
         oneScreen?.sent(m.text);
         return json(res, 200, { id: m.id, seq: m.seq });
       }

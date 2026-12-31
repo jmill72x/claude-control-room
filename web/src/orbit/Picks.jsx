@@ -5,6 +5,7 @@ import { Linked } from './Linked.jsx';
 import { Named, Question } from './IdName.jsx';
 import { askTexts } from '../lib/orbit/id-names.js';
 import { useNamesSaid } from './idNames.js';
+import { ShowIt } from './ShowIt.js';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 import { lineRoom } from '../lib/orbit/question-run.js';
@@ -25,8 +26,8 @@ import './picks.css';
 //   goes to the row's top, says so and sends nothing; the next tap answers (wasRead).
 // - His place is saved as the list goes, whatever takes it away (its card, Ask Jarvis, Back), and
 //   found again when it comes back.
-// - Close and Show it take no tap for the first PICK_HOLD_MS either: they may lie where the line was
-//   tapped.
+// - Close takes no tap for the first PICK_HOLD_MS either: it may lie where the line was tapped. Show it takes
+//   none for its own first second (ShowIt.js), whenever its line comes.
 // - The line about an approval card sits at the bottom, over the scrolling part, and keeps its room
 //   when it goes: a list scrolled to its end would slide otherwise.
 
@@ -199,7 +200,7 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
   };
   const about = row => { const t = row.ask ? items.find(i => i.id === row.id) : null; return t ? askItem(t) : null; };
 
-  // The second tap of a double tap on the line can land on Close or Show it, at the bottom of the screen.
+  // The second tap of a double tap on the line can land on Close, at the bottom of the screen.
   const opened = useRef(performance.now());
   const late = act => () => { if (performance.now() - opened.current >= PICK_HOLD_MS) act(); };
 
@@ -225,7 +226,7 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
         {room.current && (
           <div key={room.current.gone ? 'gone' : 'line'} className={`o-run-ok${room.current.gone ? ' o-run-ok-gone' : ''}`} role={room.current.gone ? undefined : 'alert'}>
             <span>{room.current.text}</span>
-            <button type="button" className="o-btn o-btn-accent" onClick={late(onApprovals)}>Show it</button>
+            <ShowIt onShow={onApprovals} />
           </div>
         )}
         <div className="o-run-go"><button type="button" className="o-btn" onClick={late(onClose)}>Close</button></div>

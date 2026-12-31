@@ -1,7 +1,8 @@
 ### When a message asks him something, the lock screen says so (single-pane build 102; built 2026-12-29)
 
 When the lead's message has answer buttons (see [Answer here](answer-here.md)), its notification reads "Asks you: three choices wait in
-Chat" in place of "New message". The title stays "Jarvis", and a tap opens the Chat.
+Chat" in place of "New message". The title stays "Jarvis", and a tap opens the Chat. The list of builds that are ready to land has words of
+its own: [when builds wait to land](when-landings-wait.md).
 
 - **Five fixed lines,** from two choices to six (`ASK_BODIES` in `server/lib/ask-push.mjs`). The number of choices is all that is
   taken from the message: no word of it, and no letter. `payloadFor` in `server/lib/chat-push.mjs` lets nothing else through.

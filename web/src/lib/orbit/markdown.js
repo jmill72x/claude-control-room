@@ -166,7 +166,7 @@ function readFence(lines, raws, i, fence, out) {
 
 function readList(lines, raws, i, first, depth, out) {
   const items = [];
-  const open = it => ({ lines: [it.content], raws: [it.content], col: it.col, indent: it.indent });
+  const open = it => ({ lines: [it.content], raws: [it.content], col: it.col, indent: it.indent, n: it.start });
   // A line indented this far belongs to the item: its content column, or two past
   // the marker's indent, whichever is less (a nested list under "1. " is often
   // indented two, not three).
@@ -211,7 +211,12 @@ function readList(lines, raws, i, first, depth, out) {
     return flat.trim() === '' ? [] : [{ type: 'p', children: [text(flat)] }];
   };
   const list = items.map(children);
-  out.push(first.ordered ? { type: 'ol', start: first.start, items: list } : { type: 'ul', items: list });
+  // The numbers are what the message calls its rows, and an answer names them: `numbers` has each as it was
+  // written, unless they count on from the first anyway. The same number on every line ("1." each time)
+  // counts on, as Markdown does.
+  const ns = items.map(item => item.n);
+  const own = first.ordered && ns.some((n, k) => n !== first.start + k) && ns.some(n => n !== ns[0]);
+  out.push(first.ordered ? { type: 'ol', start: first.start, ...(own ? { numbers: ns } : {}), items: list } : { type: 'ul', items: list });
   return j;
 }
 

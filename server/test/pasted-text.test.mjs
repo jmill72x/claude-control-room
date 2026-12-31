@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 import { makeChatEnv } from './helpers/chat-env.mjs';
 import { imitatesPastedLine, pastedNote, PASTE_BYTES_MAX, PASTE_HEADER, PASTE_MAX, PASTE_SAY, PASTED_NAME, PASTED_TYPE } from '../lib/pasted-text.mjs';
 import { PENDING_UPLOADS_MAX } from '../lib/chat-routes.mjs';
-import { leadText } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { isPlainOk, mayBeOk, mayChangeOne } from '../lib/ok-words.mjs';
 import * as page from '../../web/src/lib/orbit/chat.js';
 import { cleanPaste, PASTE_LINE, pasteFile, roomFor, takePaste } from '../../web/src/lib/orbit/long-paste.js';

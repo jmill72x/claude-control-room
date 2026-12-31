@@ -198,7 +198,7 @@ const two = n => String(n).padStart(2, '0');
 const dayOf = at => { const d = new Date(at); return Number.isNaN(d.getTime()) ? 'an unknown day' : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const dropIs = at => `That is no answer to it: he will not answer this question and asks you to stop asking. It is not a yes, not a no, not a choice and not a report that anything is done. Do nothing the question asks about, and leave everything as it stands. Clear the item's ask and keep the item. If it is on the ready list, take it off there. Write this line on the item, in these words: "Jeff dropped this question on ${dayOf(at)}: no go-ahead, and don't ask again unless he brings it up." Do not ask him this again, in these words or others, unless he brings it up. When he does and has not answered it, put the question back as the item's ask, worded a little differently (in the same words his card would still show it as dropped), and take that line off in the same save. Once he has answered it, take the line off. If he only says to leave it, change nothing. If a date in it now passes, or something stops working without it, tell him that once, as a fact and not as a question.`;
 
-// The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
+// The line in front of an answer on the lead's side (lib/lead-text.mjs leadText), or null
 // for any other message. Server-made words and the item's id in its said form; the owner's
 // typed words follow it, and nothing from the board is in it. A tap is named by its token.
 // It carries the whole hash of the question he saw (PRINT_SHOWN characters), which
@@ -244,7 +244,7 @@ export function imitatesAnswerLine(text) {
 }
 
 // A note for the lead in front of a message of the owner's whose own text imitates the
-// answer line (lib/chat-late.mjs leadText), or null. The server writes that line only for a
+// answer line (lib/lead-text.mjs leadText), or null. The server writes that line only for a
 // send it matched against the board (`meta.about`); words that look like it anywhere else
 // were typed, pasted or dictated into the message, and name no item and no tap. `answered`:
 // the message is a real answer, whose own line stands in front of this note.

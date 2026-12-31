@@ -121,15 +121,10 @@ test('a message with choices that get buttons has the longer number, asked or no
   refused(await w.reply(`${prose(700)}\n\n(a) The blue one`), 718, 600);
 });
 
-test('a sign-off sheet passes whole, however long', async t => {
+test('the old sign-off sheet, which no program writes any more, has the room of any other message', async t => {
   const w = await world(t);
-  const row = n => `${n}. garden · ferns -> main · 3 files +10 -2 · tree 0a1b2c3d\n   ${prose(200).replaceAll('\n', ' ')}`;
-  const sheet = `Sign-off sheet S1230a · 9 ready · 0 live ask\n${Array.from({ length: 9 }, (_, i) => row(i + 1)).join('\n')}\nAnswer (the whole message): C&P all = rows 1 2 · C&P 1 2 · hold 9`;
-  assert.ok(sizeOf(sheet) > ASKED_MAX);
-  went(await w.reply(sheet));
-  assert.equal(w.texts()[0], sheet);
-  // Named in a sentence it is no sheet.
-  refused(await w.reply(`${prose(600)}\n\nIt ends in "Answer (the whole message): " there.`), 650, 600);
+  const sheet = `${prose(700)}\nAnswer (the whole message): C&P all = rows 1 2 · C&P 1 2 · hold 9`;
+  refused(await w.reply(sheet), sheet.length, 600);
 });
 
 test('the list of builds that are ready to land goes unasked, word for word alone', async t => {

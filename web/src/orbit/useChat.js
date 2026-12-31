@@ -26,6 +26,8 @@ import { saysOut } from '../lib/orbit/stepping-out.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
 import { bringBack, pasteKeep } from './pasteKeep.js';
+import { takenOff } from './takenOff.js';
+import { pairingState } from '../lib/orbit/taken-off.js';
 import { inThread } from '../lib/orbit/paste-keep.js';
 
 // The Chat tab's state (jarvis-os-chat-spec.md, C5): whether this device is
@@ -155,7 +157,14 @@ export function useChat({ active }) {
     draft.clear();
     looks.clear();
     setPhase('unpaired');
+    // Taken off the list while this page was not in view? Then what it has stored goes too.
+    takenOff.look();
   }, [closeStream]);
+  // Heard on another tab: the open page lets go of the thread and the box as well. (Unpaired already, it has,
+  // and doing it again would ask again, without end.)
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  useEffect(() => takenOff.tell(() => { if (phaseRef.current !== 'unpaired') unpaired(); }), [unpaired]);
 
   // This device's own record (its name and approver mark) as the status route has it
   // now. Read at load, and again whenever the stream opens (back from the background)
@@ -545,7 +554,7 @@ export function useChat({ active }) {
       const r = await api.pairStatus();
       if (!aliveRef.current) return;
       if (r.state === 'paired') { setPairing(null); load(); return; }
-      setPairing(p => (p ? { ...p, state: r.state } : p));
+      setPairing(p => (p ? { ...p, state: pairingState(r.state) } : p));
       if (r.state === 'pending') pairingRef.current = setTimeout(pollPairing, PAIR_POLL_MS);
     } catch (err) {
       if (!aliveRef.current) return;

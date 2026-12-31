@@ -139,7 +139,7 @@ test('the line goes there and no more: its guards, its place, and what it never 
   // In the block with the message box, over the cards' own place, and never while one of them is there.
   assert.match(chat, /\{open\.on\(turn\) && Boolean\(chat\.status\) && jump === null && at === null && <StillOpen line=\{open\} words=\{words\} [^\n]*\/>\}\n\s*<ClearCards /);
   assert.match(chat, /onShow=\{id => \{ whole\.current = id; setTarget\(id\); \}\}/);
-  assert.match(chat, /const tall = whole\.current === target && el\.offsetHeight > foot\(\) - /);
+  assert.match(chat, /const tall = \(whole\.current === target \|\| el\.querySelector\('\.o-chat-listover'\) !== null\) && el\.offsetHeight > foot\(\) - /);
   assert.match(chat, /if \(tall\) window\.scrollBy\(\{ top: el\.getBoundingClientRect\(\)\.bottom - foot\(\), behavior: 'auto' \}\);/);
   const app = src('orbit/OrbitApp.jsx');
   assert.match(app, /const goWords = \(\) => \{ setWaiting\(s => \(\{ \.\.\.s, start: null, filter: null, open: null, [^\n]*goTry\('needs'\); \};/);

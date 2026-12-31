@@ -1,6 +1,9 @@
 // A small check for text that looks like it carries a credential, for the chat
 // (the lead's replies, jarvis-os-chat-spec.md and the channel review's point 5).
 // Pattern names only ever leave this file: never the match.
+//
+// Cloudflare's (2026-12-31): each starts with words its maker gives it, so a false alarm, which
+// here refuses a reply or hides a line of an alert, is rare. What needs a guess is in the files' list.
 const PATTERNS = [
   ['an Anthropic key', /\bsk-ant-[A-Za-z0-9_-]{20,}/],
   ['an OpenAI-style key', /\bsk-[A-Za-z0-9]{32,}\b/],
@@ -10,7 +13,17 @@ const PATTERNS = [
   ['a private key block', /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/],
   ['a Discord webhook', /discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{20,}/],
   ['a bearer token', /\bBearer\s+[A-Za-z0-9._-]{30,}/],
-  ['a Tailscale key', /\btskey-[a-z]+-[A-Za-z0-9]{10,}/]
+  ['a Tailscale key', /\btskey-[a-z]+-[A-Za-z0-9]{10,}/],
+  // It may follow a line break written out (\n), as in a card's preview.
+  ['a Cloudflare token', /(?:(?<![\w-])|(?<=\\[nrt]))cf(?:ut|at|k|oat|ast)_[\w-]{40}/],
+  // What a connector runs on: base64 of {"a":"…, so it always starts like this. Also right after
+  // a letter or a digit (a colour code, %3D). Then the credentials file and cert.pem in base64.
+  ['a Cloudflare tunnel secret', /eyJ(?:hIjoi|BY2NvdW50VGFn|6b25lSUQi)[A-Za-z0-9]{40}/],
+  // The secret after its own name (TunnelSecret, tunnel_secret): 32 bytes in base64, a slash
+  // perhaps as \/. It must hold a digit and a letter past f, so that most paths and a git id are none.
+  ['a Cloudflare tunnel secret', /tunnel[ _-]?secret[^a-z0-9\n]{1,30}(?=[^\s"']{0,40}\d)(?=[^\s"']{0,40}[g-z])(?:[a-z0-9+/]|\\{1,4}(?:\/|u002[bf])){40}/i],
+  // cert.pem itself: its first line alone, which a note may quote, is none ([ ]: so this line is none).
+  ['a Cloudflare tunnel secret', /-----BEGIN ARGO TUNNEL[ ]TOKEN-----(?:\s|\\[nr]){1,4}[A-Za-z0-9+/]{40}/]
 ];
 
 // The rest of what the lead's own scan knows (jarvis/secrets.py), for the files the page opens
@@ -31,7 +44,14 @@ const FILE_PATTERNS = [
   ['a Discord bot token', /(?<![A-Za-z0-9])[MNO][A-Za-z0-9]{22,31}\.[\w-]{6}\.[\w-]{27}/],
   // The address of ntfy's own guide (docs.ntfy.sh/…) is not a topic's.
   ['an ntfy topic address', /(?<![\w.-])ntfy\.sh\/[\w-]{8}/i],
-  ['a Cloudflare token', /(?<![\w-])cf(?:ut|at|k)_[\w-]{40}/],
+  // Cloudflare's keys from before its prefixes: bare runs, so only after their own name. 40 hex
+  // digits there are a git id ("Cloudflare token: <commit>"), and 40 characters need a digit
+  // and a letter past f. An Access secret and an Origin CA key have a shape of their own.
+  ['an old Cloudflare key', /(?:(?:cloudflare|cf)[ _-]?(?:(?:dns|zone|global|account|analytics|workers)[ _-]?){0,2}(?:api[ _-]?)?(?:token|key)|x-auth-key)[^a-z0-9\n:=]{0,20}[:=][^a-z0-9\n]{0,20}(?:[0-9a-f]{37,39}|[0-9a-f]{41,45}|(?=[\w-]{0,39}\d)(?=[\w-]{0,39}[g-z])[\w-]{40})(?![\w-])/i],
+  ['an old Cloudflare key', /(?:cf|cloudflare)[_-]access[_-]client[_-]secret[^a-z0-9\n:=]{0,20}[:=][^a-z0-9\n]{0,20}[0-9a-f]{64}/i],
+  ['an old Cloudflare key', /(?<![A-Za-z0-9])v1\.0-[0-9a-f]{24}-[0-9a-f]{100}/],
+  // Should Cloudflare change how a connector's token starts: any such run after its name.
+  ['a Cloudflare tunnel secret', /(?:tunnel[_-]?token|service[^a-z0-9\n]{1,20}install)[^a-z0-9\n]{1,20}eyJ[a-z0-9]{40}/i],
   ['a Tailscale key', /(?<![A-Za-z0-9])tskey-[a-z]{1,20}-[A-Za-z0-9]{6,64}-[A-Za-z0-9]{10}/],
   ['an npm token', /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}/],
   ['a Google key', /(?<![A-Za-z0-9])(?:AIza[\w-]{35}|ya29\.[\w-]{20})/],

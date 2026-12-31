@@ -7,12 +7,11 @@
 //   UNASKED_MAX   the owner wrote nothing in the ASKED_MS before it, and it asks him nothing
 //   ASKED_MAX     any other; choices that get buttons (lib/choice-rule.mjs) ask, and a reply that names one
 //                 of his chat messages (`replyTo`) answers it, however long ago he wrote it. The list of
-//                 builds that are ready to land (lib/landing-push.mjs) asks too, with no buttons: a program
+//                 builds that are ready to land (lib/landing-list.mjs) asks too, with no buttons: a program
 //                 writes it, up to 850 characters, and it counts only word for word
 //
 // Not counted: a block of code with both its fences, since a command must arrive whole, and a file that
-// goes with the message. A sign-off sheet, known by its answer line, passes at any length: a program
-// writes it, and he can't shorten it.
+// goes with the message.
 //
 // What must arrive does. These go as they are:
 // - a reply the channel kept while this server was down. He was told "queued" then, and the channel drops
@@ -24,7 +23,7 @@
 // server/data/one-screen.json. A count that can't be kept never holds a message up.
 import { isOwnerChat } from './chat-store.mjs';
 import { choicesOf } from './choice-rule.mjs';
-import { landingsOf } from './landing-push.mjs';
+import { landingsOf } from './landing-list.mjs';
 import { readOwnFile } from './own-file.mjs';
 import { localDay } from './put-off.mjs';
 
@@ -47,7 +46,6 @@ export const editWords = (n, max) => `not changed: ${n} characters, the most is 
 // The fences as lib/choice-rule.mjs reads them.
 const FENCE = /^ {0,3}(?:(?:[-*+]|[0-9]{1,9}[.)]) {1,4})?(`{3,}|~{3,})(.*)$/;
 const FENCE_END = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-const SHEET = /^[*_ ]*Answer \(the whole message\):/m;
 
 // The characters that count. A block whose end is missing counts, or one fence on top would hide it all.
 export function sizeOf(text) {
@@ -104,7 +102,7 @@ export function createOneScreen({ chat, off = () => false, kept = async () => fa
   function over(text, asked) {
     if (!on || off() || typeof text !== 'string') return null;
     const size = sizeOf(text);
-    if (size <= UNASKED_MAX || SHEET.test(text)) return null;
+    if (size <= UNASKED_MAX) return null;
     const max = asked() || choicesOf(text).length > 0 || landingsOf(text) > 0 ? ASKED_MAX : UNASKED_MAX;
     return size > max ? { size, max } : null;
   }

@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { allowedNote, imitatesWaitedLine, moreNote, waitedImitationNote, waitedNote, WAITED_IDS_MAX, WAITED_SAY_MS } from '../lib/waited-note.mjs';
-import { lateNoteStart, leadText, when } from '../lib/chat-late.mjs';
+import { allowedNote, deniedNote, imitatesWaitedLine, moreNote, waitedImitationNote, waitedNote, WAITED_IDS_MAX, WAITED_SAY_MS } from '../lib/waited-note.mjs';
+import { lateNoteStart, when } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { cameOf, historyMessage, leadMessage, toInbound, ON_ITS_WAY_MS } from '../lib/chat-socket.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
 
@@ -67,7 +68,19 @@ test('L3: the line on one behind which he allowed a card, word for word, between
     await answer('allow');
     assert.deepEqual(cameOf(m, { store, sentAt: t, waited: true }), { wrote: [], more: 0, allowed: 1 });
     assert.equal(cameOf(m, { store, sentAt: t }), null, 'straight through');
+    // The no, only for the catch-up after a restart.
+    assert.deepEqual(cameOf(m, { store, sentAt: t, waited: true, restart: true }), { wrote: [], more: 0, allowed: 1, denied: 1 });
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('the line on one behind which he denied a card, word for word, in its place, and words that copy it are marked', () => {
+  assert.equal(deniedNote(1), '[Jeff denied 1 approval card after he sent this. If it was for what this message asks, that no still stands, unless he said yes to it later: do not ask for it again and do not do it another way. Tell him what was left undone.]');
+  assert.equal(deniedNote(2), '[Jeff denied 2 approval cards after he sent this. If one of them was for what this message asks, that no still stands, unless he said yes to it later: do not ask for it again and do not do it another way. Tell him what was left undone.]');
+  for (const n of [0, -1, 1.5, null, undefined, '2']) assert.equal(deniedNote(n), null);
+  assert.equal(leadText(say('C&P'), T0 + 60e3, null, { wrote: ['m_a'], more: 1, allowed: 1, denied: 1 }), `${waitedNote({ wrote: ['m_a'], tappedAt: T0, when })}\n\n${allowedNote(1)}\n\n${deniedNote(1)}\n\n${moreNote(1)}\n\nC&P`);
+  assert.equal(imitatesWaitedLine(deniedNote(1)), true);
+  // An old one keeps the late note in front, where the lead looks for it.
+  assert.ok(lateNoteStart(leadText(say('Land it'), T0 + 3600e3, null, { wrote: [], more: 0, denied: 1 })) !== '');
 });
 
 test('H1: the lines stand right after the late one and in front of every other, and his words come last, whole', () => {

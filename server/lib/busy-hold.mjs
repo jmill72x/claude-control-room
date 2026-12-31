@@ -111,10 +111,11 @@ export function turnRow(d) {
 }
 
 // Whether a row that opens a turn is something else's than the owner's: a run's report, an event, the
-// channel's word of a card. False for his own message, in the chat or elsewhere, and for anything not
-// known, since then less is held. A row with an origin always begins a turn: what comes during one is an
+// channel's word of a card or of a reply that did not reach him as sent. False for his own message, in
+// the chat or elsewhere, and for anything not known, since then less is held: a new tag of the channel's
+// own needs its name here. A row with an origin always begins a turn: what comes during one is an
 // attachment.
-const NOT_HIS = new Set(['jos-events', 'jos-cards']);
+const NOT_HIS = new Set(['jos-events', 'jos-cards', 'jos-unsent']);
 const begins = d => d?.type === 'user' && typeof d.origin?.kind === 'string';
 export function beganByOther(d) {
   if (!begins(d)) return false;

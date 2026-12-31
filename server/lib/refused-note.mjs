@@ -32,7 +32,7 @@ export function askAgainOf(m) {
   return { count: r.count, cards: r.cards, ...(r.count > r.cards.length && time(r.first) ? { first: r.first } : {}) };
 }
 
-// The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null. `when` words a
+// The line in front of one on the lead's side (lib/lead-text.mjs leadText), or null. `when` words a
 // time as the late note does. His text is not after it: the line says it all.
 export function askAgainNote(m, { when = at => new Date(at).toISOString() } = {}) {
   const a = askAgainOf(m);

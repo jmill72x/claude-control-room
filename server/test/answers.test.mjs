@@ -14,7 +14,8 @@ import {
 } from '../lib/answers.mjs';
 import { createAnswersRoutes } from '../lib/answers-routes.mjs';
 import { OPAQUE_ID } from '../lib/opaque-id.mjs';
-import { leadText, lateNote, lateNoteStart, when, STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { lateNote, lateNoteStart, when, STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { leadText } from '../lib/lead-text.mjs';
 import { toInbound, leadMessage } from '../lib/chat-socket.mjs';
 import { fitCatchUp } from '../lib/chat-catchup.mjs';
 import { createChatStore, isMessageId } from '../lib/chat-store.mjs';

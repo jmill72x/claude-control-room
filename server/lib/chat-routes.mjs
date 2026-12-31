@@ -81,6 +81,8 @@ export const HEIC_SAY = Object.freeze({
   failed: 'the Mac could not convert that HEIC photo. Send it as a JPEG or PNG, or from the iPhone',
   many: 'too many HEIC photos to convert for now. Send it as a JPEG or PNG, or try again in 10 minutes'
 });
+// A file the Mac could not write (a full disk, say). Fixed words: the error's own may hold a path. (507.)
+export const NOT_KEPT = 'the Mac could not store that file. Try again in a moment';
 const CONVERSION_WINDOW_MS = 10 * 60e3;
 const DAY_MS = 24 * 3600e3;
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -303,6 +305,14 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   }
   const waitingUploads = id => [...pendingUploads.values()].filter(up => up.deviceId === id).length + (converting.get(id) ?? 0);
   const tooManyWait = () => new HttpError(429, `at most ${PENDING_UPLOADS_MAX} files can wait to be sent; send or wait an hour`);
+  // An upload's file into the store. Its own no has a status and words; any other error is a write that failed.
+  async function keepFile(file) {
+    try { return await store.putAttachment(file); } catch (err) {
+      if (err.status) throw new HttpError(err.status, err.message);
+      console.error('chat: an upload could not be stored', err);
+      throw new HttpError(507, NOT_KEPT);
+    }
+  }
 
   // The login header, when configured, must match (403): it says which tailnet user
   // the proxy saw. Checked on every chat route, the pairing ones first of all, and
@@ -645,7 +655,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // files, an audio upload of this device whose transcript is done
         // (lib/chat-voice.mjs take). The server, not the page, says how long it was and
         // whether the owner changed the text; the lead's copy starts with a note saying
-        // so (lib/chat-late.mjs voiceNote). The audio alone goes without `voice`.
+        // so (lib/lead-text.mjs voiceNote). The audio alone goes without `voice`.
         let voiceMeta = null;
         if (body.voice !== undefined && body.voice !== null) {
           if (!voice) throw new HttpError(400, 'voice notes are off on this server');
@@ -773,8 +783,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           const text = await readRaw(req, PASTE_BYTES_MAX, PASTE_SAY.long);
           const problem = pasteProblem(text);
           if (problem !== null) throw new HttpError(problem.status, problem.say);
-          let p;
-          try { p = await store.putAttachment({ name: PASTED_NAME, type: PASTED_TYPE, data: text, textOnly: true }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
+          const p = await keepFile({ name: PASTED_NAME, type: PASTED_TYPE, data: text, textOnly: true });
           pendingUploads.set(p.id, { attachment: p, at: now(), deviceId: device.id });
           log(`chat: a pasted text of ${p.bytes} bytes came as a file from ${device.name}`);
           return json(res, 200, { id: p.id, name: p.name, type: p.type, bytes: p.bytes });
@@ -793,8 +802,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         const data = heic ? await heicToJpeg(sent, device) : sent;
         const given = url.searchParams.get('name') ?? (sniffed === 'application/pdf' ? 'file.pdf' : audio ? 'voice-note.m4a' : 'photo');
         const name = heic ? `${given.replace(/\.[^.]*$/, '') || 'photo'}.jpg` : given;
-        let a;
-        try { a = await store.putAttachment({ name, type: heic ? 'image/jpeg' : type, data, audio }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
+        const a = await keepFile({ name, type: heic ? 'image/jpeg' : type, data, audio });
         pendingUploads.set(a.id, { attachment: a, at: now(), deviceId: device.id });
         // Its transcript starts now; the page asks GET /api/chat/voice/<id> for it.
         if (audio) voice.enqueue({ id: a.id, path: store.attachmentPath(a.id), deviceId: device.id, device: device.name });

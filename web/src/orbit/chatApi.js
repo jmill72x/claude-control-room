@@ -66,6 +66,16 @@ export const uploadAttachment = (blob, name, signal) =>
   fetch(`/api/chat/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': blob.type, ...(blob.type === PASTED_TYPE ? { 'X-Jos-Paste': '1' } : {}) }, body: blob, signal }).then(answer);
 
 export const attachmentUrl = id => `/api/chat/attachments/${encodeURIComponent(id)}`;
+// The text of a paste he sent, for his clipboard (lib/orbit/paste-chip.js): every character of it, and an
+// error with the status alone.
+export const PASTED_TEXT_MS = 20_000;
+export async function pastedText(id, over = null) {
+  const late = AbortSignal.timeout(PASTED_TEXT_MS);
+  // (`over`: he copied something else. A browser from before AbortSignal.any reads on, and copyPaste drops it.)
+  const res = await fetch(attachmentUrl(id), { cache: 'no-store', signal: over ? AbortSignal.any?.([over, late]) ?? late : late });
+  if (!res.ok) throw new ChatError(res.status, `HTTP ${res.status}`);
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await res.arrayBuffer());
+}
 
 // A voice note's transcript (server/lib/chat-voice.mjs): `{state, text, seconds, problem}`.
 export const voiceStatus = id => get(`/api/chat/voice/${encodeURIComponent(id)}`);

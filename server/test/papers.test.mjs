@@ -140,7 +140,7 @@ test('text shaped like a key: listed by its file name, never opened, and nothing
 // Keys made up here, each put together as the test runs so that no line of this file is one.
 const run = (n, of = 'aB3dE5gH') => of.repeat(Math.ceil(n / of.length)).slice(0, n);
 const FAKES = {
-  'a Cloudflare token': ['cfut_', 'cfat_', 'cfk_'].map(p => p + run(45, 'aB3-d_5')),
+  'a Cloudflare token': ['cfut_', 'cfat_', 'cfk_', 'cfoat_', 'cfast_'].map(p => p + run(45, 'aB3-d_5')),
   'a Discord bot token': [23, 24, 26].map(n => `${'MNO'[n % 3]}${run(n - 1, 'TIzNDU2')}.${run(6, 'Ga-b_9')}.${run(27, 'x-Y_z9')}`),
   'a Discord webhook': ['discord.com/api/v10/webhooks/', 'discordapp.com/api/webhooks/'].map(p => `https://${p}123456789012345678/${run(60)}`),
   'an ntfy topic address': ['https://ntfy.sh/', 'http://ntfy.sh/', 'curl -d hi ntfy.sh/', 'NTFY.sh/'].map(p => `${p}garden-${run(6)}`),
@@ -163,8 +163,8 @@ test('the shapes a file is checked for: each kind alone, in a sentence, a link o
     for (const text of [key, `The key is ${key}, turned off since.`, `\`KEY=${key}\``, `"${key}"`, `| a | ${key} |`, `(${key})`]) assert.deepEqual(fileSecretShapes(text).filter(n => n !== name), [], name);
     assert.deepEqual(fileSecretShapes(`Words "${key}" words`), [name]);
   }
-  // The chat's check is as it was: the kinds added for files are not its.
-  for (const name of ['a Cloudflare token', 'an ntfy topic address', 'a signed web token', 'a Google key']) assert.deepEqual(secretShapes(FAKES[name][0]), []);
+  // The chat's check is shorter: these kinds are the files' alone (Cloudflare's: tunnel-secret.test.mjs).
+  for (const name of ['an ntfy topic address', 'a signed web token', 'a Google key']) assert.deepEqual(secretShapes(FAKES[name][0]), []);
   assert.deepEqual(secretShapes(`sk-proj-${run(40, 'aB-3')}`), []);
 });
 

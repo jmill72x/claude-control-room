@@ -7,7 +7,7 @@
 // - The upload route takes text from the page for this and nothing else: marked as a paste by a header no
 //   form can send, under the size here, kept as plain text whatever its first bytes look like, under one
 //   name of the server's, and served as a download, never drawn.
-// - The lead reads a line of the server's in front of the message (pastedNote, by lib/chat-late.mjs).
+// - The lead reads a line of the server's in front of the message (pastedNote, by lib/lead-text.mjs).
 //
 // A pasted text is known by its name and type together. No other door gives that name to a text file: a
 // Shortcut's have names of their own (lib/shortcut-routes.mjs), and a photo or a PDF has another type.

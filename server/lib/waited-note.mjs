@@ -1,10 +1,12 @@
 // The server's lines in front of a message of the owner's that reached the lead some time after its tap
 // (lib/busy-hold.mjs holds one until the lead's turn ends; a stream that was away replays one). Part of
-// leadText (lib/chat-late.mjs), so on the inbound stream and in the restart catch-up; never on the page.
+// leadText (startNotes, lib/chat-late.mjs), so on the inbound stream and in the restart catch-up; never on the page.
 //
 // - waitedNote: the lead wrote to him, or edited a message, after the tap. He had not seen that, and a
 //   bare "C&P" would read as the answer to the newest ask, so the line says what it can't be about.
 // - allowedNote: he allowed an approval card after the tap (an Allow goes past an OK that waits).
+// - deniedNote: he denied one after the tap. In the catch-up after a restart alone: the session that heard the
+//   no may be gone, and the request would come back as one that nobody has answered.
 // - moreNote: more of his messages go right behind this one. The next one may take it back, and it may
 //   reach the lead in the middle of the step this one begins.
 //
@@ -31,12 +33,20 @@ export function waitedNote({ wrote = [], ms = 0, tappedAt, when }) {
 
 // `allowed`: how many approval cards he allowed after the tap. The lead has had those answers already, unless a
 // card ended by itself in that moment, and a bare "C&P" behind one reads as a fresh one.
-// (Another program finds this line by its first sentence and its last bracket: jarvis, cp_answer.py. So the first
-// sentence stays as it is, and there is no other square bracket in it.)
+// (Another program reads this line word for word: change CARD_LINE in jarvis/cp_answer.py too. There is no other
+// square bracket in it.)
 export function allowedNote(allowed) {
   if (!Number.isSafeInteger(allowed) || allowed < 1) return null;
   const [cards, done, them] = allowed === 1 ? ['1 approval card', 'You have that answer, or the card ended by itself', 'it'] : [`${allowed} approval cards`, 'You have those answers, or a card ended by itself', 'them'];
   return `[Jeff allowed ${cards} after he sent this. ${done}; either way this is no second OK for ${them}. If it approves anything, that covers only what you had asked him before he sent it. A no, a stop or a limit in this message still counts.]`;
+}
+
+// `denied`: how many approval cards he denied after the tap. Which request each was for is not known here, nor
+// whether he said yes to the same thing after it, on another card or in words, so the line leaves room for that.
+export function deniedNote(denied) {
+  if (!Number.isSafeInteger(denied) || denied < 1) return null;
+  const [cards, was] = denied === 1 ? ['1 approval card', 'it was'] : [`${denied} approval cards`, 'one of them was'];
+  return `[Jeff denied ${cards} after he sent this. If ${was} for what this message asks, that no still stands, unless he said yes to it later: do not ask for it again and do not do it another way. Tell him what was left undone.]`;
 }
 
 // `more`: how many of his messages follow this one right away. They are on file already, so the

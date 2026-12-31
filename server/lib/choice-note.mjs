@@ -32,7 +32,7 @@ export function choiceOf(m) {
   return { message: r.id, sentAt: r.sentAt, letter: r.letter, shown: r.shown };
 }
 
-// The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null. His text is not
+// The line in front of one on the lead's side (lib/lead-text.mjs leadText), or null. His text is not
 // after it: the line says it all. `when` words a time, as the late note's own.
 export function choiceNote(m, { when = at => new Date(at).toISOString() } = {}) {
   const c = choiceOf(m);
