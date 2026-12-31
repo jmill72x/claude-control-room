@@ -38,7 +38,7 @@ import { askAgainNote } from './refused-note.mjs';
 import { hourNote } from './coming-note.mjs';
 import { readyImitationNote, readyNote } from './ready-note.mjs';
 import { choiceImitationNote, choiceNote } from './choice-note.mjs';
-import { moreNote, waitedImitationNote, waitedNote } from './waited-note.mjs';
+import { allowedNote, moreNote, waitedImitationNote, waitedNote } from './waited-note.mjs';
 import { pastedImitationNote, pastedNote } from './pasted-text.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
@@ -274,9 +274,9 @@ export function tappedAtOf(m) {
 // A tap on a choice under the lead's newest message (lib/choice-note.mjs, "Answer here") is choiceNote
 // alone too: which message, which letter, and that it is no OK for a step that needs his own words.
 //
-// `came` ({ wrote, more }, lib/chat-socket.mjs, cameOf) is given for one that was some time on its way:
-// what the lead wrote to him since its tap (or, when nothing, how long it waited), and how many of his
-// follow it right away. Its lines
+// `came` ({ wrote, more, allowed }, lib/chat-socket.mjs, cameOf) is given for one that was some time on its
+// way: what the lead wrote to him since its tap (or, when nothing, how long it waited), how many approval
+// cards he allowed since, and how many of his follow it right away. Its lines
 // (lib/waited-note.mjs) stand right after the late note, in front of everything that could be read as
 // an answer, with an imitation note of their own.
 //
@@ -288,7 +288,7 @@ export function leadText(m, sentAt = m?.at, standing = null, came = null) {
   const notes = [];
   if (composedAt !== null) notes.push(lateNote(composedAt, at));
   const ms = came === null || composedAt !== null ? 0 : sentAt - tappedAtOf(m);
-  const waited = [waitedNote({ wrote: came?.wrote, ms, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }), moreNote(came?.more)].filter(Boolean);
+  const waited = [waitedNote({ wrote: came?.wrote, ms, tappedAt: tappedAtOf(m), when: t => when(t, sentAt) }), allowedNote(came?.allowed), moreNote(came?.more)].filter(Boolean);
   notes.push(...waited);
   const answer = answerNote(m, { when: t => when(t, at), tappedAt: tappedAtOf(m) });
   if (answer) notes.push(answer);

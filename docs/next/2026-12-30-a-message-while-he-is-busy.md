@@ -19,16 +19,16 @@ Claude Code hands a channel message that comes during a running turn to the sess
 - **Behind another OK it is looked at more closely.** Then a line in it may take back what is being done. So what says which ("b" after "a", "C&P the ferns" after "C&P all"), speaks of a C&P, has a line that begins like a take-back, or comes with a photo goes at once.
 - **The words decide only when a message goes, never whether it approves anything.**
 - **The new page says that it knows of the wait** (`holds=1` on its stream). While any page without that is open, the wait is 100 seconds, since a page from before calls a message stuck after two minutes and offers to restart Jarvis. It goes by the open pages and not by the one that sent the message, because an old page on the other device shows that banner too.
-- **Nothing overtakes a held message.** The channel drops a line whose number is at or below the last one it had, so a card's answer sent past a held message would have lost that message. What never waits lets the held ones go first, right then.
+- **Nothing overtakes a held message, but an Allow** (since the same evening: [an Allow leaves it waiting](2026-12-30-an-allow-leaves-the-ok-waiting.md)). The channel drops a line whose number is at or below the last one it had, so anything else that never waits lets the held ones go first, right then.
 - **In doubt, it goes.** No file, a link, two files that could be his, a look that takes over a second, a clock set back: at once, as before. The log says so after five minutes of it.
 - **The hooks can only end a wait sooner.** Their Stop counts when it is a second or more after the last prompt in the file, since the next turn may have begun by then.
 - **What Jarvis wrote before a message reached him is no answer to it.** `readAfter` is the thread's last number when it was handed over, held or replayed. The page hears it in that moment, before the tick.
 
-**What still arrives in the middle of a step:** in a turn of his own, all but a plain OK, so also a C&P with a limit or a question mark in its own sentence, and a yes or a letter with other words; for twenty minutes after any message of his, the same in any turn; for twenty minutes after an OK, one that may change it; an OK in a turn of more than four minutes, or 100 seconds with an older page open; one let go by a card's answer, a stop or an event; the second and later of several that go together; the first minute after Jarvis or the server starts; a next turn that begins later than a quarter of a second after an end.
+**What still arrives in the middle of a step:** in a turn of his own, all but a plain OK, so also a C&P with a limit or a question mark in its own sentence, and a yes or a letter with other words; for twenty minutes after any message of his, the same in any turn; for twenty minutes after an OK, one that may change it; an OK in a turn of more than four minutes, or 100 seconds with an older page open; one let go by a Deny, a stop or an event; the second and later of several that go together; the first minute after Jarvis or the server starts; a next turn that begins later than a quarter of a second after an end.
 
 **Next**
 
-- After two weeks read `node server/handed-over.mjs`. The aim is an OK that counts the first time: under one in twenty in the `mid` part of "OKs: own/mid". If "had waited its longest" leads the reasons, the limit is what to talk about; if "let go for a stop, a card or an event" does, the channel would have to take lines out of order.
+- After two weeks read `node server/handed-over.mjs`. The aim is an OK that counts the first time: under one in twenty in the `mid` part of "OKs: own/mid". If "had waited its longest" leads the reasons, the limit is what to talk about; if "let go for a stop, a card or an event" does, an event may go past an OK the way an Allow does.
 
 **Known and left**
 

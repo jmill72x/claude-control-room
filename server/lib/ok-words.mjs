@@ -2,7 +2,7 @@
 // (lib/busy-hold.mjs). THESE WORDS NEVER DECIDE WHETHER ANYTHING IS APPROVED. The lead reads the message
 // itself, by his own rules, whatever is found here; no other file may ask this one.
 //
-// Three questions, each answered so that what is unsure goes at once, as it did before anything was held:
+// Four questions, each answered so that what is unsure goes at once, as it did before anything was held:
 //
 // - isPlainOk: may it wait for the end of a turn that his own message began? With a C&P: yes, when no
 //   sentence that holds one has a limiting word or a question mark. What its other lines say, and how
@@ -12,6 +12,8 @@
 //   acting on by now? Then it must not wait behind that one.
 // - mayBeOk: is this one that such a message might change? One word that could be an OK is enough. (That a
 //   message with no OK in it goes at once behind anything of his asks no words: lib/busy-hold.mjs.)
+// - setsLimit: might any line of it take something back or set a limit ("C&P. Don't publish the ferns")?
+//   Then an Allow does not leave it waiting: the lead goes on with the step, and must see the limit.
 export const PLAIN_OK_MAX = 60;
 
 const plain = text => text.normalize('NFKC').toLowerCase().replace(/[\u2018\u2019]/g, '\'');
@@ -93,6 +95,15 @@ export function mayChangeOne(m) {
   if ((m.attachments ?? []).some(a => typeof a?.type !== 'string' || !a.type.startsWith('audio/'))) return true;
   return all.some(s => begins(s) || (holdsCp(s) ? changes(s) : UNDOES.test(s) || (HOLDS_BACK.test(s) && LANDING.test(s))));
 }
+
+// ---- behind an Allow ----
+
+// Words that may take back or limit, wherever they stand in a line. Wide on purpose: one too many only
+// means that the message goes when it went before.
+const MAY_LIMIT = word('\\p{L}+n\'t|cannot|cant|wont|shouldnt|nothing|none|neither|nor|avoid|exclud\\p{L}+|drop|forget|scratch|never ?mind|actually|rather|yet|sorry');
+const NO_HAND = /[\u{1F44E}\u274C\u{1F6D1}\u270B]/u;
+// Asked of a message that isPlainOk is true of. What only says which ("C&P 2") is no limit.
+export const setsLimit = m => sentences(m.text).some(s => LIMITED.test(s) || begins(s) || UNDOES.test(s) || HOLDS_BACK.test(s) || MAY_LIMIT.test(s) || NO_HAND.test(s));
 
 const MAYBE = /(?<![\p{L}\p{N}])(?:yes|yep|yeah|yup|ok|okay|sure|approved?|land|merge|ship|go ahead|go for it|do (?:it|that|both|all))(?![\p{L}\p{N}])|\u{1F44D}|\u{1F44C}|\u2705/u;
 const NUMBERS = /^[\s\d,.&#]*\d[\s\d,.&#]*(?:and[\s\d,.&#]+)*$/;

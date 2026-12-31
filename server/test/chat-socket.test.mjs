@@ -124,7 +124,7 @@ test('replay sends every queued message after the cursor, past one page of 100, 
 });
 
 test('no live message falls between the replay and the subscription, and none comes twice', async () => {
-  // A store whose list(), on its first call, plays two live events through whoever
+  // A store whose afterLine(), on its first call, plays two live events through whoever
   // has subscribed by then: one the replay will also list (must come once) and one
   // past the store's end (must come after the replay, not lost and not early).
   let listener = null;
@@ -133,10 +133,10 @@ test('no live message falls between the replay and the subscription, and none co
   const wrap = store => new Proxy(store, {
     get(target, prop) {
       if (prop === 'subscribe') return fn => { listener = fn; const off = target.subscribe(fn); return () => { listener = null; off(); }; };
-      if (prop === 'list') {
-        return opts => {
-          const out = target.list(opts);
-          if (!fired && opts?.after !== undefined) {
+      if (prop === 'afterLine') {
+        return (n, limit) => {
+          const out = target.afterLine(n, limit);
+          if (!fired) {
             fired = true;
             const overlap = target.list({ after: 150, limit: 1 })[0];
             // At the store's clock: a message from 1970 would be sent marked late (board dacb4f5d).

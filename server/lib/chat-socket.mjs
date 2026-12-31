@@ -52,7 +52,7 @@
 // Errors are `{error}` with fixed words: never the text of a message.
 import { json, readBody, HttpError } from '../routes.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { publicMessage, isOwnerChat, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
+import { publicMessage, lineOf, isOwnerChat, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
 import { cardLimit, readRefusal } from './refused-cards.mjs';
 import { awayLimit } from './night-card.mjs';
@@ -141,7 +141,8 @@ export const historyMessage = m => leadMessage(m);
 
 // What the lead's copy of an owner's message says of its way to him (leadText's `came`; Ultron's H1 and
 // H2 on the busy hold, 2026-12-30): the lead's messages written or edited since its tap, which the owner
-// had not seen, and how many of his own follow it right away. The first is for one that was some time on
+// had not seen, how many approval cards he allowed since then, and how many of his own follow it right
+// away. The first two are for one that was some time on
 // its way: held until the lead's turn ended, replayed, in the catch-up, or this long on the network. On a
 // message that came straight through nothing is said, since the tap is by the device's clock. One that took
 // WAITED_SAY_MS says at least that (waitedNote).
@@ -149,8 +150,10 @@ export const ON_ITS_WAY_MS = 5e3;
 export function cameOf(m, { store, sentAt, waited = false, more = 0 }) {
   if (!isOwnerChat(m)) return null;
   const tap = tappedAtOf(m);
-  const wrote = waited || sentAt - tap >= ON_ITS_WAY_MS ? store.leadWroteSince?.(tap) ?? [] : [];
-  return wrote.length > 0 || more > 0 || sentAt - tap >= WAITED_SAY_MS ? { wrote, more } : null;
+  const slow = waited || sentAt - tap >= ON_ITS_WAY_MS;
+  const wrote = slow ? store.leadWroteSince?.(tap) ?? [] : [];
+  const allowed = slow ? (store.ownerDidSince?.(tap) ?? []).filter(x => x.kind === 'verdict' && x.meta?.behavior === 'allow').length : 0;
+  return wrote.length > 0 || allowed > 0 || more > 0 || sentAt - tap >= WAITED_SAY_MS ? { wrote, more, ...(allowed > 0 ? { allowed } : {}) } : null;
 }
 
 // The owner's chat messages in `list` whose arrival is after `sentAt`: the server's clock
@@ -201,14 +204,14 @@ export function toInbound(m, { eventOk = () => false, stopOk = () => false, sent
   // An old message read as new misleads the lead: a late one is never a go.
   if (m.from === 'jeff' && m.kind === 'chat') {
     const { at, composedAt } = leadTimes(m, sentAt ?? m.at);
-    return { type: 'message', seq: m.seq, id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at, standing, came), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
+    return { type: 'message', seq: lineOf(m), id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at, standing, came), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
   }
   // A verdict only from the owner's side and naming its request (L8): the store makes
   // them from a device's tap alone, and anything else in the store is never one.
   if (m.kind === 'verdict') {
     const behavior = m.meta?.behavior;
     if (m.from !== 'jeff' || typeof m.meta?.requestId !== 'string' || (behavior !== 'allow' && behavior !== 'deny')) return null;
-    return { type: 'verdict', seq: m.seq, requestId: m.meta.requestId, behavior, answeredAt: Number.isSafeInteger(m.meta.answeredAt) ? m.meta.answeredAt : null, device: m.device ?? null };
+    return { type: 'verdict', seq: lineOf(m), requestId: m.meta.requestId, behavior, answeredAt: Number.isSafeInteger(m.meta.answeredAt) ? m.meta.answeredAt : null, device: m.device ?? null };
   }
   return null;
 }
@@ -271,6 +274,8 @@ export function createSocketRouter({
   clearTimer = t => clearTimeout(t)
 }) {
   const eventOk = m => Boolean(events?.deliverable(m, now()));
+  // An Allow goes past an OK that waits: the store hands their line numbers round as it writes the Allow.
+  if (busy?.staysBehind) store.setStaysBehind(m => busy.staysBehind(m));
   // { pid, version, startedAt, helloAt, lastHeartbeatAt, token, sentSeq, streamClosedAt, events, stops, bundleSent }
   // sentSeq: how far this session's inbound streams have gone (every seq up to it was
   // written to one, or lay at or below the `after` the channel asked from), the most
@@ -591,9 +596,9 @@ export function createSocketRouter({
         let toldBehind = false;
         // (`waited`, `more`: lib/busy-hold.mjs, for one of his that was held until now. All that a
         // replay finds goes in one go.)
-        const deliver = (m, { waited = catchingUp, more = catchingUp ? store.ownerAfter?.(m.seq) ?? 0 : 0 } = {}) => {
-          if (m.seq <= done) return true;
-          done = m.seq;
+        const deliver = (m, { waited = catchingUp, more = catchingUp ? store.ownerAfter?.(lineOf(m)) ?? 0 : 0 } = {}) => {
+          if (lineOf(m) <= done) return true;
+          done = lineOf(m);
           const sentAt = now();
           const came = busy ? cameOf(m, { store, sentAt, waited, more }) : null;
           if (busy) store.noteHanded?.(m.id);
@@ -643,7 +648,7 @@ export function createSocketRouter({
         // The whole backlog, a page at a time, until the store has nothing after it,
         // waiting for 'drain' whenever the buffer fills.
         for (;;) {
-          const page = store.list({ after: done, limit: REPLAY_PAGE });
+          const page = store.afterLine(done, REPLAY_PAGE);
           if (page.length === 0) break;
           for (const m of page) {
             if (closed) return undefined;
@@ -690,9 +695,10 @@ export function createSocketRouter({
         // Ultron's 12-15 M1 and L2), and the left-out note goes after it (withLeftOut).
         const at = now();
         const list = store.unanswered();
-        const behind = clockBehind(list.filter(m => m.seq <= store.deliveredSeq), at);
+        const behind = clockBehind(list.filter(m => lineOf(m) <= store.deliveredSeq), at);
         if (behind.count) log(clockBehindLine('the restart catch-up', behind));
-        return json(res, 200, fitCatchUp(list.map(m => leadMessage(m, at, standing, busy ? cameOf(m, { store, sentAt: at, waited: true }) : null)), { upTo: store.deliveredSeq }));
+        // Numbered by its line, as the cursor is: the channel leaves out what lies behind that too.
+        return json(res, 200, fitCatchUp(list.map(m => leadMessage({ ...m, seq: lineOf(m) }, at, standing, busy ? cameOf(m, { store, sentAt: at, waited: true }) : null)), { upTo: store.deliveredSeq }));
       }
       if (req.method === 'POST' && path === '/v1/reply') {
         const body = await readBody(req, REPLY_BODY_MAX);

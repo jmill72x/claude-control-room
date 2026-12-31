@@ -13,8 +13,9 @@ import {
   createBusyHold, createTurnReader, handedRow, isTypedStop, turnRow,
   beganByOther, BUSY_HOLD_KILL_FILE, HANDED_MS, HOLD_MAX_MS, HOLD_ON, HOOK_SLACK_MS, LATELY_MS, LOOK_LIMIT_MS, LOOK_MS, OLD_PAGE_MAX_MS, SETTLE_MS, SHOW_MS, TAILS, UNKNOWN_SAY_MS
 } from '../lib/busy-hold.mjs';
-import { isPlainOk, mayBeOk, mayChangeOne } from '../lib/ok-words.mjs';
-import { createChatStore } from '../lib/chat-store.mjs';
+import { isPlainOk, mayBeOk, mayChangeOne, setsLimit } from '../lib/ok-words.mjs';
+import { allowedNote } from '../lib/waited-note.mjs';
+import { createChatStore, lineOf } from '../lib/chat-store.mjs';
 import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { STALE_SEND_MS } from '../lib/chat-late.mjs';
 import { createLeadTurn } from '../lib/lead-turn.mjs';
@@ -981,6 +982,107 @@ test('a card\'s answer, a stop by Face ID and an event never wait, and nothing o
   }
 });
 
+// What the store does with the answer to a card (lib/chat-store.mjs, append), for the rig: the numbers of
+// the ones that stay behind it are handed round, so that its line has the lowest.
+const answers = (c, id, behavior) => {
+  const m = c.msg(id, { kind: 'verdict', meta: { behavior } });
+  const order = [m, ...c.hold.staysBehind(m)], numbers = order.map(lineOf).sort((a, b) => a - b);
+  order.forEach((x, i) => { x.line = numbers[i]; });
+  c.line.push(m);
+};
+
+test('an Allow leaves the plain OKs waiting, each for a turn of its own; a Deny is a no and takes them along', async () => {
+  const c = rig({ other: false });
+  await c.ok('one');
+  c.line.push(c.msg('reply', { from: 'jarvis' }));
+  await c.ok('two', 'C&P');
+  await c.pass(2000);
+  answers(c, 'allow', 'allow');
+  assert.deepEqual(c.ids(), ['allow', 'reply'], 'in that very moment');
+  assert.deepEqual(c.hold.held(), ['one', 'two']);
+  answers(c, 'again', 'allow');
+  assert.deepEqual(c.ids(), ['allow', 'reply', 'again'], 'a second card in the same step');
+  c.over();
+  await c.pass(SETTLE_MS + LOOK_MS);
+  assert.deepEqual(c.ids(), ['allow', 'reply', 'again', 'one']);
+  c.over();
+  await c.pass(HANDED_MS + LOOK_MS);
+  assert.deepEqual(c.why, [['one', 'turnEnd'], ['two', 'turnEnd']]);
+
+  const d = rig({ other: false });
+  await d.ok('one');
+  await d.pass(2000);
+  answers(d, 'deny', 'deny');
+  assert.deepEqual(d.ids(), ['one', 'deny']);
+  assert.deepEqual(d.why, [['one', 'passed']]);
+});
+
+test('an Allow keeps no take-back and nothing past its time: what is no plain OK goes in front of it with all before it, and the four minutes run from the tap', async () => {
+  const c = rig();
+  await c.ok('one');
+  await c.say('back', { text: 'the garden gate' });
+  await c.ok('two');
+  await c.pass(1000);
+  assert.deepEqual(c.ids(), []);
+  answers(c, 'allow', 'allow');
+  assert.deepEqual(c.ids(), ['one', 'back', 'allow']);
+  assert.deepEqual(c.hold.held(), ['two']);
+  await c.say('no', { text: 'no, leave it' });
+  assert.deepEqual(c.ids(), ['one', 'back', 'allow', 'two', 'no'], 'a take-back after it goes at once, the OK first');
+  assert.equal(c.more.two, 1, 'and the OK says that more follows');
+
+  const d = rig({ other: false });
+  await d.ok('one');
+  await d.pass(HOLD_MAX_MS - 1000);
+  answers(d, 'allow', 'allow');
+  await d.pass(999);
+  assert.deepEqual(d.ids(), ['allow']);
+  await d.pass(1);
+  assert.deepEqual(d.ids(), ['allow', 'one']);
+  assert.deepEqual(d.why, [['one', 'limit']]);
+});
+
+test('M1: an OK with a limit or a take-back in any line or sentence goes with the Allow, as before; one that only says which stays', async () => {
+  const goes = [
+    'C&P. Don\'t publish the ferns', 'C&P\nleave the ferns', 'Not the ferns.\nC&P', 'No ferns today. C&P', 'C&P. Don\u2019t publish the ferns', 'C&P\n\nThe gate is fine. Only that one', 'C&P. The ferns shouldn\'t go out',
+    'C&P\nI changed my mind on the ferns', 'C&P. We can drop the ferns', 'C&P\nEverything before the ferns', 'C&P. Please avoid the ferns', 'C&P\nthe ferns \u{1F44E}', 'The ferns can\'t land yet\nC&P', 'C&P\nThat was great, undo the ferns', 'C&P\nCan you undo the ferns', 'There is no way I can carry it. C&P'
+  ];
+  const stays = ['C&P', 'C&P all', 'C&P 2', 'C and P', 'C&P everything, thanks', 'The gate is painted.\nC&P', 'C&P\nHow are the ferns?', 'C&P everything\nHave you seen https://example.test/a?b=not', 'yes', 'b', 'go ahead'];
+  for (const [list, limits] of [[goes, true], [stays, false]]) for (const text of list) {
+    assert.deepEqual([isPlainOk({ text }), setsLimit({ text })], [true, limits], text);
+    const c = rig({ other: false });
+    await c.ok('one', text);
+    await c.pass(2000);
+    assert.deepEqual(c.ids(), [], 'it waits, as before');
+    answers(c, 'allow', 'allow');
+    assert.deepEqual(c.ids(), limits ? ['one', 'allow'] : ['allow'], text);
+  }
+  // It takes a clean one in front of it along; one behind it stays.
+  const c = rig({ other: false });
+  await c.ok('one');
+  await c.ok('limit', 'C&P. We can drop the ferns');
+  await c.ok('two');
+  await c.pass(2000);
+  assert.deepEqual(c.ids(), []);
+  answers(c, 'allow', 'allow');
+  assert.deepEqual(c.ids(), ['one', 'limit', 'allow']);
+  assert.deepEqual(c.hold.held(), ['two']);
+});
+
+test('nothing stays behind an Allow with the hold off, no stream, or no OK waiting; nor behind anything else', async () => {
+  const allow = { kind: 'verdict', meta: { behavior: 'allow' } };
+  const c = rig();
+  assert.deepEqual(c.hold.staysBehind(allow), []);
+  await c.ok('one');
+  assert.deepEqual(c.hold.staysBehind(allow).map(m => m.id), ['one']);
+  for (const m of [{ kind: 'verdict', meta: { behavior: 'deny' } }, { kind: 'verdict', meta: null }, { kind: 'stop' }, { kind: 'event' }, { kind: 'chat', meta: { behavior: 'allow' } }, null]) assert.deepEqual(c.hold.staysBehind(m), [], JSON.stringify(m));
+  c.off = true;
+  assert.deepEqual(c.hold.staysBehind(allow), []);
+  c.off = false;
+  c.line.stop();
+  assert.deepEqual(c.hold.staysBehind(allow), []);
+});
+
 test('what has no line of its own moves nobody, and keeps its place', async () => {
   const c = rig();
   await c.say('a');
@@ -1222,6 +1324,138 @@ test('over the socket: no ack passes a message that waits, and a card\'s answer 
     assert.deepEqual(s.taken.map(l => l.type), ['message', 'verdict']);
     assert.deepEqual(w.sent, [['the garden gate', 'passed']]);
   } finally { await w.done(); }
+});
+
+// A card of the step's, answered on a device.
+const opens = (w, requestId) => w.store.openPermission({ requestId, tool: 'Bash', description: 'water the ferns', inputPreview: '{}', relayedAt: Date.now() });
+const card = async (w, requestId, behavior, open = false) => {
+  if (!open) await opens(w, requestId);
+  assert.equal((await w.store.answerPermission(requestId, behavior, 'a tablet')).ok, true);
+  return w.store.list({ after: w.store.seq - 1 })[0];
+};
+
+test('over the socket, as on 12-30: a C&P right behind the message that began the step, then a card allowed in it. The Allow is there at once, the C&P begins the next turn', async () => {
+  const w = await world({ rows: [channelTurn(Date.now(), 'm_first'), uses(Date.now())] });
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const m = await w.jeff('C&P');
+    await until(() => w.router.held().length === 1, 'it waits');
+    const allow = await card(w, 'abcde', 'allow');
+    await until(() => s.taken.length === 1, 'the answer to the card');
+    assert.deepEqual([s.taken[0].type, s.taken[0].behavior, s.taken[0].requestId], ['verdict', 'allow', 'abcde']);
+    await w.ack(s.taken[0].seq);
+    assert.equal(w.store.get(m.id).state, 'queued', 'the ack of the answer does not stand for the message');
+    assert.equal(w.store.requestStates().find(r => r.requestId === 'abcde').missed, true, 'the answer is known to be acked (this channel said no relay mode)');
+    await w.write([result(Date.now())]);
+    await rest(400);
+    assert.equal(s.lines.length, 1);
+    assert.deepEqual(w.router.held(), [m.id]);
+    await w.write([answer(Date.now()), turnOver(Date.now())]);
+    await until(() => s.taken.length === 2, 'the C&P');
+    assert.deepEqual([s.taken[1].id, s.taken[1].text], [m.id, `${allowedNote(1)}\n\nC&P`]);
+    assert.ok(s.taken[1].seq > s.taken[0].seq, 'or the channel would drop it');
+    assert.deepEqual(w.sent, [['C&P', 'turnEnd']]);
+    await w.ack(s.taken[1].seq);
+    assert.equal(w.store.get(m.id).state, 'delivered');
+    assert.equal(w.store.deliveredSeq, w.store.seq);
+    // The thread and the page know nothing of it: the numbers there are as they were, with no gap.
+    assert.ok(m.seq < allow.seq);
+    assert.deepEqual(w.store.list({ limit: 100 }).map(x => x.seq), [1, 2, 3]);
+    const next = await w.jeff('and the pond');
+    await until(() => s.taken.length === 3, 'the next one');
+    assert.equal(s.taken[2].seq, next.seq);
+  } finally { await w.done(); }
+});
+
+test('L3, over the socket: what the lead writes between the Allow and the OK is named in front of the OK, and so is the Allow', async () => {
+  const w = await world({ rows: [channelTurn(Date.now(), 'm_first'), uses(Date.now())] });
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    const m = await w.jeff('C&P');
+    await until(() => w.router.held().length === 1, 'it waits');
+    await card(w, 'abcde', 'allow');
+    const reply = await w.store.append({ from: 'jarvis', text: 'the ferns are in. Shall I land the gate?' });
+    await w.write([answer(Date.now()), turnOver(Date.now())]);
+    await until(() => s.taken.length === 2, 'the C&P');
+    const [sent, allowed, words] = s.taken[1].text.split('\n\n');
+    assert.ok(sent.startsWith('[Sent ') && sent.includes(`before 1 of your messages to Jeff (${reply.id}) was written`), sent);
+    assert.deepEqual([allowed, words], [allowedNote(1), 'C&P']);
+    assert.equal((await w.call({ path: '/v1/history' })).json.messages.find(x => x.id === m.id).text, 'C&P', 'the history has his words alone');
+  } finally { await w.done(); }
+});
+
+test('over the socket: a Deny takes the C&P that waits along, in front of it, as before', async () => {
+  const w = await world({ rows: [channelTurn(Date.now(), 'm_first'), uses(Date.now())] });
+  try {
+    await w.hello();
+    const s = await w.listen(0);
+    await w.jeff('C&P');
+    await until(() => w.router.held().length === 1, 'it waits');
+    await card(w, 'abcde', 'deny');
+    await until(() => s.taken.length === 2, 'both');
+    assert.deepEqual(s.taken.map(l => l.type), ['message', 'verdict']);
+    assert.deepEqual(w.sent, [['C&P', 'passed']]);
+  } finally { await w.done(); }
+});
+
+test('an OK that an Allow went past is not lost: not by a stream that opens again, nor by a server that starts again, nor by a new channel\'s catch-up', async () => {
+  for (const how of ['stream', 'server', 'channel']) for (const acked of [true, false]) {
+    const w = await world({ rows: [channelTurn(Date.now(), 'm_first'), uses(Date.now())] });
+    const name = `${how}, ${acked ? 'acked' : 'not acked'}`;
+    try {
+      await w.hello();
+      const s = await w.listen(0);
+      // The card is open already as he sends it, so nothing of the lead's comes behind it.
+      await opens(w, 'abcde');
+      const m = await w.jeff('C&P');
+      await until(() => w.router.held().length === 1, 'it waits');
+      await card(w, 'abcde', 'allow', true);
+      await until(() => s.taken.length === 1, 'the answer');
+      if (acked) await w.ack(s.taken[0].seq);
+      let last = s.last;
+      if (how !== 'stream') {
+        const store = createChatStore({ dir: join(w.dir, 'chat') });
+        await store.load();
+        assert.deepEqual(store.list({ limit: 100 }).map(x => [x.seq, x.kind]), [[1, 'permission'], [2, 'chat'], [3, 'verdict']], name);
+        w.store = store;
+        w.token = null;
+        w.make();
+        const hello = await w.hello(how === 'channel' ? 200 : 100);
+        if (how === 'channel') last = hello.cursor;
+        assert.equal(hello.cursor, acked ? s.last : 0, name);
+        // The channel leaves out of the catch-up what lies behind its cursor, by this number.
+        const { json } = await w.call({ path: '/v1/unanswered' });
+        assert.deepEqual(json.messages.filter(x => x.seq <= hello.cursor), [], name);
+      }
+      const again = await w.listen(Math.max(last, w.store.deliveredSeq));
+      await until(() => again.taken.some(l => l.id === m.id), `${name}: the C&P`);
+      assert.equal(again.taken.filter(l => l.id === m.id).length, 1, name);
+      // A new channel that had no ack of either gets both, the answer first.
+      assert.deepEqual(again.taken.map(l => l.type), how === 'channel' && !acked ? ['verdict', 'message'] : ['message'], name);
+      await w.ack(again.last);
+      assert.equal(w.store.get(m.id).state, 'delivered', name);
+    } finally { await w.done(); }
+  }
+});
+
+test('an OK that goes while an Allow is being written keeps its number, and the Allow comes after it, also for a server that starts then', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'busy-race-'));
+  const store = createChatStore({ dir });
+  try {
+    await store.load();
+    const m = await store.append({ from: 'jeff', text: 'C&P', state: 'queued' });
+    let asked = 0;
+    store.setStaysBehind(() => (asked++ === 0 ? [m] : []));
+    const allow = await store.append({ from: 'jeff', kind: 'verdict', text: 'allow', device: 'a tablet', meta: { requestId: 'abcde', behavior: 'allow', answeredAt: Date.now() } });
+    const again = createChatStore({ dir });
+    await again.load();
+    for (const s of [store, again]) assert.deepEqual(s.afterLine(0, 10).map(x => [x.id, lineOf(x)]), [[m.id, 1], [allow.id, 2]]);
+    // One that can't be asked keeps nothing.
+    store.setStaysBehind(() => { throw new Error('no'); });
+    assert.equal(lineOf(await store.append({ from: 'jeff', kind: 'verdict', text: 'allow', device: 'a tablet', meta: { requestId: 'fghij', behavior: 'allow', answeredAt: Date.now() } })), 3);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('a stream that opens again, and a server that starts again, send what waited at once: nothing is lost', async () => {

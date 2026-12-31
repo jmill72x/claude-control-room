@@ -46,5 +46,6 @@ export function takePaste({ clip, files = [], held = files.length, most, max = M
   return { file: pasteFile(text), note: `${size} characters: ${text.length > max ? 'too long for a message' : 'more than still fits in this message'}, so it goes as a file. ${PASTE_CHECK}` };
 }
 
-// Under the chip, when this device could not store it (paste-keep.js).
+// Under the chip: whether this device keeps it (paste-keep.js).
+export const KEPT = 'Kept on this device until it is sent.';
 export const NOT_KEPT = 'This device has no room to keep that text if JarvisOS closes. Send it before you leave.';

@@ -199,6 +199,12 @@ export const publicMessage = m => ({
   ...(m.refused ? { refused: { at: m.refused.at, as: m.refused.as } } : {})
 });
 
+// The number a message's line to the lead's channel carries; the cursor (`deliveredSeq`) and the acks go by
+// it. It is the message's `seq`, but where an Allow went past an OK that waits (lib/busy-hold.mjs): the
+// channel drops a line whose number is not above the last one it had, so the Allow took the lower number and
+// the OK the Allow's. The thread, the page and the history go by `seq` alone.
+export const lineOf = m => m.line ?? m.seq;
+
 // How a request in the thread ended, when the channel refused it because nobody answered: `at`
 // when, and `as` how sure that is, in the words its card has (refusedAs, below). `open`: its call
 // was still open well after, so the row says nothing of a refusal. Kept with the message as a
@@ -225,6 +231,24 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   const cursorPath = join(dir, 'cursor.json');
   const filesDir = join(dir, 'files');
   const refused = createRefusedCards({ path: join(dir, REFUSED_FILE), now, log }); // NEXT §180
+
+  // The messages of the thread that stay waiting when `m` goes to the lead (lib/busy-hold.mjs, staysBehind).
+  let staysBehind = () => [];
+  // Their line numbers and its own, handed round so that its line comes first and they keep their order:
+  // [[id, line], ...], or null when nothing stays.
+  function linesFor(m) {
+    let behind = [];
+    try { behind = staysBehind(m).filter(x => byId.get(x.id) === x); } catch (err) { log(`chat: what stays behind an answer could not be asked (${err?.code ?? err?.name ?? 'error'})`); }
+    if (behind.length === 0) return null;
+    const order = [m, ...behind], numbers = order.map(lineOf).sort((a, b) => a - b);
+    return order.map((x, i) => [x.id, numbers[i]]);
+  }
+  function setLines(lines) {
+    for (const [id, line] of Array.isArray(lines) ? lines : []) {
+      const m = byId.get(id);
+      if (m && Number.isSafeInteger(line) && line > 0) m.line = line;
+    }
+  }
 
   const emit = event => { for (const fn of listeners) { try { fn(event); } catch { /* a listener's problem */ } } };
 
@@ -270,10 +294,13 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
         if (!isObject(rec)) continue;
         if (rec.replyTo) named.add(rec.replyTo);
         if (rec.op === 'message' && Number.isInteger(rec.seq) && isMessageId(rec.id) && !byId.has(rec.id)) {
-          const { op, ...m } = rec;
+          const { op, lines, ...m } = rec;
           void op;
           dropUnsaid(m, named);
           take(m);
+          setLines(lines);
+        } else if (rec.op === 'lines') {
+          setLines(rec.lines);
         } else if (rec.op === 'edit' && byId.has(rec.id)) {
           const m = byId.get(rec.id);
           m.text = rec.text;
@@ -330,8 +357,19 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
         attachments: attachments.map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes, sha256: a.sha256 })),
         meta: isObject(meta) ? meta : null, state
       };
-      await appendLine(join(dir, monthFile(at)), JSON.stringify({ op: 'message', ...m }));
+      // The numbers handed round are in the message's own line on file, so that both are there or neither: an
+      // ack of the lower one must never stand for the message that waits, also after a restart. (A server
+      // from before it skips the field.)
+      let lines = linesFor(m);
+      await appendLine(join(dir, monthFile(at)), JSON.stringify({ op: 'message', ...m, ...(lines ? { lines } : {}) }));
+      // One that was to stay went while that was written, under the number it had: all keep theirs.
+      if (lines !== null && JSON.stringify(linesFor(m)) !== JSON.stringify(lines)) {
+        const kept = [[m.id, m.seq], ...lines.slice(1).map(([id]) => [id, lineOf(byId.get(id))])];
+        lines = null;
+        try { await appendLine(join(dir, monthFile(at)), JSON.stringify({ op: 'lines', lines: kept })); } catch (err) { log(`chat: that a message went before an answer could not be written (${err?.code ?? err?.name ?? 'error'})`); }
+      }
       take(m);
+      setLines(lines);
       emit({ type: 'message', message: m });
       return m;
     });
@@ -385,8 +423,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   const ownerSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (isOwnerChat(messages[i])) out.unshift(messages[i]); return out; };
   // The same with his answers to approval cards (allow or deny) and his stops by Face ID.
   const ownerDidSince = t => { const out = []; for (let i = messages.length - 1; i >= 0 && messages[i].at >= t; i--) if (messages[i].from === 'jeff') out.unshift(messages[i]); return out; };
-  // How many of the owner's chat messages are behind this one.
-  const ownerAfter = n => messages.filter(m => m.seq > n && isOwnerChat(m)).length;
+  // How many of the owner's chat messages have a line behind this one, and the first `limit` messages that
+  // do, in the order their lines go.
+  const ownerAfter = n => messages.filter(m => lineOf(m) > n && isOwnerChat(m)).length;
+  const afterLine = (n, limit) => messages.filter(m => lineOf(m) > n).sort((a, b) => lineOf(a) - lineOf(b)).slice(0, limit);
   const setState = (id, state) => serial(() => applyState(byId.get(id), state));
 
   // When the lead's channel took an event, and in which line (lib/chat-socket.mjs, at its
@@ -467,7 +507,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       deliveredSeq = n;
       await noteVerdictsTaken(from, n);
       await writeJson(cursorPath, { epoch, deliveredSeq });
-      for (const m of messages) if (m.seq <= n && m.from === 'jeff' && m.state === 'queued') await applyState(m, 'delivered');
+      for (const m of messages) if (lineOf(m) <= n && m.from === 'jeff' && m.state === 'queued') await applyState(m, 'delivered');
       return deliveredSeq;
     });
   }
@@ -501,7 +541,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     const fresh = [];
     for (let i = messages.length - 1; i >= 0 && messages[i].seq > from; i--) {
       const m = messages[i];
-      if (m.seq > to || !isVerdict(m) || fates.has(m.id)) continue;
+      // (An answer's line number is its seq or lower, so none is missed by where the loop ends.)
+      if (lineOf(m) <= from || lineOf(m) > to || !isVerdict(m) || fates.has(m.id)) continue;
       const p = [...permissions.values()].find(q => q.messageId === m.replyTo);
       const relayedAt = p?.relayedAt ?? byId.get(m.replyTo)?.at ?? m.meta.answeredAt;
       const fate = { taken: at - m.meta.answeredAt <= VERDICT_FRESH_MS && relayedHere(m.meta.requestId) && relayDelivers(m.meta.behavior), relayedAt };
@@ -538,8 +579,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       if (!isVerdict(m) || !byId.has(m.replyTo)) continue;
       logged.add(m.replyTo);
       const fate = fates.get(m.id) ?? null;
-      const state = fate?.taken === true ? 'taken' : fate === null && m.seq > deliveredSeq && at - m.meta.answeredAt <= VERDICT_FRESH_MS ? 'sent' : 'unsure';
-      const missed = state === 'unsure' && (fate !== null || m.seq > deliveredSeq);
+      const state = fate?.taken === true ? 'taken' : fate === null && lineOf(m) > deliveredSeq && at - m.meta.answeredAt <= VERDICT_FRESH_MS ? 'sent' : 'unsure';
+      const missed = state === 'unsure' && (fate !== null || lineOf(m) > deliveredSeq);
       const relayedAt = fate?.relayedAt ?? byMessage.get(m.replyTo)?.relayedAt ?? byId.get(m.replyTo).at;
       if (isGone(m.meta.requestId, relayedAt)) continue;
       out.push({ requestId: m.meta.requestId, tool: m.meta.tool ?? null, missed, here: relayedHere(m.meta.requestId), relayedAt, state, answeredAt: m.meta.answeredAt, how: m.meta.behavior });
@@ -1334,7 +1375,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
 
   return {
-    load, append, edit, setState, noteTold, noteHanded, leadWroteSince, ownerSince, ownerDidSince, ownerAfter, list, unanswered, ack,
+    load, append, edit, setState, noteTold, noteHanded, leadWroteSince, ownerSince, ownerDidSince, ownerAfter, afterLine, setStaysBehind: fn => { staysBehind = fn; }, list, unanswered, ack,
     get: id => byId.get(id) ?? null,
     byClientId: id => byClientId.get(id) ?? null,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },

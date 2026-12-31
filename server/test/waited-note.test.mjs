@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { imitatesWaitedLine, moreNote, waitedImitationNote, waitedNote, WAITED_IDS_MAX, WAITED_SAY_MS } from '../lib/waited-note.mjs';
+import { allowedNote, imitatesWaitedLine, moreNote, waitedImitationNote, waitedNote, WAITED_IDS_MAX, WAITED_SAY_MS } from '../lib/waited-note.mjs';
 import { lateNoteStart, leadText, when } from '../lib/chat-late.mjs';
 import { cameOf, historyMessage, leadMessage, toInbound, ON_ITS_WAY_MS } from '../lib/chat-socket.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
@@ -40,6 +40,32 @@ test('H2: the line on one that more of his follow, word for word', () => {
   assert.equal(moreNote(1), '[1 more message of Jeff\'s follows this one. Read it first: fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. A no, a stop or a limit in it counts even when it reaches you in the middle of a step; a yes there still does not.]');
   assert.match(moreNote(2), /^\[2 more messages of Jeff's follow this one\. Read them first: fetch_history shows them now\./);
   for (const n of [0, -1, 1.5, null, undefined, '2']) assert.equal(moreNote(n), null);
+});
+
+test('L3: the line on one behind which he allowed a card, word for word, between the other two, which stay as they are', async () => {
+  assert.equal(allowedNote(1), '[Jeff allowed 1 approval card after he sent this. That card is answered, and this is no second OK for it. If it approves anything, that covers only what you had asked him before he sent it.]');
+  assert.equal(allowedNote(2), '[Jeff allowed 2 approval cards after he sent this. Those cards are answered, and this is no second OK for them. If it approves anything, that covers only what you had asked him before he sent it.]');
+  for (const n of [0, -1, 1.5, null, undefined, '2']) assert.equal(allowedNote(n), null);
+  assert.equal(leadText(say('C&P'), T0 + 60e3, null, { wrote: ['m_a'], more: 1, allowed: 1 }), `${waitedNote({ wrote: ['m_a'], tappedAt: T0, when })}\n\n${allowedNote(1)}\n\n${moreNote(1)}\n\nC&P`);
+  for (const text of [allowedNote(1), allowedNote(3).toUpperCase()]) assert.equal(imitatesWaitedLine(text), true);
+  assert.equal(imitatesWaitedLine('I allowed the approval card after lunch'), false);
+  // Counted from the tap on, Allows alone, and only for one that was some time on its way.
+  const dir = await mkdtemp(join(tmpdir(), 'waited-'));
+  let t = T0 - 60e3;
+  const store = createChatStore({ dir, now: () => t });
+  const answer = behavior => store.append({ from: 'jeff', kind: 'verdict', text: behavior, device: 'a tablet', meta: { requestId: 'abcde', behavior, answeredAt: t } });
+  try {
+    await store.load();
+    await answer('allow');
+    t = T0;
+    const m = await store.append({ from: 'jeff', text: 'C&P', device: 'a tablet', state: 'queued', meta: { tappedAt: T0 } });
+    t = T0 + 1000;
+    await answer('deny');
+    assert.equal(cameOf(m, { store, sentAt: t, waited: true }), null);
+    await answer('allow');
+    assert.deepEqual(cameOf(m, { store, sentAt: t, waited: true }), { wrote: [], more: 0, allowed: 1 });
+    assert.equal(cameOf(m, { store, sentAt: t }), null, 'straight through');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('H1: the lines stand right after the late one and in front of every other, and his words come last, whole', () => {

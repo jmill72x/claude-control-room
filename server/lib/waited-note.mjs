@@ -4,6 +4,7 @@
 //
 // - waitedNote: the lead wrote to him, or edited a message, after the tap. He had not seen that, and a
 //   bare "C&P" would read as the answer to the newest ask, so the line says what it can't be about.
+// - allowedNote: he allowed an approval card after the tap (an Allow goes past an OK that waits).
 // - moreNote: more of his messages go right behind this one. The next one may take it back, and it may
 //   reach the lead in the middle of the step this one begins.
 //
@@ -11,7 +12,7 @@
 // may have changed without a word to the owner.
 //
 // Fixed words, a time, numbers and the ids of the lead's own messages: nothing that anybody typed. His
-// own text comes after, and one that copies either line gets a note that says so.
+// own text comes after, and one that copies any of these lines gets a note that says so.
 export const WAITED_IDS_MAX = 5;
 export const WAITED_SAY_MS = 30e3;
 
@@ -28,6 +29,14 @@ export function waitedNote({ wrote = [], ms = 0, tappedAt, when }) {
   return `[Sent ${when(tappedAt)}, before ${were}${named} ${n === 1 ? 'was' : 'were'} written or last edited. He had not seen ${them}, and this answers nothing in ${them}. If it approves anything, that covers only what you had asked him before that time, as it stood then. For anything in ${them}, ask him again. A no, a stop or a limit in this message still counts.]`;
 }
 
+// `allowed`: how many approval cards he allowed after the tap. The lead has had those answers already, and a
+// bare "C&P" behind one reads as a fresh one.
+export function allowedNote(allowed) {
+  if (!Number.isSafeInteger(allowed) || allowed < 1) return null;
+  const [cards, done, them] = allowed === 1 ? ['1 approval card', 'That card is answered', 'it'] : [`${allowed} approval cards`, 'Those cards are answered', 'them'];
+  return `[Jeff allowed ${cards} after he sent this. ${done}, and this is no second OK for ${them}. If it approves anything, that covers only what you had asked him before he sent it.]`;
+}
+
 // `more`: how many of his messages follow this one right away. They are on file already, so the
 // lead can read them before he does anything.
 export function moreNote(more) {
@@ -39,7 +48,7 @@ export function moreNote(more) {
 // Folded to letters, as lib/ref-note.mjs folds its own. A letter of another alphabet may stand for any (a
 // Cyrillic "o" looks like ours), as long as half of the words are in ours. ("45 s before it reached you": with
 // a digit, here 0, and the "s", since the rest is what anybody may write. The others are looked for without digits.)
-const LINE_WORDS = new RegExp('ofyourmessagestojeff|thisanswersnothingin|0sbeforeitreachedyou|moremessages?ofjeffs?follow'.replace(/[a-z]/g, '[$&?]'), 'g');
+const LINE_WORDS = new RegExp('ofyourmessagestojeff|thisanswersnothingin|0sbeforeitreachedyou|moremessages?ofjeffs?follow|approvalcards?afterhesentthis|thisisnosecondokfor'.replace(/[a-z]/g, '[$&?]'), 'g');
 export function imitatesWaitedLine(text) {
   if (typeof text !== 'string' || text === '') return false;
   const out = text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{Nd}]+/gu, '').replace(/\p{Nd}/gu, '0').replace(/[^a-z0]/gu, '?');

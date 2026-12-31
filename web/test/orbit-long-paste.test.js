@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chipWords, cleanPaste, isPaste, pasteFile, PASTE_CHECK, PASTE_LINE, PASTED_TWICE, roomFor, takePaste } from '../src/lib/orbit/long-paste.js';
+import { chipWords, cleanPaste, isPaste, KEPT, pasteFile, PASTE_CHECK, PASTE_LINE, PASTED_TWICE, roomFor, takePaste } from '../src/lib/orbit/long-paste.js';
 import { fileLabel, isPasted, MAX_FILES, MAX_TEXT, PASTED_NAME, PASTED_TYPE, quoteLine } from '../src/lib/orbit/chat.js';
 import { REF_TEXT_MAX } from '../src/lib/orbit/ask-about.js';
 import { handPaste, pasteInto } from '../src/lib/orbit/copy.js';
@@ -108,5 +108,7 @@ test('the box: a paste, a dropped text and Paste the result all go this way, and
   assert.match(chat, /if \(r\.over !== undefined && asFile\(r\.over\)\) return;/);
   assert.match(chat, /if \(answer \|\| !tooLong\(clip, start, end\)\) addFiles\(files\)/, 'a picture of the text does not hide the text');
   assert.match(chat, /roomFor\(\{ ref, files \}\)/);
+  assert.equal(KEPT, 'Kept on this device until it is sent.');
+  assert.match(chat, /files\.some\(isPaste\) && <p className="o-chat-sub" role="status">\{pasteKept \? KEPT : NOT_KEPT\}<\/p>/, 'one line under the chip, whether it is kept or not');
   assert.match(src('chatApi.js'), /blob\.type === PASTED_TYPE \? \{ 'X-Jos-Paste': '1' \} : \{\}/);
 });

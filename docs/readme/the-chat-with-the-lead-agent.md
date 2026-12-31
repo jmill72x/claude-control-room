@@ -452,7 +452,8 @@ drops a verdict for a request that is no longer open.
   | A second OK behind one that waits | when the turn that the first one began has ended, or at its own four minutes |
   | Any other behind one that waits | together with it, the first one first |
   | One whose first word is "stop" or "wait" (any case) | at once, after any that wait in front of it |
-  | An approval card's answer, a stop by Face ID, an event | the same |
+  | A Deny on an approval card, a stop by Face ID, an event | the same |
+  | An Allow on an approval card | at once. The plain OKs that wait stay waiting. Anything else that waits goes in front of it, with all before that; so does a plain OK with a limit or a take-back in any line ("C&P. Don't publish the ferns"). In doubt it goes. "C&P 2" stays |
   | Anything the channel's stream catches up on, as after a restart | at once |
 
   **Plainly an OK** (`lib/ok-words.mjs`):
@@ -468,11 +469,26 @@ drops a verdict for a request that is no longer open.
   **These words decide only when a message goes. They never decide whether it approves anything:** that stays the lead's to read, by his own rules.
   Whatever is unsure goes at once.
 
+  **How an Allow goes past.** The channel drops a line whose number is not above the last one it had. So as the Allow is stored, the store hands the
+  line numbers round: the Allow's line gets the lowest of the OKs' that wait, and each of those the next one up (`lineOf` in `lib/chat-store.mjs`). The
+  acks, the cursor, a replay and the catch-up go by these numbers. The thread, the page and the history go by `seq`, where nothing moves. Both stand in
+  the Allow's own line on file (`lines`), so a restart finds both or neither. An OK that goes while the Allow is being written keeps its number, a line
+  `op: lines` says so, and the Allow comes after it. A server from before this skips both, and an OK that waits then can count as delivered without
+  having gone.
+
+  **Before you go back to a server from before this:**
+  1. `touch ~/.local/state/jarvis-os/busy-hold-off`. What waits goes at once, and nothing new waits.
+  2. Wait a few seconds, until no message on the page says that Jarvis is in the middle of a step.
+  3. Go back.
+  4. Delete the file.
+
   **What the lead reads in front of it** (`lib/waited-note.mjs`; on the stream and in the catch-up after a restart, never on the page or in the history).
   When he wrote or edited a message after the tap: "[Sent 1:05 PM EST, before 1 of your messages to Jeff (its id) was written or last edited. He had not
   seen it, and this answers nothing in it. If it approves anything, that covers only what you had asked him before that time, as it stood then. For
   anything in it, ask him again. A no, a stop or a limit in this message still counts.]" When he wrote nothing since and it was on its way for 30 seconds
-  or more, the time alone: "[Sent 1:05 PM EST, 48 s before it reached you.]" When more of the owner's messages go right behind it: "[1 more message of
+  or more, the time alone: "[Sent 1:05 PM EST, 48 s before it reached you.]" When he allowed an approval card after the tap, behind either of these: "[Jeff allowed 1
+  approval card after he sent this. That card is answered, and this is no second OK for it. If it approves anything, that covers only what you had asked
+  him before he sent it.]" When more of the owner's messages go right behind it: "[1 more message of
   Jeff's follows this one. Read it first: fetch_history shows it now. Until then do nothing that needs his OK, also if this message gives one. …]" They
   stand in front of his words, and words of his that copy one, also with look-alike letters of another alphabet, get a line that says so.
 

@@ -12,7 +12,12 @@
 //   never waits      one whose first word is "stop" or "wait"; an approval card's answer; a stop by Face
 //                    ID; an event; anything a stream sends as it catches up. What waits in front of one
 //                    of these goes first, right then: the channel drops a line whose number is below one
-//                    it has had, so nothing may overtake
+//                    it has had, so nothing may overtake. But an Allow leaves the plain OKs waiting
+//                    (staysBehind): a card is open in the middle of a step, so its answer took them there
+//                    with it, where they don't count (12-30). The store gives its line the lower number
+//                    (lib/chat-store.mjs, lineOf). One with a limit or a take-back in any line ("C&P.
+//                    Don't publish the ferns") goes with it as before, since the step goes on. A Deny is
+//                    a no, and takes all of them along
 //   until            the turn's end, or HOLD_MAX_MS after his tap, whichever is first
 //
 // A take-back must never wait here while the lead acts on the message it takes back. So:
@@ -49,7 +54,8 @@ import { open as fsOpen, lstat as fsLstat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isInterruption } from './parse-transcript.mjs';
 import { tappedAtOf } from './chat-late.mjs';
-import { isPlainOk, mayBeOk, mayChangeOne } from './ok-words.mjs';
+import { lineOf } from './chat-store.mjs';
+import { isPlainOk, mayBeOk, mayChangeOne, setsLimit } from './ok-words.mjs';
 
 // The off switch: false, and every message goes at once. The kill file beside the sockets does the same
 // with no restart (server.mjs), for one that waits already as well.
@@ -390,15 +396,19 @@ export function createBusyHold({
         const e = { m, his: own, ok: own && holdsOk(m), from: mono(), lag: own ? Math.max(0, now() - tappedAtOf(m)) : 0, waited: false };
         // One of the lead's own messages, say, has no line: it keeps its place and moves nobody.
         if (!own && queue.length > 0 && !goes(m)) { queue.push(e); return; }
-        const first = queue.length === 0;
         queue.push(e);
-        if (!own || isOff() || isTypedStop(m) || left(e) <= 0) { release(queue.length, first ? 'atOnce' : 'passed'); tell(); return; }
+        // Behind it stand only the OKs that an Allow leaves waiting, since its line has the lower number.
+        queue.sort((a, b) => lineOf(a.m) - lineOf(b.m));
+        const upTo = queue.indexOf(e) + 1;
+        if (!own || isOff() || isTypedStop(m) || left(e) <= 0) { release(isOff() ? queue.length : upTo, upTo === 1 ? 'atOnce' : 'passed'); tell(); return; }
         look();
       },
       // One of his that the stream sent as it caught up, which waits for nothing.
       caughtUp: m => { if (!stopped) went(m, { why: 'catchUp', waited: false, ok: isPlainOk(m) }); },
       since,
       read: () => reader.look(since),
+      // The plain OKs with no limit in them, behind the last of his that is anything else.
+      oks: () => queue.slice(queue.findLastIndex(e => e.his && (!e.ok || setsLimit(e.m))) + 1).filter(e => e.his).map(e => e.m),
       waiting: () => queue.filter(e => e.his && e.waited && mono() - e.from >= SHOW_MS).map(e => e.m.id),
       stop() {
         stopped = true;
@@ -433,6 +443,8 @@ export function createBusyHold({
     open, check,
     // A look for the count alone (lib/handed-count.mjs), while nothing waits.
     read: () => line?.read() ?? null,
+    // His messages that stay waiting when `m` goes, asked as `m` is written, before it is pushed.
+    staysBehind: m => (m?.kind === 'verdict' && m.meta?.behavior === 'allow' && line !== null && !isOff() ? line.oks() : []),
     // The ids of his messages that wait now, for the page.
     held: () => [...shown],
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }

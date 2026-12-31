@@ -37,7 +37,7 @@ import { whoseTurn } from '../lib/orbit/chat-turn.js';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { usePasteKept } from './pasteKeep.js';
-import { chipWords, isPaste, NOT_KEPT, roomFor, takePaste } from '../lib/orbit/long-paste.js';
+import { chipWords, isPaste, KEPT, NOT_KEPT, roomFor, takePaste } from '../lib/orbit/long-paste.js';
 import { canDropRef } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL, countsAs, earlier } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
@@ -1125,7 +1125,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
           {preparing > 0 && <li className="o-chat-file o-chat-sub">Preparing {preparing} file{preparing > 1 ? 's' : ''}…</li>}
         </ul>
       )}
-      {!pasteKept && files.some(isPaste) && <p className="o-chat-sub" role="status">{NOT_KEPT}</p>}
+      {files.some(isPaste) && <p className="o-chat-sub" role="status">{pasteKept ? KEPT : NOT_KEPT}</p>}
       {fileNote && <p className="o-chat-sub" role="alert">{fileNote}</p>}
       {note.phase === 'recording' && (
         <div className="o-chat-rec" role="status" aria-live="polite">
