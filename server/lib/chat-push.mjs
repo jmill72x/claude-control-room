@@ -9,6 +9,9 @@
 //   message has answer buttons as the push is made: one of five fixed lines by their number
 //   (isAskPush), else "New message". So that a plain message just before it doesn't swallow a
 //   question, one such push goes inside a minute that a "New message" began, and begins one of its own.
+//   When that message is the list of builds that are ready to land (lib/landing-push.mjs), the push says
+//   "3 builds are ready to land", "One answer lands them": the number and fixed words. The same minute as
+//   a question's; a tag of its own, and a tap opens the Chat at the list.
 // - "Jarvis needs an approval": a permission request, to every device, urgent. At
 //   most one per device each 15 s: a request inside that window is held, and pushed
 //   at its end only if a request is still open then (a burst of requests is one
@@ -144,6 +147,7 @@ import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush, cardId } from './approval-wait.mjs';
 import { isCardPush } from './card-line.mjs';
 import { isAskPush } from './ask-push.mjs';
+import { isLandingPush, landingAt, landingTag, landingTitle, landingWords } from './landing-push.mjs';
 import { cardTag, CARD_TAG, PLAIN_TAG } from './card-notices.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
@@ -361,6 +365,8 @@ export function payloadFor(kind, origin, body = null, tag = null) {
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
   // An approval: what the card is, only in the fixed shape (lib/card-line.mjs), else its old line.
   if (kind === 'approval') return { web_push: 8030, notification: { title: 'Jarvis', body: isCardPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
+  // The list of builds that are ready to land: fixed words and their number, and the Chat at that message.
+  if (kind === 'chat' && isLandingPush(body)) return { web_push: 8030, notification: { title: landingTitle(body.landings), body: landingWords(body.landings), navigate: `${site}/${landingAt(body)}`, app_badge: 1, tag: landingTag(body.id) } };
   // A chat message: that it asks him something, only in the fixed words (lib/ask-push.mjs), else its old line.
   return { web_push: 8030, notification: { title: 'Jarvis', body: kind === 'chat' && isAskPush(body) ? body : BODIES[kind], navigate, app_badge: 1 } };
 }
@@ -378,7 +384,7 @@ export function createPushService({
   const cardBody = () => { try { return cardWords?.body?.() ?? null; } catch { return null; } };
   const cardWait = p => { try { const ms = cardWords?.wait?.(p); return Number.isFinite(ms) && ms > 0 ? Math.min(ms, CARD_TEXT_MAX_MS) : 0; } catch { return 0; } };
   // What a chat push says as it is made: that the message asks him something, or null for "New message".
-  const askBody = () => { try { const body = chatWords?.(); return isAskPush(body) ? body : null; } catch { return null; } };
+  const askBody = () => { try { const body = chatWords?.(); return isAskPush(body) || isLandingPush(body) ? body : null; } catch { return null; } };
   const heldForText = new Map();      // card id -> the timer of a push that waits for the card's exact text, or who asked
   // A list, or a function asked at each send: a device counted from its own page counts at once.
   const countedIds = typeof countedDevices === 'function' ? countedDevices : () => countedDevices;

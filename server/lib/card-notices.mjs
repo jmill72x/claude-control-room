@@ -16,10 +16,14 @@
 // QUIET_MS (it sends what still waits anew when it comes back) and no approval waits anywhere. A named
 // card this server knows nothing of, since a restart say, is never over: it may still wait. A part
 // that can't be read makes nothing over.
+//
+// The notification of a landing list (lib/landing-push.mjs) is asked about the same way, by the hash in its
+// own tag, and that file says when such a list is over.
 import { createHash } from 'node:crypto';
 import { json, HttpError } from '../routes.mjs';
 import { deviceReadGuard } from './feed-routes.mjs';
 import { cardId } from './approval-wait.mjs';
+import { landingsOver } from './landing-push.mjs';
 
 export const PLAIN_TAG = 'jos-approval';
 // How many cards one tag names. web/public/sw.js and the page have the same shape (CARD_TAG).
@@ -62,7 +66,9 @@ export function createCardNotices({ store, waits, line, now = () => Date.now() }
     const at = now(), channel = line();
     const quiet = channel?.connected === true && at - channel.since >= QUIET_MS;
     const none = waiting.size === 0 && Number.isFinite(session) && quiet && waits(at).length === 0;
-    return asked.filter(h => !waiting.has(h) && (done.has(h) || (none && ended.has(h))));
+    // Only what is no card here can be a list: with none asked about, the thread isn't read.
+    const lists = landingsOver(chat, asked.filter(h => !waiting.has(h) && !done.has(h) && !ended.has(h)), at);
+    return asked.filter(h => !waiting.has(h) && (done.has(h) || lists.has(h) || (none && ended.has(h))));
   }
   return { over };
 }

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardsOf, clearOver, oneAtATime, SOON_MS } from '../src/lib/orbit/card-notices.js';
 import { ASK_MAX, CARDS_MAX, PLAIN, PLAIN_TAG, cardHash, cardTag } from '../../server/lib/card-notices.mjs';
+import { landingTag } from '../../server/lib/landing-push.mjs';
 
 const src = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
 const [a, b, c] = ['card:abcde:1', 'card:fghij:2', 'card:klmno:3'];
@@ -24,6 +25,16 @@ test('the server\'s own tags are read back to the cards they name, and no other 
   assert.equal(cardsOf(cardTag(Array.from({ length: CARDS_MAX }, (_, i) => `card:x${i}:1`))).length, CARDS_MAX);
   assert.deepEqual(cardsOf(PLAIN_TAG), [PLAIN]);
   for (const t of ['jos-chat', 'jos-local', 'jos-question', 'jos-bell-0123456789abcdef', '', undefined, null, `${cardTag([a])}\n`, 'jos-approval-', [PLAIN_TAG], [cardTag([a])]]) assert.equal(cardsOf(t), null, String(t));
+});
+
+test('a landing list\'s notification is asked about by the one hash in its tag, and goes beside the cards\' once it is over', async () => {
+  const tag = landingTag('m_abc123def'), hash = tag.slice(-16);
+  assert.deepEqual(cardsOf(tag), [hash]);
+  for (const t of ['jos-landings-', `${tag}0`, `${tag}\n`, `${tag}-${hash}`, [tag]]) assert.equal(cardsOf(t), null, String(t));
+  const tags = [tag, cardTag([a]), 'jos-chat'];
+  assert.deepEqual(await look(tags, { over: [hash] }), { gone: [0], asked: [[hash, H.a]] });
+  assert.deepEqual((await look(tags, { over: [H.a] })).gone, [1]);
+  assert.deepEqual((await look(tags, { over: [] })).gone, []);
 });
 
 test('what is over goes, every notification of it, and what still waits stays, whatever it stands beside', async () => {

@@ -13,9 +13,15 @@ const ASK_MAX = 64;
 export const LOOK_MS = 20_000;
 export const SOON_MS = [1_000, 4_000, 12_000];
 
-// What to ask the server about a notification, or null for any other than an approval's.
+// A landing list's (server/lib/landing-push.mjs, landingTag): one hash, of the message. It goes the same way,
+// once he has answered or the list is over.
+const LANDING_TAG = /^jos-landings-([0-9a-f]{16})$/;
+
+// What to ask the server about a notification, or null for any other than an approval's or a landing list's.
 export function cardsOf(tag) {
   if (tag === PLAIN_TAG) return [PLAIN];
+  const list = typeof tag === 'string' ? LANDING_TAG.exec(tag)?.[1] : undefined;
+  if (list) return [list];
   return typeof tag === 'string' && CARD_TAG.test(tag) ? tag.slice(PLAIN_TAG.length + 1).split('-') : null;
 }
 

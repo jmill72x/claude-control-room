@@ -7,6 +7,7 @@ import { chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs
 import { join } from 'node:path';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 import { call, makeChatEnv } from './helpers/chat-env.mjs';
+import { LISTS } from './helpers/landing-lists.mjs';
 import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { killSwitch } from '../lib/kill-file.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
@@ -129,6 +130,15 @@ test('a sign-off sheet passes whole, however long', async t => {
   assert.equal(w.texts()[0], sheet);
   // Named in a sentence it is no sheet.
   refused(await w.reply(`${prose(600)}\n\nIt ends in "Answer (the whole message): " there.`), 650, 600);
+});
+
+test('the list of builds that are ready to land goes unasked, word for word alone', async t => {
+  const w = await world(t);
+  const list = LISTS.nine.text.trim();
+  went(await w.reply(list));
+  assert.equal(w.texts()[0], list);
+  const more = `${list} Tell me.`;
+  refused(await w.reply(more), more.length, 600);
 });
 
 test('a block of code is not counted; the words around it are, and so is a block with no end', async t => {

@@ -2,7 +2,7 @@
 // registration, this device's subscription, and the three /api/push routes. The
 // pure parts are in ../lib/orbit/push.js.
 import { keyBytes, sameKey, pushSupport } from '../lib/orbit/push.js';
-import { bellHash, checkHash, reminderHash } from '../lib/orbit/page.js';
+import { bellHash, checkHash, messageHash, reminderHash } from '../lib/orbit/page.js';
 import { ChatError } from './chatApi.js';
 
 const answer = async res => {
@@ -30,13 +30,13 @@ export const permission = () => ('Notification' in window ? Notification.permiss
 
 // Register the worker (every load: the browser checks /sw.js for changes itself),
 // and switch to the Chat tab (the Feed's, for a project's alert) when a notification is
-// tapped while the page is open. A reminder's opens Needs you at its item, and
-// the question of the day's at its card.
+// tapped while the page is open. A reminder's opens Needs you at its item, the
+// question of the day's at its card, and a landing list's the Chat at the list.
 export function registerWorker() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => {
-    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? reminderHash(e.data.ref) : e.data?.type === 'open-check' ? checkHash(e.data.ref) : e.data?.type === 'open-bell' ? bellHash(e.data.at) : null);
+    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? reminderHash(e.data.ref) : e.data?.type === 'open-check' ? checkHash(e.data.ref) : e.data?.type === 'open-bell' ? bellHash(e.data.at) : e.data?.type === 'open-message' ? messageHash(e.data.at) : null);
     if (hash && window.location.hash !== hash) window.location.hash = hash;
   });
 }

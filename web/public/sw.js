@@ -56,8 +56,19 @@ function bellAt(address) {
 // A tap opens the Overview, as a bell's does.
 const WAITED_TAG = 'jos-waited';
 const toOverview = tag => BELL_TAG.test(String(tag)) || tag === WAITED_TAG;
+// The list of builds that are ready to land (server/lib/landing-push.mjs): one each, so that the page can
+// clear it once the list is over. A tap opens the Chat at the list: that shape of address alone.
+const LANDING_TAG = /^jos-landings-[0-9a-f]{16}$/;
+const MESSAGE_AT = /^#chat\/\d{1,15}\/m_[a-z0-9]{6,24}$/;
+function messageAt(address) {
+  try {
+    const { hash } = new URL(String(address), self.location.origin);
+    if (MESSAGE_AT.test(hash)) return hash;
+  } catch { /* no address: the Chat */ }
+  return '#chat';
+}
 function tagFor(n) {
-  if (typeof n.tag === 'string' && (BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG || n.tag === WAITED_TAG)) return n.tag;
+  if (typeof n.tag === 'string' && (LANDING_TAG.test(n.tag) || BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG || n.tag === WAITED_TAG)) return n.tag;
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
@@ -68,6 +79,7 @@ function tagFor(n) {
 function urlFor(tag, address) {
   if (tag === WAITED_TAG) return new URL('/#overview', self.location.origin).href;
   if (BELL_TAG.test(String(tag))) return new URL(`/${bellAt(address)}`, self.location.origin).href;
+  if (LANDING_TAG.test(String(tag))) return new URL(`/${messageAt(address)}`, self.location.origin).href;
   const ref = REMIND_TAG.exec(String(tag))?.[1];
   if (ref) return new URL(`/#reminder/${ref}`, self.location.origin).href;
   const check = CHECK_TAG.exec(String(tag))?.[1];
@@ -111,7 +123,8 @@ self.addEventListener('notificationclick', event => {
       // An open page: bring it forward and let it switch to the Chat or Feed tab.
       const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
       const check = CHECK_TAG.exec(String(event.notification.tag))?.[1];
-      client.postMessage(toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
+      const { hash } = new URL(url);
+      client.postMessage(MESSAGE_AT.test(hash) ? { type: 'open-message', at: hash } : toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }

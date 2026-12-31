@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { keyBytes, sameKey, pushSupport, pushView } from '../src/lib/orbit/push.js';
-import { bellHash } from '../src/lib/orbit/page.js';
+import { bellHash, messageHash, parseRoute } from '../src/lib/orbit/page.js';
 import { ASK_BODIES } from '../../server/lib/ask-push.mjs';
+import { payloadFor } from '../../server/lib/chat-push.mjs';
+import { landingTag } from '../../server/lib/landing-push.mjs';
 
 const KEY = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
 
@@ -100,6 +102,38 @@ test('sw.js: the line that a message asks him something is filed as a chat messa
   for (const body of ASK_BODIES) await w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'Jarvis', body, navigate: '/#chat', app_badge: 1 } }) } });
   assert.deepEqual(w.shown, ASK_BODIES.map(body => ({ title: 'Jarvis', body, tag: 'jos-chat', data: { url: 'https://mini.example.ts.net/#chat' } })));
   assert.equal(w.shown.length, 5);
+});
+
+test('sw.js: the list of builds that are ready has its own tag, and a tap opens the Chat at it and nowhere else', async () => {
+  const w = loadWorker();
+  const site = 'https://mini.example.ts.net';
+  const m = { landings: 3, seq: 12, id: 'm_abc123def' }, at = '#chat/12/m_abc123def', tag = landingTag(m.id);
+  const push = n => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { ...payloadFor('chat', site, m).notification, ...n } }) } });
+  await push({});
+  assert.deepEqual(w.shown[0], { title: '3 builds are ready to land', body: 'One answer lands them', tag, data: { url: `${site}/${at}` } });
+  assert.deepEqual(w.badges, [1]);
+  for (const navigate of ['https://evil.example/', `${site}/#board`, `${site}/${at}/x`, `${site}/#chat/12`, 'http://[', undefined, 7]) {
+    await push({ navigate });
+    assert.equal(w.shown.at(-1).data.url, `${site}/#chat`, String(navigate));
+  }
+  await push({ navigate: `https://evil.example/${at}` });
+  assert.equal(w.shown.at(-1).data.url, `${site}/${at}`, 'this site\'s, whatever the address says');
+  for (const bad of ['jos-landings-', `${tag}0`, `${tag}\n`, [tag]]) {
+    await push({ tag: bad });
+    assert.deepEqual([w.shown.at(-1).tag, w.shown.at(-1).data.url], ['jos-chat', `${site}/#chat`], String(bad));
+  }
+  const tap = () => w.fire('notificationclick', { notification: { tag, data: { url: `${site}/${at}` }, close: () => {} } });
+  await tap();
+  assert.deepEqual(w.opened, [`${site}/${at}`]);
+  const msgs = [];
+  w.clients.push({ url: `${site}/#overview`, postMessage: x => msgs.push(JSON.parse(JSON.stringify(x))), focus: async () => {} });
+  await tap();
+  assert.deepEqual(msgs, [{ type: 'open-message', at }]);
+  // The page checks the address again, and reads it as the Chat at that message.
+  assert.equal(messageHash(at), at);
+  assert.deepEqual(parseRoute(at), { tab: 'chat', item: null, at: { seq: 12, id: m.id } });
+  for (const bad of [undefined, null, '#chat', '#overview', `${at}/x`, `${at}\n`, `https://evil.example/${at}`]) assert.equal(messageHash(bad), null, String(bad));
+  assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-message' \? messageHash\(e\.data\.at\) : null\);/);
 });
 
 test('sw.js: a local script\'s alert has its own tag, never the approval\'s or the chat\'s, whatever its body says', async () => {

@@ -6,7 +6,9 @@
 //
 //   UNASKED_MAX   the owner wrote nothing in the ASKED_MS before it, and it asks him nothing
 //   ASKED_MAX     any other; choices that get buttons (lib/choice-rule.mjs) ask, and a reply that names one
-//                 of his chat messages (`replyTo`) answers it, however long ago he wrote it
+//                 of his chat messages (`replyTo`) answers it, however long ago he wrote it. The list of
+//                 builds that are ready to land (lib/landing-push.mjs) asks too, with no buttons: a program
+//                 writes it, up to 850 characters, and it counts only word for word
 //
 // Not counted: a block of code with both its fences, since a command must arrive whole, and a file that
 // goes with the message. A sign-off sheet, known by its answer line, passes at any length: a program
@@ -22,6 +24,7 @@
 // server/data/one-screen.json. A count that can't be kept never holds a message up.
 import { isOwnerChat } from './chat-store.mjs';
 import { choicesOf } from './choice-rule.mjs';
+import { landingsOf } from './landing-push.mjs';
 import { readOwnFile } from './own-file.mjs';
 import { localDay } from './put-off.mjs';
 
@@ -102,7 +105,7 @@ export function createOneScreen({ chat, off = () => false, kept = async () => fa
     if (!on || off() || typeof text !== 'string') return null;
     const size = sizeOf(text);
     if (size <= UNASKED_MAX || SHEET.test(text)) return null;
-    const max = asked() || choicesOf(text).length > 0 ? ASKED_MAX : UNASKED_MAX;
+    const max = asked() || choicesOf(text).length > 0 || landingsOf(text) > 0 ? ASKED_MAX : UNASKED_MAX;
     return size > max ? { size, max } : null;
   }
   const lately = () => chat.ownerSince(now() - ASKED_MS).length > 0;
