@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { fileURLToPath } from 'node:url';
 import { createDeviceStore, PAIR_COOKIE_NAME, ID_SHAPED, ID_SHAPED_WORDS, hiddenNameWords, idShaped, folded } from '../lib/chat-devices.mjs';
 import { createAdminRouter } from '../lib/chat-routes.mjs';
@@ -198,7 +199,7 @@ test('symbol lookalikes count too: an id with the music flat for b or the partia
 
 test('chat-pair --devices shows a hidden character in a name on file as its code; the id column is the plain id', async t => {
   // A short folder of the test's own: a socket's path must fit in 104 bytes.
-  const dir = await mkdtemp(join('/tmp', 'dni-'));
+  const dir = await mkdtemp(join(shortTmp(), 'dni-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const path = join(dir, 'devices.json');
   const T = Date.UTC(2026, 11, 11, 12);

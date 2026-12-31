@@ -13,7 +13,7 @@ single fixed screen with no board code, checked by its bytes, and never the app,
   older build would have kept the app itself: the very thing the old rule was there to prevent.
 - **Three files, not one,** because the page's policy allows no inline script or style. The worker answers the two extra ones only by their exact paths.
 - **No navigation preload:** WebKit bug 236483 had it opening home-screen apps on an empty page. A test holds it out.
-- **No time limit in the worker on a page opening.** One would turn a slow connection into "isn't answering". A hung connection stays blank until the browser gives up, as before.
+- **No time limit in the worker on a page opening** (changed 2026-12-31: [a photo's line and the blank page](2026-12-31-a-photos-line-and-the-blank-page.md)). One would turn a slow connection into "isn't answering".
   Its reads of the kept screen do have one (3 s, and 15 s to fetch it), so a browser store that hangs can't hold up a page or a new worker.
 - **The screen sets no next try once it starts to load the page,** or a slow load would be started over every 5 seconds, for good.
 - **One reload, then JarvisOS starts inside the screen** (Ultron's medium, 2026-12-22). If the worker's requests failed while the page's worked, the screen reloaded
@@ -38,8 +38,8 @@ on a Safari release branch on 2026-10-17. The bug doesn't say which iOS has it, 
 - A push arrives and its tap opens the chat; VoiceOver reads the two lines that come after a minute.
 - The same on the iPhone.
 
-**Left:** no offline board or chat, and no queued sends, as planned. Build 21 also touches `sw.js`, so it goes on top of this. With the Mac asleep, an iPhone may get the browser's error rather than the screen
-(README, "Known limit"); a limit in the worker a little under WebKit's 70 s would bring the screen instead. Not built: it changes the choice above.
+**Left:** no offline board or chat, and no queued sends, as planned. Build 21 also touches `sw.js`, so it goes on top of this. With the Mac asleep, an iPhone could get the browser's error rather than the screen:
+built 2026-12-31, linked above.
 
 **The five findings, checked (2026-12-22).** Web 946/946, also in `TZ=Asia/Tokyo` and `America/New_York`; the four server files that read these ones, 72/72. 111 deliberate breakages, all caught. The real `server.mjs` with headless
 Chrome: 1d05b53's screen going round with the server up, and out of it by itself once the new worker is served; a worker that never reaches the server, ending in JarvisOS after one reload, the page the same as in a plain opening; the

@@ -353,12 +353,122 @@ test('Cache Storage that never answers holds up nothing: the page opens, a new w
     const slow = world({ caches, pace: 0.01, waits });
     slow.state = 'proxy';
     await slow.open('/');
-    assert.deepEqual(waits.splice(0).slice(0, 1), [3_000]);
+    assert.deepEqual(waits.splice(0).slice(0, 2), [45_000, 3_000]);
     await slow.load('/offline.js');
     assert.deepEqual(waits, [15_000]);
     const off = await started({ src: SW.replace('const SCREEN_ON = true;', 'const SCREEN_ON = false;'), caches, pace: 0.01 });
     assert.deepEqual([off.skipped, off.claimed], [1, 1], 'nor the way back');
   }
+});
+
+// ---- a server that neither answers nor refuses: the Mac asleep ----
+
+// The worker's timers go by a clock turned by hand; `page` and `small` say what each request meets.
+async function hung({ page, small = () => new Promise(() => {}), spoil = () => {} }) {
+  const clock = { now: 0, timers: new Map(), n: 0 };
+  const caches = fakeCaches();
+  await started({ caches });
+  spoil(caches);
+  const listeners = {}, asked = [];
+  const later = (fn, ms) => { clock.timers.set(++clock.n, { at: clock.now + ms, fn }); return clock.n; };
+  const self = { location: { origin: ORIGIN }, crypto: webcrypto, addEventListener: (type, fn) => { listeners[type] = fn; } };
+  const fetch = (what, opts) => { const path = new URL(what.url ?? what, ORIGIN).pathname; asked.push([path, clock.now, opts]); return path === '/build.json' ? small(clock, later, opts) : page(clock, later); };
+  const signals = { timeout: ms => { const c = new AbortController(); later(() => c.abort(), ms); return c.signal; } };
+  vm.runInNewContext(SW, { self, caches, fetch, URL, Response, AbortSignal: signals, Uint8Array, Array, Promise, String, Number, JSON, Object, Error, setTimeout: later, clearTimeout: t => clock.timers.delete(t) });
+  const out = { asked, clock, res: undefined, at: null };
+  listeners.fetch({ request: { method: 'GET', mode: 'navigate', url: `${ORIGIN}/` }, waitUntil: () => {}, respondWith: p => p.then(r => r, e => e).then(r => { out.res = r; out.at = clock.now; }) });
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  out.until = async ms => {
+    for (;;) {
+      await settle();
+      const next = [...clock.timers].filter(([, t]) => t.at <= ms).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      clock.timers.delete(next[0]); clock.now = Math.max(clock.now, next[1].at); next[1].fn();
+    }
+    clock.now = ms;
+    return out;
+  };
+  return out;
+}
+const SERVED = body => new Response(body, { headers: { 'Content-Security-Policy': POLICY } });
+const never = () => new Promise(() => {});
+const after = (ms, give) => (clock, later) => new Promise((ok, no) => later(() => { try { ok(give()); } catch (e) { no(e); } }, ms));
+
+test('a Mac that never answers: the screen comes well inside WebKit\'s 70 s, the kept copy\'s wait counted', async () => {
+  const h = await hung({ page: never });
+  await h.until(59_999);
+  assert.equal(h.res, undefined, 'not before');
+  await h.until(70_000);
+  await isScreen(h.res);
+  assert.ok(h.at >= 60_000 && h.at + 3_000 <= 65_000, `${h.at}`);
+  assert.deepEqual(h.asked.map(a => a.slice(0, 2)), [['/', 0], ['/build.json', 45_000]]);
+  const { cache, credentials } = h.asked[1][2];
+  assert.deepEqual([cache, credentials], ['no-store', 'omit']);
+});
+
+test('a slow page is waited for: whenever the server answers anything of its own, or the page comes meanwhile', async () => {
+  // The small file came, and the page only long after.
+  for (const small of [() => Promise.resolve(SERVED('{}')), after(14_000, () => SERVED('{}')), () => Promise.resolve(new Response('no', { status: 404, headers: { 'Content-Security-Policy': POLICY } }))]) {
+    const h = await hung({ page: after(200_000, () => SERVED(APP)), small });
+    await h.until(199_000);
+    assert.equal(h.res, undefined, 'still waited for');
+    await h.until(201_000);
+    assert.equal(await h.res.text(), APP);
+  }
+  // The page came first, before the small file was asked for or beside it.
+  for (const [ms, asks] of [[44_000, 1], [59_000, 2]]) {
+    const h = await hung({ page: after(ms, () => SERVED(APP)) });
+    await h.until(ms);
+    assert.equal(await h.res.text(), APP);
+    await h.until(300_000);
+    assert.equal(h.asked.length, asks);
+  }
+});
+
+test('once its first line is there a page has no limit: a body that takes minutes comes whole', async () => {
+  let more;
+  const h = await hung({ page: () => Promise.resolve(SERVED(new ReadableStream({ start: c => { more = c; } }))) });
+  await h.until(300_000);
+  more.enqueue(new TextEncoder().encode(APP)); more.close();
+  assert.equal(await h.res.text(), APP);
+  assert.equal(h.asked.length, 1);
+});
+
+test('a small file that fails, or the proxy\'s bare 502 for it, is no answer of the server\'s', async () => {
+  for (const small of [() => Promise.reject(new TypeError('Load failed')), () => Promise.resolve(new Response(null, { status: 502 }))]) {
+    const h = await hung({ page: never, small });
+    await h.until(65_000);
+    await isScreen(h.res);
+  }
+});
+
+test('a page that fails while it is waited for gets the screen at once, and one that comes after the screen is let go', async () => {
+  const h = await hung({ page: after(50_000, () => { throw new TypeError('Load failed'); }) });
+  await h.until(50_000);
+  await isScreen(h.res);
+  let let_go = 0;
+  const l = await hung({ page: after(90_000, () => SERVED(new ReadableStream({ cancel: () => { let_go++; } }))) });
+  await l.until(100_000);
+  await isScreen(l.res);
+  assert.equal(let_go, 1);
+});
+
+test('nobody there and no whole screen kept: the page is waited for as long as the browser will', async () => {
+  const h = await hung({ page: after(80_000, () => SERVED(APP)), spoil: c => { for (const m of c.all.values()) m.delete('/offline.js'); } });
+  await h.until(79_000);
+  assert.equal(h.res, undefined);
+  await h.until(81_000);
+  assert.equal(await h.res.text(), APP);
+});
+
+test('the phone slept while a page was opening: the server still has its whole time to answer after that', async () => {
+  // Every timer is due at once when it wakes, five minutes on; the server is up and answers in a second.
+  const h = await hung({ page: never, small: after(1_000, () => SERVED('{}')) });
+  h.clock.now = 300_000;
+  await h.until(300_000);
+  assert.equal(h.asked[1][1], 300_000);
+  await h.until(400_000);
+  assert.equal(h.res, undefined, 'nobody said it isn\'t answering');
 });
 
 test('no preload: WebKit once answered it with an empty page in the home-screen app (bug 236483)', () => {

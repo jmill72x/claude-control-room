@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { readFile, mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { makeChatEnv } from './helpers/chat-env.mjs';
@@ -71,7 +72,7 @@ async function setup({ wrapStepUp = null, justStarted = false } = {}) {
 // ---- 1. a pairing code: the machine approves the first device only ----
 
 test('the device store: the machine approves while nothing is paired, and never after; a refusal counts no try and leaves the pairing waiting', async () => {
-  const dir = await mkdtemp(join('/tmp', 'ma-'));
+  const dir = await mkdtemp(join(shortTmp(), 'ma-'));
   try {
     let t = 1794380000000;
     const devices = createDeviceStore({ path: join(dir, 'devices.json'), now: () => t });
@@ -853,7 +854,7 @@ test('bin/chat-pair shortcut-code prints the code only after Face ID; Ctrl-C can
 });
 
 test('bin/chat-pair approver … on and shortcut-code on the live admin socket refuse without a TTY; off, the reads and a harness socket do not', async () => {
-  const home = await mkdtemp(join('/tmp', 'cp-'));
+  const home = await mkdtemp(join(shortTmp(), 'cp-'));
   try {
     const state = join(home, '.local', 'state', 'jarvis-os');
     await mkdir(state, { recursive: true });

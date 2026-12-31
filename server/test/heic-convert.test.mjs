@@ -1,7 +1,7 @@
 // HEIC to JPEG (lib/heic-convert.mjs): how sips is run, what is refused before and
 // after it, and that the work folder never outlives a call. The first tests use a fake
 // `run`; the last ones run the real /usr/bin/sips on a photo made here, and are
-// skipped where it is not installed.
+// skipped where it is not installed or a sandbox refuses it its temp folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -11,6 +11,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { createHeicConverter, readPixels, SIPS, CONVERT_TIMEOUT_MS, PIXELS_MAX, FIT_PX, JPEG_QUALITY, RUNS_AT_ONCE, REASONS } from '../lib/heic-convert.mjs';
+import { sipsRefused } from './helpers/sandbox.mjs';
 
 const JPEG = n => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(Math.max(0, n - 4), 7)]);
 const HEIC = Buffer.concat([Buffer.from([0, 0, 0, 0x24]), Buffer.from('ftypheic'), Buffer.alloc(40, 1)]);
@@ -218,7 +219,7 @@ test('at most two conversions run at once, whoever asks; the rest wait their tur
 const HAS_SIPS = existsSync(SIPS);
 const sips = args => new Promise((resolve, reject) => execFile(SIPS, args, err => (err ? reject(err) : resolve())));
 
-test('the real sips: a HEIC photo becomes a JPEG of the same size, and bytes that are no photo are refused', { skip: !HAS_SIPS && 'no /usr/bin/sips here' }, async t => {
+test('the real sips: a HEIC photo becomes a JPEG of the same size, and bytes that are no photo are refused', { skip: HAS_SIPS ? sipsRefused() : 'no /usr/bin/sips here' }, async t => {
   const dir = await scratch(t);
   const src = join(dir, 'src.png'), heicPath = join(dir, 'src.heic'), check = join(dir, 'check.jpg');
   await writeFile(src, png(96, 64));

@@ -11,13 +11,13 @@ import { backInBox, EMPTY_DRAFT, hasDraft } from './chat-draft.js';
 
 export const HOLD_MS = 1000;
 
-// `draft` is the page's (createDraft).
-export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = t => clearTimeout(t) }) {
+// `draft` is the page's (createDraft). `lines` keeps the line on what could not be added (left-out.js).
+export function createOutBox({ draft, lines = { read: () => null, write: () => {} }, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = t => clearTimeout(t) }) {
   // made: the draft's text, as it left the sheet. adding: files still being made ready, whatever tab
-  // he is on. unread: the line on what could not be added, there when he comes back to the tab.
+  // he is on. unread: the line on what could not be added, there when he comes back to the tab, and after the page loaded itself again.
   // noting: a voice note under way, or one that goes with what is in the box: 'message' or 'answer',
   // whichever it was begun for (voice-desk.js), else false.
-  let state = { made: null, aside: null, adding: 0, unread: null, noting: false, held: false };
+  let state = { made: null, aside: null, adding: 0, unread: lines.read(), noting: false, held: false };
   let timer = null;
   let pairing = 0; // each one's files are its own
   const listeners = new Set();
@@ -104,10 +104,10 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
     // that is over they are nobody's.
     pairing: () => pairing,
     adding: (n, of = pairing) => { if (of === pairing) set({ adding: Math.max(0, state.adding + n) }); },
-    leftOut: (words, of = pairing) => { if (of === pairing && words !== state.unread) set({ unread: words }); },
+    leftOut: (words, of = pairing) => { if (of === pairing && words !== state.unread) { lines.write(words); set({ unread: words }); } },
     noting: on => { if (on !== state.noting) set({ noting: on }); },
     // The device is no longer paired: nothing of his stays in the page.
-    forget: () => { pairing += 1; set({ made: null, aside: null, adding: 0, unread: null }); }
+    forget: () => { pairing += 1; lines.write(null); set({ made: null, aside: null, adding: 0, unread: null }); }
   };
 }
 export const ASIDE = 'Your earlier message is set aside';

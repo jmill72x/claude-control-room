@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChatStore, sniffType, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from '../lib/chat-store.mjs';
 import { createHeicConverter, SIPS } from '../lib/heic-convert.mjs';
+import { sipsRefused } from './helpers/sandbox.mjs';
 import { createDeviceStore, cookieHeader, COOKIE_NAME, PAIR_COOKIE_NAME, PAIR_CODE_TTL_MS } from '../lib/chat-devices.mjs';
 import { createChatRoutes } from '../lib/chat-routes.mjs';
 import { createSocketRouter, toInbound, SESSION_HEADER } from '../lib/chat-socket.mjs';
@@ -2438,7 +2439,7 @@ test('send: a HEIC photo is made a JPEG before it is kept; one that can\'t be co
   assert.equal((await env.post('/api/shortcut/send', { text: 'over' }, auth)).status, 429);
 });
 
-test('send with the real sips: a HEIC photo shared through a form reaches the message as a JPEG', { skip: !existsSync(SIPS) && 'no /usr/bin/sips here' }, async t => {
+test('send with the real sips: a HEIC photo shared through a form reaches the message as a JPEG', { skip: existsSync(SIPS) ? sipsRefused() : 'no /usr/bin/sips here' }, async t => {
   const env = await setup(t, { convertHeic: createHeicConverter({ maxBytes: ATTACHMENT_MAX_BYTES }) });
   const key = await env.pairKey('Phone');
   const src = join(env.dir, 'src.png'), made = join(env.dir, 'src.heic');

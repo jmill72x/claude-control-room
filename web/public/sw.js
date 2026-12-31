@@ -164,9 +164,10 @@ const SCREEN_POLICY = "default-src 'self'; script-src 'self'; object-src 'none';
 const SCREEN_TYPES = { '/offline.html': 'text/html', '/offline.js': 'text/javascript', '/offline.css': 'text/css' };
 
 // Cache Storage that never answers must hold up nothing: not a page opening, not a new worker.
+class TooLong extends Error {}
 const within = (ms, work) => {
   let timer;
-  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('took too long')), ms); });
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new TooLong('took too long')), ms); });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 };
 
@@ -235,12 +236,43 @@ async function dropOldScreens() {
 // server/lib/static.mjs), so a 502 without one never came from it.
 const fromProxy = res => res.status === 502 && !res.headers.has('Content-Security-Policy');
 
+// A Mac that is asleep takes no call and refuses none: such an opening stays blank until the browser gives
+// up, and WebKit gives up on this worker first, 70 s after the opening began, and ends in its own error. So
+// the screen comes at 60 s, which leaves the rest for the worker's own start and the kept copy (3 s).
+// A slow page is no reason for it: only one of which not even the first line came (the headers; what
+// comes after them has no limit), and then only when a small file, asked for beside it, brought no
+// answer of the server's own either. With such an answer the page is waited for as before.
+const ASK_MS = 45_000;
+const ANSWER_MS = 15_000; // begun only then, so a phone that slept on the way counts nobody out by its clock
+
+const serverAnswers = () => fetch('/build.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(ANSWER_MS) })
+  .then(res => res.headers.has('Content-Security-Policy'));
+
+// Whether nobody is there to answer `page`, an opening already asked for. It answers no as soon as the page
+// comes, and fails when the page's own request does.
+async function nobodyThere(page) {
+  const waited = ms => within(ms, page).then(() => false, err => { if (err instanceof TooLong) return true; throw err; });
+  if (!await waited(ASK_MS)) return false;
+  // The page may still come in this time too, and then it is what opens.
+  const answers = serverAnswers().catch(() => false);
+  return await waited(ANSWER_MS) && !await within(1_000, answers).catch(() => false);
+}
+
 async function openPage(request) {
+  const page = fetch(request);
   let res = null;
   let failed = null;
-  try { res = await fetch(request); } catch (err) { failed = err; }
+  let nobody = false;
+  try {
+    nobody = await nobodyThere(page);
+    if (!nobody) res = await page;
+  } catch (err) { failed = err; }
   if (res && !fromProxy(res)) return res;
   const screen = await within(3_000, kept('/offline.html')).catch(() => null);
+  if (nobody) {
+    if (!screen) return page; // no screen: waited for as long as the browser will, as without this
+    page.then(late => late.body?.cancel()).catch(() => {}); // nobody reads one that comes after the screen
+  }
   if (!screen && failed) throw failed; // no screen: the browser's own error, as without this
   return screen ?? res;
 }

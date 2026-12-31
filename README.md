@@ -1120,7 +1120,7 @@ During a fire drill it also says what to do meanwhile, from two times the page k
 **What the worker answers, and what it never does**
 
 - **Only page openings, and only when no server answered.** Every opening goes to the server
-  first. The screen comes when the network fails, or on the bare 502 that Tailscale Serve
+  first. The screen comes when the network fails, when nothing answers for a minute (below), or on the bare 502 that Tailscale Serve
   sends for a server that is down: a 502 without the policy header that every answer
   of this server's own carries (`setBaseHeaders`). An error from the server itself passes through.
 - **Never the app, its assets or `/api`:** those requests are left to the browser. A page that is
@@ -1159,10 +1159,12 @@ resort for one iPhone: delete the home-screen app and add it again, then pair it
 **A device with an older worker** sees what it saw before, until it has opened JarvisOS once.
 Its pushes are the same under either worker: same registration, subscription and permission.
 
-**Known limit:** a server that takes the connection and never answers, or a Mac that is asleep, is no failure until the
-browser gives up, so the page stays blank until then, as before. On an iPhone or iPad that can be well over a minute, and may end in the
-browser's own error instead of the screen: after 70 s WebKit stops waiting for the worker and opens the page
-without it, and it sets no limit of its own on that request (read in its source on 2026-12-22, not tried).
+**A server that never answers** (since 2026-12-31): a Mac that is asleep neither answers nor refuses, so no request fails until the browser gives up.
+The screen then comes after **60 seconds**. Before that the page stays blank. At 45 s without the first line of the page the worker asks for `/build.json` beside it. If
+neither has brought an answer of the server's own 15 s later, the screen comes, and goes on trying as ever. If the small file is answered, whatever the
+answer, the server is only slow, and the page is waited for as long as the browser will. Once the first line of the page is there nothing limits the rest. Only page openings
+are counted, never a file, an upload, the event stream, `/api` or a push. Why 60: after 70 s WebKit stops waiting for the worker and opens the page without it, which ends in the browser's own error (read
+in its source, not tried), and that time also holds the worker's start and up to 3 s for the kept copy.
 
 Tests: `web/test/orbit-unreachable.test.js`.
 

@@ -1297,6 +1297,9 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-pasted { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.85em; line-height: 1.4; color: var(--c-ink); }
 .o-chat-pasted span { min-width: 0; overflow-wrap: anywhere; }
 .o-chat-pasted .o-cbtn { flex: none; }
+.o-chat-leftout { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.o-chat-leftout p { min-width: 0; overflow-wrap: anywhere; }
+.o-chat-leftout .o-chat-iconbtn { margin: -10px 0; }
 .o-chat-pastesaid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .o-chat-filepick { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .o-chat-area { flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: 33vh; padding: 10px 14px; border-radius: 22px; resize: none; line-height: 1.4; background: var(--c-input); border-color: var(--c-input-border); color: var(--c-heading); font-size: 1em; }

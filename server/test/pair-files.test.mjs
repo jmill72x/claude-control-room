@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { mkdtemp, mkdir, readFile, writeFile, rm, chmod, stat, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { call } from './helpers/chat-env.mjs';
@@ -44,7 +45,7 @@ const quick = async () => {};
 // ---- 1. reading one file ----
 
 test('readRows: a list of rows is read; no file is absent; anything else that is there is broken, and why', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pf-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pf-'));
   try {
     const p = join(dir, 'list.json');
     const isRow = v => v !== null && typeof v === 'object' && typeof v.id === 'string';
@@ -80,7 +81,7 @@ test('readRows: a list of rows is read; no file is absent; anything else that is
 
 // Ultron's 12-10 low (board 66782e2b): one failed read decided the whole run.
 test('a file that can\'t be read is tried three times over a second before it is called broken; one that is not there, or is not the list, is not tried again', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pf-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pf-'));
   try {
     const p = join(dir, 'devices.json');
     const isRow = v => v !== null && typeof v === 'object' && typeof v.id === 'string';
@@ -177,7 +178,7 @@ test('a row is what each store writes: a device has an id and a token hash, a pa
 });
 
 test('readSeen: the note names only the two files and the mark that a passkey counts; none is no knowledge; one that is there and is no such map is broken', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pf-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pf-'));
   try {
     const p = join(dir, SEEN_FILE);
     assert.deepEqual(await readSeen(p), { state: 'absent', seen: {} });
@@ -340,7 +341,7 @@ test('the words: each problem names its file and why, never a path; the refusal,
 // ---- 3. the guard ----
 
 async function guardWorld() {
-  const dir = await mkdtemp(join('/tmp', 'pg-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pg-'));
   const w = { dir, note: join(dir, SEEN_FILE), t: T0, logs: [], errors: [], pages: [], timers: [], pageAnswer: () => ({ sent: true }) };
   w.guard = (opts = {}) => createPairGuard({
     notePath: w.note, now: () => w.t, log: l => w.logs.push(l), logError: l => w.errors.push(l),
@@ -830,7 +831,7 @@ test('each broken or gone file is paged at once with its own ntfy title, and a p
 // ---- 4. the stores ----
 
 test('the device store: what it found at its path; a closed one starts and approves no pairing and changes no mark, and counts no try', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pd-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pd-'));
   try {
     const path = join(dir, 'devices.json');
     let shut = null, saved = 0;
@@ -928,7 +929,7 @@ test('the device store: what it found at its path; a closed one starts and appro
 });
 
 test('the passkey store: what it found at its path; a closed one starts no set-up, confirms nothing by code or by an ask, and says so to a challenge', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pk-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pk-'));
   try {
     const path = join(dir, 'passkeys.json');
     const origin = `https://${HOST}`;
@@ -1032,7 +1033,7 @@ test('the passkey store: what it found at its path; a closed one starts no set-u
 // paired approver, so a holder's row in devices.json unmarked by hand, or passkeys.json
 // swapped for a row that counts for nothing, emptied the list as `[]` does.
 test('the passkey store leaves on file the rows it would take out when none would be left and the note says one counted before; and it tells each write\'s count', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pk-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pk-'));
   try {
     const path = join(dir, 'passkeys.json');
     const origin = `https://${HOST}`;
@@ -1116,7 +1117,7 @@ test('the passkey store leaves on file the rows it would take out when none woul
 // One install: a data folder with the two files, and a state folder with the note,
 // as far apart as the real ones are. `boot` is one start of the server over them.
 async function install() {
-  const root = await mkdtemp(join('/tmp', 'pi-'));
+  const root = await mkdtemp(join(shortTmp(), 'pi-'));
   const w = { root, data: join(root, 'data'), state: join(root, 'state'), clock: { t: T0 }, boots: [] };
   await mkdir(w.data, { mode: 0o700 });
   await mkdir(w.state, { mode: 0o700 });

@@ -6,12 +6,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, appendFile, chmod, symlink, rm, readdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createFeedReader, readFeedConfig, DEFAULT_FEED_DIR, PER_AGENT, TEXT_MAX, TITLE_MAX, LINE_MAX, READ_MAX, TOTAL_TEXT_MAX, FUTURE_SLACK_MS, PENDING_MAX_MS, DISCORD_WORST } from '../lib/feed.mjs';
 import { link } from 'node:fs/promises';
 import { createFeedRoutes } from '../lib/feed-routes.mjs';
 import { makeChatEnv } from './helpers/chat-env.mjs';
+import { closedTmp } from './helpers/temp.mjs';
 
 const KEYS = ['lead', 'builder', 'scout'];
 const T0 = Date.parse('2026-11-09T12:00:00.000Z');
@@ -20,7 +21,7 @@ const line = (o) => JSON.stringify(o) + '\n';
 const post = (agent, n, extra = {}) => ({ ts: iso(T0 + n * 60e3), agent, title: `Title ${n}`, text: `Post ${n} from ${agent}`, ...extra });
 
 async function makeDir() {
-  const top = await mkdtemp(join(tmpdir(), 'feed-test-'));
+  const top = await mkdtemp(join(closedTmp(), 'feed-test-'));
   const dir = join(top, 'feed');
   await mkdir(dir, { mode: 0o700 });
   return { top, dir, cleanup: () => rm(top, { recursive: true, force: true }) };

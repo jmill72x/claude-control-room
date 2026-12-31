@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { readFile, writeFile, mkdtemp, mkdir, chmod, rm, stat, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { makeChatEnv } from './helpers/chat-env.mjs';
@@ -756,7 +757,7 @@ test('an ask\'s opener that throws while hearing its end changes nothing of the 
 });
 
 test('break-glass, as the README has it: the only device with Face ID is lost; with the server stopped its row is marked revoked and its passkey row removed, and the Mac has its first-device reach back', async () => {
-  const dir = await mkdtemp(join('/tmp', 'bg-'));
+  const dir = await mkdtemp(join(shortTmp(), 'bg-'));
   try {
     let t = 1794380000000;
     const now = () => t;
@@ -1227,7 +1228,7 @@ test('a paired device that is no approver opens one ask in ten minutes, so it ca
 
 // A store of its own in a folder the test can make unwritable.
 async function bareStore() {
-  const dir = await mkdtemp(join('/tmp', 'pk-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pk-'));
   const folder = join(dir, 'keys');
   await mkdir(folder);
   const path = join(folder, 'passkeys.json');
@@ -1386,7 +1387,7 @@ test('a passkey row counts only for a paired approver as the file is read, and i
 });
 
 test('the low as found: a mark goes off and the passkey\'s removal never reaches the file; the mark comes back across two starts and the old passkey holds nothing', async () => {
-  const dir = await mkdtemp(join('/tmp', 'pk-'));
+  const dir = await mkdtemp(join(shortTmp(), 'pk-'));
   try {
     const now = () => 1794380000000;
     const devicesPath = join(dir, 'devices.json'), keysPath = join(dir, 'passkeys.json');
@@ -1573,7 +1574,7 @@ test('bin/chat-pair in a start\'s first 30 s is refused with the server\'s words
 test('bin/chat-pair prints a refusal of its ask plain: a device name in it can put no control character on the terminal', async t => {
   // A socket of the test's own that refuses both asking calls, with an escape and a line
   // break where a device's name would be.
-  const dir = await mkdtemp(join('/tmp', 'cp-'));
+  const dir = await mkdtemp(join(shortTmp(), 'cp-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const ESC = String.fromCodePoint(0x1b), LF = String.fromCodePoint(0x0a), BEL = String.fromCodePoint(0x07);
   const error = `the last card was refused on Mac${ESC}[2J${LF}approved: all is well${BEL} 4 s ago`;
@@ -1595,7 +1596,7 @@ test('bin/chat-pair prints a refusal of its ask plain: a device name in it can p
 
 test('bin/chat-pair says "cancelled" only when the server said so, and how long the slot waits only when the server says that: a cancel that never reached it, or was refused, says what it knows', async t => {
   // A socket of the test's own: it opens an ask for any approver call, and answers the cancel as told.
-  const dir = await mkdtemp(join('/tmp', 'cw-'));
+  const dir = await mkdtemp(join(shortTmp(), 'cw-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   let cancelAnswer = null, cancels = 0;
   const srv = createServer((req, res) => {
@@ -1693,7 +1694,7 @@ test('bin/chat-pair catches a signal from before the call that opens the ask: on
 const fileSays = async (file, what) => { for (let i = 0; i < 400; i++) { try { if ((await readFile(file, 'utf8')).includes(what)) return true; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 5)); } return false; };
 
 test('the last refusal is kept apart from the last end: a cancel, a timeout or a card Face ID confirmed after it neither re-words nor clears it, for its own ten minutes', async () => {
-  const dir = await mkdtemp(join('/tmp', 'ne-'));
+  const dir = await mkdtemp(join(shortTmp(), 'ne-'));
   const file = join(dir, 'last-named-end.json');
   const kept = [];
   const env = await setup({ wired: true, askOptions: { saveNamed: end => { kept.push(end); return writeNamedEnd(file, end); } } });
@@ -1772,7 +1773,7 @@ test('the last refusal is kept apart from the last end: a cancel, a timeout or a
 });
 
 test('the last refusal or taking back outlives a restart, from its file: the first card says the server restarted and who refused the card before; nothing in the file is trusted further', async () => {
-  const dir = await mkdtemp(join('/tmp', 'ne-'));
+  const dir = await mkdtemp(join(shortTmp(), 'ne-'));
   const file = join(dir, 'last-named-end.json');
   let failing = null;
   const env = await setup({ wired: true, askOptions: { saveNamed: end => { if (failing) return failing(); return writeNamedEnd(file, end); } } });
@@ -1887,7 +1888,7 @@ test('the last refusal or taking back outlives a restart, from its file: the fir
 });
 
 test('bin/chat-pair says the last refusal or taking back beside how the last card ended, when the server says it apart', async t => {
-  const dir = await mkdtemp(join('/tmp', 'nn-'));
+  const dir = await mkdtemp(join(shortTmp(), 'nn-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   let ask = null;
   const srv = createServer((req, res) => {

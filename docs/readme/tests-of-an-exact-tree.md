@@ -22,4 +22,12 @@ of both suites passed; a skipped one did not. It is 1 for anything else and 2 fo
 
 **What it does not do.** The tests are code, and they run with the rights of whoever runs the program: it makes sure which tests run, not what they may do. That is for the review of the tree. It is no test of the page in a browser, and it builds nothing.
 
+#### In an agent's sandbox
+
+`cd server && npm test` there ends with **1 failed and 3 skipped**, and nothing has to be compared with an untouched base. The one that fails is "the real say, where there is one: a short reply becomes an MPEG-4 audio file" (`chat-speech.test.mjs`): `say` finds no AAC encoder there. Any other failure is the build's own.
+
+- **A skip** is given by `server/test/helpers/sandbox.mjs`, and its reason begins with `sandbox:` and names what was refused. The helper tries the very thing the test needs, and skips only when that is refused with EPERM or EACCES: never on an environment variable, a guess, or because a test failed. The three need `/bin/ps` once and `sips` twice.
+- **Outside a sandbox** nothing is refused, so nothing is skipped. If something were, `bin/test-tree.mjs` passes no tree with a skipped test in it, and names it.
+- **A test's folder** comes from `os.tmpdir()`, never from `/tmp` written out. `helpers/temp.mjs` has `shortTmp()` for a socket, whose path must fit in 104 bytes, and `closedTmp()` for a folder the server must accept as closed to others.
+
 Code: `bin/test-tree.mjs`, `bin/closed-folder.mjs`. Tests: `server/test/test-tree.test.mjs`, on small checkouts of their own. Notes: [the build's](../next/2026-12-26-tests-of-an-exact-tree.md).

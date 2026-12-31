@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeChatEnv } from './helpers/chat-env.mjs';
+import { closedTmp } from './helpers/temp.mjs';
 import { createChatRoutes } from '../lib/chat-routes.mjs';
 import { createHealTaps, TAPS_PER_MINUTE } from '../lib/heal-routes.mjs';
 import { chatEventLine, ALERTED_KINDS } from '../lib/chat-events.mjs';
@@ -164,7 +165,7 @@ test("sendAlert passes ntfy's priority; #pepper gets the words", async () => {
 });
 
 test('a standalone script passes the ownership rule with no package beside it; a loose one does not', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'heal-script-'));
+  const dir = await mkdtemp(join(closedTmp(), 'heal-script-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await chmod(dir, 0o700);
   const script = join(dir, 'missed-runs');

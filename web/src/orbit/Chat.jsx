@@ -1138,7 +1138,12 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         </ul>
       )}
       {files.some(isPaste) && <p className="o-chat-sub" role="status">{pasteKept ? KEPT : NOT_KEPT}</p>}
-      {fileNote && <p className="o-chat-sub" role="alert">{fileNote}</p>}
+      {fileNote && (
+        <div className="o-chat-leftout">
+          <p className="o-chat-sub" role="alert">{fileNote}</p>
+          <button type="button" className="o-chat-iconbtn" aria-label="Close this line" onClick={() => outBox.leftOut(null)}>×</button>
+        </div>
+      )}
       {note.phase === 'recording' && (
         <div className="o-chat-rec" role="status" aria-live="polite">
           <span className="o-chat-rec-dot" aria-hidden="true" />

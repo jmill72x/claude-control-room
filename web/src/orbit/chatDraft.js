@@ -3,10 +3,11 @@ import { createDraft, forWord } from '../lib/orbit/chat-draft.js';
 import { sha256Hex } from '../lib/orbit/chat.js';
 import { createOutBox } from '../lib/orbit/out-box.js';
 import { wantBox } from './chatBox.js';
+import { leftOut } from './leftOut.js';
 
 // The page's one draft (lib/orbit/chat-draft.js), and what fills its box (outBox.js has the rest).
 export const draft = createDraft();
-export const outBox = createOutBox({ draft });
+export const outBox = createOutBox({ draft, lines: leftOut });
 export const useDraft = () => useSyncExternalStore(draft.subscribe, draft.get, draft.get);
 
 // Ask Jarvis was tapped: what it is about (ask-about.js askItem, askPost, askFile) goes over

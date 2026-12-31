@@ -14,6 +14,7 @@ import { createRegistry } from '../collectors/registry.mjs';
 import { createHandler } from '../routes.mjs';
 import { readHealthConfig, findSession } from '../lib/health.mjs';
 import { PYTHON } from '../lib/program-check.mjs';
+import { startRefused } from './helpers/sandbox.mjs';
 
 const NOW = Date.parse('2026-10-21T15:00:00Z');
 const fresh = () => mkdtempSync(join(tmpdir(), 'ccr-health-'));
@@ -295,7 +296,7 @@ const waitFor = async (check, what) => {
   assert.fail(what);
 };
 
-test('with the real ps: a process started as `claude -n <name>` counts, and not while it is stopped', async () => {
+test('with the real ps: a process started as `claude -n <name>` counts, and not while it is stopped', { skip: startRefused('/bin/ps') }, async () => {
   const name = `ccr-test-${process.pid}`;
   // node, shown to ps as `claude -e … -- -n <name>` through argv0.
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', '-n', name], { argv0: 'claude', stdio: 'ignore' });

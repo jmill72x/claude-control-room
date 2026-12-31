@@ -618,7 +618,9 @@ test('for real: a scratch script runs with no terminal, from ~/Projects, in its 
       '#!/bin/bash',
       'if [ -t 0 ]; then echo "tty: yes"; else echo "tty: no"; fi',
       'echo "pwd: $PWD"',
-      'echo "pgid: $(ps -o pgid= -p $$ | tr -d " ") pid: $$"',
+      // There is a group by this script's own number only when the script leads one. (Asked with a
+      // signal that does nothing, since a sandbox refuses ps.)
+      'if kill -0 -- "-$$" 2>/dev/null; then echo "own group: yes"; else echo "own group: no"; fi',
       'echo "xpc: ${XPC_SERVICE_NAME:-none} tmux: ${TMUX:-none} secret: ${SECRET_TOKEN:-none}"',
       'echo "OK, degraded: Jarvis is up (test)."',
       ''
@@ -637,9 +639,7 @@ test('for real: a scratch script runs with no terminal, from ~/Projects, in its 
     const out = await readFile(join(env.chatDir, 'recover', (await readdir(join(env.chatDir, 'recover')))[0]), 'utf8');
     assert.match(out, /^tty: no$/m);
     assert.match(out, new RegExp(`^pwd: ${join(home, 'Projects').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
-    const m = /^pgid: (\d+) pid: (\d+)$/m.exec(out);
-    assert.ok(m, out);
-    assert.equal(m[1], m[2], 'a process group of its own: a restart of this server does not end it');
+    assert.match(out, /^own group: yes$/m, 'a process group of its own: a restart of this server does not end it');
     assert.match(out, /^xpc: none tmux: none secret: none$/m);
     real.stop();
   } finally { await env.close(); await rm(home, { recursive: true, force: true }); }

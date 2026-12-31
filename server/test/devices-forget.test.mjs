@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { fileURLToPath } from 'node:url';
 import { createDeviceStore, PAIR_COOKIE_NAME, FORGET_MAX } from '../lib/chat-devices.mjs';
 import { createAdminRouter } from '../lib/chat-routes.mjs';
@@ -17,7 +18,7 @@ const T0 = 1794380000000;
 const DAY = 864e5;
 
 async function world({ closed = () => null } = {}) {
-  const dir = await mkdtemp(join('/tmp', 'df-'));
+  const dir = await mkdtemp(join(shortTmp(), 'df-'));
   const w = { dir, path: join(dir, 'devices.json'), t: T0, events: [], saves: 0 };
   w.store = createDeviceStore({ path: w.path, now: () => w.t, onEvent: e => w.events.push(e), closed, onSaved: () => { w.saves++; } });
   await w.store.load();
@@ -231,7 +232,7 @@ test('bin/chat-pair --devices leaves revoked rows out and counts them; --all lis
 });
 
 test('bin/chat-pair forget-revoked: refused without a TTY on the live socket, and refused with the closed words on a closed server', async t => {
-  const home = await mkdtemp(join('/tmp', 'cp-'));
+  const home = await mkdtemp(join(shortTmp(), 'cp-'));
   try {
     const state = join(home, '.local', 'state', 'jarvis-os');
     await mkdir(state, { recursive: true });

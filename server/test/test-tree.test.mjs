@@ -113,6 +113,18 @@ test('anything that did not pass is no pass, and is named: failed, skipped, stil
   await assert.rejects(none.run({ tree: await none.git('write-tree') }).then(r => { if (!r.ok) throw new Error('no pass'); }), /no pass|gave no totals/);
 });
 
+test('a test skipped because a sandbox forbids it (helpers/sandbox.mjs) is no pass here, and its reason is named', async t => {
+  // The helper itself, on a folder that really refuses.
+  const helper = await readFile(new URL('./helpers/sandbox.mjs', import.meta.url), 'utf8');
+  const shut = `${START}import { mkdirSync } from 'node:fs';\nimport { writeRefused } from './helpers/sandbox.mjs';
+mkdirSync('../shut', { mode: 0o500 });\ntest('needs that folder', { skip: writeRefused('../shut') }, () => {});`;
+  const w = await world(t, { server: { 'z.test.mjs': shut, 'helpers/sandbox.mjs': helper } });
+  const r = await w.run();
+  assert.deepEqual([r.ok, r.suites.map(s => [s.ok, s.counts.failed, s.counts.skipped])], [false, [[false, 0, 1], [true, 0, 0]]]);
+  assert.ok(w.logs.includes('  skipped: needs that folder (server/test/z.test.mjs): sandbox: writing in ../shut is refused (EACCES)'), w.logs.join('\n'));
+  assert.equal(w.logs.at(-1), `test-tree: tree ${w.tree} did NOT pass`);
+});
+
 test('one suite after the other, never both at once', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'test-tree-log-')));
   t.after(() => rm(dir, { recursive: true, force: true }));

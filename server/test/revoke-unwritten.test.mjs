@@ -10,6 +10,7 @@ import { createServer, request } from 'node:http';
 import { execFile } from 'node:child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { fileURLToPath } from 'node:url';
 import { createChatStore } from '../lib/chat-store.mjs';
 import { createDeviceStore, cookieHeader, COOKIE_NAME, PAIR_COOKIE_NAME, revokeUnwrittenWords, REVOKE_AGAIN_WORDS } from '../lib/chat-devices.mjs';
@@ -41,7 +42,7 @@ const call = ({ socketPath, port, method = 'GET', path, headers = {}, body }) =>
 // device's revoke takes its keys (`swept` false when the device's own write failed).
 async function setup(t) {
   // Short, for the admin socket's path (104 bytes at most).
-  const dir = await mkdtemp(join('/tmp', 'rvu-'));
+  const dir = await mkdtemp(join(shortTmp(), 'rvu-'));
   t.after(async () => { await chmod(dir, 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const env = { dir, clock: { t: T0 }, seen: [], lines: [], devicesPath: join(dir, 'devices.json'), keysPath: join(dir, 'shortcut-keys.json') };
   const now = () => env.clock.t;

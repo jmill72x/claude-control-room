@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { join } from 'node:path';
+import { shortTmp } from './helpers/temp.mjs';
 import { readFile, mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { makeChatEnv } from './helpers/chat-env.mjs';
 import { createStepUp, deviceEvent, CHALLENGE_TTL_MS, REGISTER_TTL_MS } from '../lib/stepup.mjs';
@@ -385,7 +386,7 @@ test('server.mjs hands every device event to deviceEvent; chat-pair passkey refu
 
 test('chat-pair <CODE> on the live admin socket refuses without a TTY; a harness socket elsewhere may approve (board b8853fae)', async () => {
   const bin = new URL('../../bin/chat-pair', import.meta.url).pathname;
-  const home = await mkdtemp(join('/tmp', 'cp-'));
+  const home = await mkdtemp(join(shortTmp(), 'cp-'));
   try {
     const state = join(home, '.local', 'state', 'jarvis-os');
     await mkdir(state, { recursive: true });
