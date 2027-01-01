@@ -8,7 +8,7 @@ it. Nothing has to be chosen: he pastes, and taps Send.
   that takes it out, and under it "Kept on this device until it is sent." He can write something with it or nothing. In the
   thread it is "Pasted text" with its size.
 - **A tap on the chip copies the text,** in the box, on a message that did not go and on one that did. Under its words it says
-  "Tap to copy", then "Copied". On a sent message Download stands beside it and works as it did. Before it is sent the text comes
+  "Tap to copy", then "Copied". On a sent message Download stands beside it, or Share in the app on an iPhone or iPad ([why](a-file-in-chat.md)). Before it is sent the text comes
   from the page. After that the device has no copy, so it comes from the server, over the route that serves the file to a paired
   device. A browser that lets no page wait for a text inside a tap says "Tap again to copy", and the second tap does. When the
   server has the file no more: "This text is no longer kept". When it answered with an error: "Not copied. Try once more". Only

@@ -3,12 +3,12 @@
 // label, path and name is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, closeSync, openSync, constants } from 'node:fs';
+import { mkdtempSync, writeFileSync, utimesSync, chmodSync, closeSync, openSync, constants } from 'node:fs';
 import { symlink } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHealth, readStateToken, runJobStatus, runPs, JOB_STATUS_TIMEOUT_MS, untilCached, FIRST_CRONS_WAIT_MS, readBoardTokenView, BOARD_TOKEN_STATES } from '../collectors/health.mjs';
+import { createHealth, readWatchFile, runJobStatus, runPs, JOB_STATUS_TIMEOUT_MS, untilCached, FIRST_CRONS_WAIT_MS, readBoardTokenView, BOARD_TOKEN_STATES } from '../collectors/health.mjs';
 import { createCache } from '../cache.mjs';
 import { createRegistry } from '../collectors/registry.mjs';
 import { createHandler } from '../routes.mjs';
@@ -42,6 +42,11 @@ const REPORT = JSON.stringify({
 const PS = '  77   501 Ss   1-02:00:00 claude -n Lead --channels plugin:chat\n  78   501 S       00:10 /bin/zsh -l\n';
 const PRINT = '\tstate = running\n\truns = 3\n\tlast exit code = 1\n';
 
+// The Pi watch's state file with this word, written an hour ago, and no second file.
+const word = text => async path => {
+  if (path.endsWith('.faults')) throw Object.assign(new Error('none'), { code: 'ENOENT' });
+  return { text, writtenAt: NOW - 3600e3 };
+};
 function harness(over = {}) {
   const calls = { jobStatus: [], ps: 0, print: [], token: [], log: [], logged: [] };
   const health = createHealth({
@@ -52,7 +57,7 @@ function harness(over = {}) {
     jobStatus: async path => { calls.jobStatus.push(path); return REPORT; },
     ps: async () => { calls.ps++; return PS; },
     launchctlPrint: async label => { calls.print.push(label); return PRINT; },
-    readToken: async path => { calls.token.push(path); return 'UP'; },
+    readWatch: async path => { calls.token.push(path); return word('UP')(path); },
     logMtime: async path => { calls.log.push(path); return NOW - 60e3; },
     log: line => calls.logged.push(line),
     now: () => NOW,
@@ -113,17 +118,17 @@ test('no job-status path: Jobs is not set up, the KeepAlive jobs are unknown, an
 });
 
 test("without job-status, a log older than 15 minutes makes the NAS unknown", async () => {
-  const { health } = harness({ settings: settingsWith(null), logMtime: async () => NOW - 16 * 60e3, readToken: async () => 'DOWN' });
+  const { health } = harness({ settings: settingsWith(null), logMtime: async () => NOW - 16 * 60e3, readWatch: word('DOWN') });
   const pi = (await health.collect()).services[3];
   assert.deepEqual([pi.state, pi.label, pi.why], ['unknown', null, "the watch's log is more than 15 minutes old"]);
-  const { health: h2 } = harness({ settings: settingsWith(null), logMtime: async () => NOW - 15 * 60e3, readToken: async () => 'DOWN' });
+  const { health: h2 } = harness({ settings: settingsWith(null), logMtime: async () => NOW - 15 * 60e3, readWatch: word('DOWN') });
   assert.equal((await h2.collect()).services[3].state, 'down');
 });
 
 test("with job-status answering, the NAS counts only while the watch's own job is OK", async () => {
   const report = JSON.parse(REPORT);
   report.jobs[2] = entry('com.example.nas-watch', { ok: false, last_exit: 1, reason: 'last exit code 1' });
-  const { health, calls } = harness({ jobStatus: async () => JSON.stringify(report), readToken: async () => 'DOWN' });
+  const { health, calls } = harness({ jobStatus: async () => JSON.stringify(report), readWatch: word('DOWN') });
   const out = await health.collect();
   const pi = out.services[3];
   assert.deepEqual([pi.state, pi.why], ['unknown', 'the watch is not OK: last exit code 1']);
@@ -134,8 +139,38 @@ test("with job-status answering, the NAS counts only while the watch's own job i
   assert.equal((await h2.collect()).services[3].why, 'job-status does not list the watch');
 });
 
+test("the watch's second file, from the disk: its faults reach the chip, an unusable one is logged once, and none at all is an older watch", async () => {
+  const dir = fresh();
+  const stateFile = join(dir, 'watch.state');
+  writeFileSync(stateFile, 'UP');
+  const settings = readHealthConfig({ health: { jobStatus: '/secret/bin/job-status', services: [{ ...SERVICES[3], stateFile }] } });
+  const { health, calls } = harness({ settings, readWatch: undefined });
+  const read = async (text, at = NOW) => {
+    if (text !== null) { writeFileSync(`${stateFile}.faults`, text); utimesSync(`${stateFile}.faults`, at / 1000, at / 1000); }
+    const pi = (await health.collect()).services[0];
+    assert.ok(!Object.hasOwn(pi, 'began'));
+    return [pi.state, pi.label, pi.line, pi.also.map(f => [f.fault, f.downSince]), pi.alsoRead];
+  };
+  const UP = ['up', 'up', 'Every check passed.', []];
+  const sec = NOW / 1000 - 7200;
+  assert.deepEqual(await read(null), [...UP, false]);
+  assert.deepEqual(calls.logged, [], 'no file is no trouble');
+  assert.deepEqual(await read('END'), [...UP, true]);
+  const one = ['warning', 'safety job off', 'A job that protects the files on its disks is switched off.', [['SAFETY_OFF', sec * 1000]]];
+  assert.deepEqual(await read(`SAFETY_OFF ${sec}\nEND\n`), [...one, true]);
+  const two = await read(`SAFETY_OFF ${sec}\nCHECK_LATE ${sec}\nEND`);
+  assert.deepEqual([two[0], two[1], two[2]], ['warning', '2 faults', `${one[2]} Its monthly disk check is overdue.`]);
+  assert.deepEqual(calls.logged, []);
+  assert.deepEqual(await read(`SAFETY_OFF ${sec}\nFAN_OFF ${sec}\nEND`), [...one, false], 'a word from a newer watch: the rest still counts');
+  assert.deepEqual(await read(`SAFETY_OFF ${sec}\n`), [...UP, false], 'cut off');
+  await read(`SAFETY_OFF ${sec}\n`);
+  assert.deepEqual(await read(`SAFETY_OFF ${sec}\nEND`, NOW - 16 * 60e3), [...UP, false], 'left behind by a watch that no longer writes it');
+  assert.deepEqual(await read(`${'X'.repeat(600)}\nEND`), [...UP, false], 'too long');
+  assert.deepEqual(calls.logged, ['has a line that is not known here', 'has no end', 'was not written in the last 15 minutes', 'could not be read'].map(w => `health: the Pi watch's faults file ${w}`));
+});
+
 test('an unreadable state file is unknown, said plainly', async () => {
-  const { health } = harness({ readToken: async () => { throw new Error('ENOENT: /secret/place/watch.state'); } });
+  const { health } = harness({ readWatch: async () => { throw new Error('ENOENT: /secret/place/watch.state'); } });
   const pi = (await health.collect()).services[3];
   assert.deepEqual([pi.state, pi.why], ['unknown', "the watch's state file could not be read"]);
 });
@@ -317,22 +352,24 @@ test("the state file's token is read from a small regular file, and nothing else
   const dir = fresh();
   const file = join(dir, 'watch.state');
   writeFileSync(file, 'TM_STALE');
-  assert.equal(await readStateToken(file), 'TM_STALE');
+  utimesSync(file, 1_790_000_000, 1_790_000_000);
+  assert.deepEqual(await readWatchFile(file), { text: 'TM_STALE', writtenAt: 1_790_000_000_000 });
   writeFileSync(file, '  UP\n');
-  assert.equal(await readStateToken(file), 'UP');
+  assert.equal((await readWatchFile(file)).text, 'UP');
   writeFileSync(file, 'X'.repeat(65));
-  await assert.rejects(readStateToken(file), /not a small regular file/);
+  assert.equal((await readWatchFile(file, 65)).text.length, 65, 'the second file may be longer');
+  await assert.rejects(readWatchFile(file), /not a small regular file/);
   const link = join(dir, 'link.state');
   writeFileSync(file, 'UP');
   await symlink(file, link);
-  await assert.rejects(readStateToken(link), err => err.code === 'ELOOP');
+  await assert.rejects(readWatchFile(link), err => err.code === 'ELOOP');
   const fifo = join(dir, 'fifo.state');
   execFileSync('/usr/bin/mkfifo', [fifo]);
   const release = () => { try { closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK)); } catch { /* no reader */ } };
   const timer = setTimeout(release, 2000);
   const started = Date.now();
   try {
-    await assert.rejects(readStateToken(fifo), /not a small regular file/);
+    await assert.rejects(readWatchFile(fifo), /not a small regular file/);
     assert.ok(Date.now() - started < 1000, 'a FIFO is not waited on');
   } finally {
     clearTimeout(timer);

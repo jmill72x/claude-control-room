@@ -258,6 +258,9 @@ test('alert cards: waits first, then each raised alert with what to do; acked on
   assert.equal(cards[2].itemId, null);
   const pi = alertCards({ alerts: [{ ...svcAlert, key: 'service:pi:Shed:TM_STALE' }], acked: [], needsYou: [], now: NOW_MS }).cards[0];
   assert.deepEqual([pi.chip, Boolean(pi.alert)], ['Pi', true], 'a late backup is not "Service down"');
+  assert.match(pi.what, /acknowledge it: the alert stays quiet for 24 hours .* if the fault is still there/);
+  assert.doesNotMatch(pi.what, /outage|down|service/, 'nor is it in its help');
+  assert.match(cards[3].what, /If the outage is known/, 'and a service that is down still is');
   assert.deepEqual(alertCards({ alerts: null, acked: null, needsYou: null, now: NOW_MS }), { cards: [], acked: 0 });
   // The usage readings have stopped (board 4a8037e0), beside the usage panel's other alerts.
   const usage = key => alertCards({ alerts: [{ kind: 'usage-gate', key, text: 'Words' }], acked: [], needsYou: [], now: NOW_MS }).cards[0];

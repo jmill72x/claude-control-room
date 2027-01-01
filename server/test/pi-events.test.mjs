@@ -4,20 +4,20 @@
 // name is invented, and nothing touches :8322, data/ or ~/.local/state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createChatStore } from '../lib/chat-store.mjs';
-import { createEvents, eventText, keyHash, PER_SOURCE_HOURLY } from '../lib/events.mjs';
+import { createEvents, eventText, keyHash, isReservedSource, SOURCE_NAME, DAILY_TOTAL, PI_LEDGER, PI_DISK_LEDGER, PI_HOURLY, PI_DAILY } from '../lib/events.mjs';
 import { toInbound } from '../lib/chat-socket.mjs';
 import { createFindings, subjectReads } from '../lib/findings.mjs';
 import { findingPrint } from '../lib/finding-note.mjs';
 import { createHealth } from '../collectors/health.mjs';
 import { runNotifier } from '../collectors/notifier.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
-import { decoratePayload } from '../lib/acks.mjs';
+import { ackNotice, decoratePayload } from '../lib/acks.mjs';
 import { pushableFrom } from '../lib/push-alerts.mjs';
-import { readHealthConfig, piFaultOf, serviceAlertKey, PI_TOKENS } from '../lib/health.mjs';
+import { readHealthConfig, piFaultOf, serviceAlertKey, PI_TOKENS, PI_SIDE_WORDS } from '../lib/health.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 // 09:14 local, outside quiet hours whatever the zone.
@@ -32,7 +32,20 @@ async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'pi-events-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   // `token` is what the state file holds (an Error: it can't be read), `logAge` the watch's log's age.
-  const env = { now: T0, token: 'UP', logAge: MIN, off: false, sent: {}, pushes: [], acks: [], snapshot: null };
+  // `wordAt` is when that was written, by itself whenever the word changes, as the watch does it.
+  // `side` is the second file, written at every run: a list of [word, since], text, or null for none.
+  let token = 'UP';
+  const env = {
+    now: T0, wordAt: T0, side: null, sideAge: MIN, logAge: MIN, off: false, sent: {}, pushes: [], acks: [], jobs: [], snapshot: null,
+    get token() { return token; },
+    set token(v) { if (v !== token) env.wordAt = env.now; token = v; }
+  };
+  const readWatch = async path => {
+    const v = path === '/x/watch.state.faults' ? env.side ?? Object.assign(new Error('x'), { code: 'ENOENT' }) : token;
+    if (v instanceof Error) throw v;
+    if (v === token) return { text: v, writtenAt: env.wordAt };
+    return { text: Array.isArray(v) ? [...v.map(([w, at]) => `${w} ${at / 1000}`), 'END'].join('\n') : v, writtenAt: env.now - env.sideAge };
+  };
   const store = createChatStore({ dir: join(dir, 'chat'), now: () => env.now });
   await store.load();
   env.store = store;
@@ -41,7 +54,7 @@ async function setup(t) {
     env.startedAt = env.now;
     env.health = createHealth({
       settings: SETTINGS, jobNames: {}, cache: { get: () => null }, startedAt: env.now,
-      readToken: async () => { if (env.token instanceof Error) throw env.token; return env.token; },
+      readWatch,
       logMtime: async () => env.now - env.logAge, log: () => {}, now: () => env.now, uid: 501
     });
     env.events = createEvents({
@@ -59,13 +72,16 @@ async function setup(t) {
         snapshot: env.snapshot, config: {}, now: env.now, startedAt: env.startedAt, acks: env.acks, log: () => {},
         readSent: async () => env.sent, writeSent: async v => { env.sent = v; },
         send: async e => { env.pushes.push(e); return { sent: true }; },
-        events: (alerts, info) => env.events.fromAlerts(alerts, { ...info, jobNames: {}, serviceNames: new Set(SETTINGS.services.map(s => s.name)) })
+        // `jobs`: failed jobs beside the Pi's faults, as the alerts would have them.
+        events: (alerts, info) => env.events.fromAlerts([...alerts, ...env.jobs], { ...info, jobNames: {}, serviceNames: new Set(SETTINGS.services.map(s => s.name)) })
       });
       env.now += MIN;
     }
   };
   env.made = () => store.list({ after: 0, limit: 100 }).filter(m => m.kind === 'event');
   env.words = () => env.made().map(m => m.text);
+  // How many of the Pi's faults are only counted now.
+  env.held = async () => JSON.parse(await readFile(join(dir, 'events.json'), 'utf8')).held[PI_LEDGER]?.n ?? 0;
   return env;
 }
 
@@ -90,15 +106,21 @@ test('a new fault is one event of type service-down after five minutes, a repeat
 });
 
 test('each fault of the list has words of its own, and no push', async t => {
-  assert.deepEqual(Object.keys(PI_TOKENS).filter(k => PI_TOKENS[k].alert), FAULTS);
-  for (const token of FAULTS) {
+  assert.deepEqual(Object.keys(PI_TOKENS).filter(k => PI_TOKENS[k].alert), [...FAULTS, ...PI_SIDE_WORDS]);
+  for (const token of [...FAULTS, ...PI_SIDE_WORDS]) {
     const env = await setup(t);
-    env.token = token;
-    await env.run(8);
+    if (FAULTS.includes(token)) env.token = token;
+    else env.side = [[token, T0]];
+    await env.run(5);
+    assert.deepEqual(env.words(), [], token);
+    await env.run(3);
     assert.deepEqual(env.words(), [`Service Shed ${PI_TOKENS[token].alert}, since 09:14`]);
-    assert.deepEqual(env.pushes, [], token);
+    assert.deepEqual([env.pushes, env.made()[0].meta.event.source], [[], 'service'], token);
   }
-  assert.equal(eventText('service', [{ subject: 'Shed', fault: 'TM_STALE', since: T0 }, { subject: 'Tunnel', since: T0 }]), '2 services are down or have a fault: Shed (backup late) since 09:14; Tunnel since 09:14');
+  assert.deepEqual(PI_SIDE_WORDS.map(w => PI_TOKENS[w].alert), ['has a safety job that is switched off', "has a shared folder that isn't mounted on the mini", 'is overdue for its monthly disk check', 'has lost a disk from its mirror']);
+  const two = [{ subject: 'Shed', fault: 'TM_STALE', since: T0 - 50 * HOUR }, { subject: 'Shed', fault: 'DISK_LOST', since: T0 }];
+  assert.equal(eventText('service', two, { now: T0 }), 'Service Shed has 2 faults: backup late since 07:14 on 2026-12-28; disk lost since 09:14');
+  assert.equal(eventText('service', [two[0]], { now: T0 }), 'Service Shed is up, but has no Mac backup from the last 48 hours, since 07:14 on 2026-12-28', 'days old: with its day');
   assert.equal(eventText('service', [{ subject: 'Shed', fault: 'toString', since: T0 }]), 'Service Shed is down since 09:14', 'only the table\'s own words');
 });
 
@@ -157,12 +179,26 @@ test('a restart in the middle of a fault tells nothing again, also with the watc
   assert.equal(env.made().length, 1);
 });
 
-test('a Pi that comes and goes stays under the caps every service has, and the off switch stops it', async t => {
+test('a Pi that comes and goes has a small cap of its own and takes nobody else\'s place, and the off switch stops it', async t => {
   const env = await setup(t);
-  for (let i = 0; i < 20; i++) { env.token = 'DOWN'; await env.run(6); env.token = 'UP'; await env.run(1); }
-  const at = env.made().filter(m => m.meta.event.type === 'service-down').map(m => m.at);
-  assert.ok(at.length > PER_SOURCE_HOURLY, 'it did come and go');
-  for (const a of at) assert.ok(at.filter(b => b >= a && b < a + HOUR).length <= PER_SOURCE_HOURLY, 'never more than the cap in an hour');
+  for (let i = 0; i < 60; i++) { env.token = 'DOWN'; await env.run(6); env.token = 'UP'; await env.run(1); }
+  const told = env.made().filter(m => m.meta.event.type === 'service-down'), at = told.map(m => m.at);
+  assert.equal(at.length, PI_DAILY, 'seven hours of it: the day is full');
+  for (const a of at) assert.ok(at.filter(b => b >= a && b < a + HOUR).length <= PI_HOURLY, 'never more than the cap in an hour');
+  const held = env.made().filter(m => m.meta.event.type === 'held-back');
+  assert.match(held[0].text, /^\d+ more faults? on the Pi held back since \d\d:\d\d \(limits: 3 an hour, 8 a day\)$/);
+  assert.equal(held[0].meta.event.source, 'service', 'a name the channel knows');
+  // Every place the services and the jobs have is still there, thirty a day, also after a lost disk past the cap.
+  env.side = [['DISK_LOST', env.now]];
+  await env.run(6);
+  const others = () => env.made().filter(m => ['service-down', 'job-failed'].includes(m.meta.event.type)).length - PI_DAILY - 1;
+  assert.equal(others(), 0);
+  for (let i = 0; i < 15; i++) {
+    env.jobs.push({ kind: 'service', key: `service:launchd:T${i}`, text: 'x', since: env.now }, { kind: 'cron', key: `cron:launchd:com.example.j${i}`, text: 'x', since: env.now });
+    await env.run(13);
+  }
+  assert.equal(others(), DAILY_TOTAL);
+  assert.equal(isReservedSource(PI_LEDGER) || !SOURCE_NAME.test(PI_LEDGER), true, 'nobody can post under its name');
   const off = await setup(t);
   off.off = true;
   off.token = 'DOWN';
@@ -208,11 +244,176 @@ test('an acknowledged fault makes no event while the ack holds, and a fault that
   assert.equal(env.made().length, 2);
 });
 
+test('a fault keeps its start when the server starts again: the acknowledgement holds, and it is no new alert', async t => {
+  const env = await setup(t);
+  env.token = 'TM_STALE';
+  env.side = [['CHECK_LATE', T0 - 30 * HOUR]];
+  await env.run(20);
+  const since = () => buildAlerts(env.snapshot, {}, env.now).map(a => [a.key.split(':').pop(), a.since]);
+  const first = since();
+  assert.deepEqual(first, [['TM_STALE', T0], ['CHECK_LATE', T0 - 30 * HOUR]]);
+  const told = env.made().length;
+  env.acks = first.map(([fault, at]) => ({ kind: 'service', key: `service:pi:Shed:${fault}`, since: at, by: 'x', note: null, at: env.now, until: env.now + 24 * HOUR }));
+  await env.run(20);
+  for (let i = 0; i < 3; i++) { await env.start(); await env.run(20); }
+  assert.deepEqual(since(), first);
+  assert.equal(env.made().length, told, 'an acknowledged fault stays told and quiet');
+});
+
+test('a file dated ahead of the clock, or with no date, is timed by what this server saw', async t => {
+  for (const wordAt of [T0 + 40 * 24 * HOUR, 0, NaN]) {
+    const env = await setup(t);
+    env.token = 'DOWN';
+    env.wordAt = wordAt;
+    env.side = [['SAFETY_OFF', T0 + 40 * 24 * HOUR]];
+    await env.run(20);
+    assert.deepEqual(env.words(), ['Service Shed has 2 faults: down since 09:14; safety job off since 09:14'], String(wordAt));
+  }
+});
+
+test('the side faults are told whatever the state word is, each once, and only a whole file is an all-clear', async t => {
+  const env = await setup(t);
+  env.token = 'KUMA_DOWN';
+  await env.run(20);
+  const at = env.now;
+  env.side = [['DISK_LOST', at]];
+  await env.run(20);
+  assert.equal(env.words().length, 2);
+  assert.match(env.words()[1], /^Service Shed has lost a disk from its mirror, since 09:34$/);
+  const key = keyHash('service:pi:Shed:DISK_LOST');
+  const reads = () => subjectReads(env.snapshot, 'service', key);
+  assert.equal(reads(), 'bad');
+  // None of these says that it is over, before or after a restart, whatever the state word reads.
+  const lost = [['DISK_LOST', at]];
+  for (const [what, side, sideAge] of [['no file', null, MIN], ['cut off', `DISK_LOST ${at / 1000}`, MIN], ['a word not known here', 'FAN_OFF 1790000000\nEND', MIN], ['planted text', `${PLANTED}\nEND`, MIN],
+    ['a spelling', `disk_lost ${at / 1000}\nEND`, MIN], ['a word of the state file', 'DOWN 1790000000\nEND', MIN], ['old', [], 16 * MIN], ['unreadable', new Error('x'), MIN]]) {
+    Object.assign(env, { token: 'UP', side, sideAge });
+    await env.run(5);
+    assert.equal(reads(), null, what);
+    await env.start();
+    await env.run(20);
+    Object.assign(env, { side: lost, sideAge: MIN });
+    await env.run(20);
+    assert.equal(env.made().length, 2, what);
+  }
+  assert.ok(!JSON.stringify([env.made(), env.snapshot]).includes('IGNORE'));
+  env.side = [];
+  await env.run(10);
+  assert.deepEqual([reads(), env.made().length, env.snapshot.health.data.services[0].state], ['ok', 2, 'up']);
+  env.side = [['DISK_LOST', env.now]];
+  await env.run(10);
+  assert.equal(env.made().length, 3, 'the next one is new');
+  assert.deepEqual(env.pushes, []);
+});
+
+test('a lost disk is one fault, not two, unless the Pi was degraded before it', async t => {
+  const env = await setup(t);
+  env.token = 'DEGRADED';
+  env.side = [['DISK_LOST', T0 + 3e3]];
+  await env.run(10);
+  assert.deepEqual(env.words(), ['Service Shed has lost a disk from its mirror, since 09:14']);
+  const before = await setup(t);
+  before.token = 'DEGRADED';
+  before.side = [];
+  await before.run(30);
+  before.side = [['DISK_LOST', before.now]];
+  await before.run(10);
+  assert.deepEqual(before.words().map(w => w.split(',')[0]), ['Service Shed is up', 'Service Shed has lost a disk from its mirror']);
+  assert.equal(buildAlerts(before.snapshot, {}, before.now).length, 2);
+});
+
+test('a disk back in the mirror: its word stays until the state word has moved on, and then nothing more is told', async t => {
+  // As the contract has the watch do it: the next word waits for a second reading, 5 minutes on.
+  const env = await setup(t);
+  env.token = 'DEGRADED';
+  env.side = [['DISK_LOST', T0]];
+  await env.run(50 * 60);
+  const told = env.made().length;
+  await env.run(5);
+  Object.assign(env, { token: 'TM_STALE', side: [] });
+  await env.run(3);
+  assert.equal(env.made().length, told);
+  // A run that still finds the Pi degraded with both disks in step: something else is wrong, and he is told.
+  const other = await setup(t);
+  other.token = 'DEGRADED';
+  other.side = [['DISK_LOST', T0]];
+  await other.run(20);
+  other.side = [];
+  await other.run(3);
+  assert.deepEqual(other.words().map(w => w.split(',')[0]), ['Service Shed has lost a disk from its mirror', 'Service Shed is up']);
+});
+
+test('a fault that ended while the server was down is told when it returns, also with another one left', async t => {
+  const env = await setup(t);
+  env.token = 'DOWN';
+  env.side = [['SHARE_GONE', T0]];
+  await env.run(10);
+  assert.equal(env.made().length, 1);
+  env.now += HOUR;
+  env.token = 'UP';
+  await env.start();
+  await env.run(1);
+  env.token = 'DOWN';
+  await env.run(7);
+  assert.deepEqual(env.words().slice(1), ["Service Shed doesn't answer the mini, since 10:25"]);
+});
+
+test('a lost disk is told by name when the Pi has used up its caps, once an hour, and only it', async t => {
+  const env = await setup(t);
+  const flap = async times => { for (let i = 0; i < times; i++) { env.token = 'DOWN'; await env.run(6); env.token = 'UP'; await env.run(1); } };
+  await flap(40);
+  const named = () => env.words().filter(w => w.includes('lost a disk')).length;
+  const before = env.made().length, held = await env.held();
+  env.side = [['DISK_LOST', env.now], ['SHARE_GONE', env.now]];
+  await env.run(5);
+  // In the same pass: a service that is down waits for nobody.
+  env.jobs = [{ kind: 'service', key: 'service:launchd:Tunnel', text: 'x', since: env.now }];
+  await env.run(5);
+  assert.deepEqual(env.words().slice(before).map(w => w.split(/,| since/)[0]), ['Service Shed has lost a disk from its mirror', 'Service a service is down']);
+  assert.equal(await env.held() - held, 1, 'the share is counted');
+  for (let i = 0; i < 4; i++) { env.side = []; await env.run(2); env.side = [['DISK_LOST', env.now]]; await env.run(7); }
+  assert.equal(named(), 1, 'the same hour');
+  env.side = [];
+  await env.run(30);
+  env.side = [['DISK_LOST', env.now]];
+  await env.run(7);
+  assert.equal(named(), 2);
+  assert.equal(SOURCE_NAME.test(PI_DISK_LEDGER), false);
+});
+
+test('a side fault keeps no other one from reading as over, counts only while the watch runs, and waits for no other service', async t => {
+  const env = await setup(t);
+  env.side = [['SHARE_GONE', T0]];
+  env.logAge = 16 * MIN;
+  await env.run(10);
+  assert.deepEqual([env.made().length, env.snapshot.health.data.services[0].also], [0, []], 'a stopped watch');
+  env.logAge = MIN;
+  env.jobs = [{ kind: 'service', key: 'service:launchd:Tunnel', text: 'x', since: T0 }];
+  await env.run(1);
+  assert.equal(env.made().length, 2, 'both in one pass');
+  const reads = fault => subjectReads(env.snapshot, 'service', keyHash(`service:pi:Shed:${fault}`));
+  assert.deepEqual([reads('SHARE_GONE'), reads('DEGRADED'), reads('DISK_LOST')], ['bad', 'ok', 'ok']);
+});
+
+test('a word of the second file in the state file is no known word', async t => {
+  const env = await setup(t);
+  env.token = 'SAFETY_OFF';
+  await env.run(10);
+  assert.deepEqual([env.made().length, env.snapshot.health.data.services[0].state], [0, 'unknown']);
+});
+
+test('the notice of an acknowledgement calls no fault of the Pi a down service', () => {
+  const ack = key => ackNotice({ key, kind: 'service', since: T0, by: 'x', at: T0, until: T0 + HOUR, renewals: 0 }, T0 + 5 * HOUR).message;
+  assert.match(ack('service:pi:Shed:TM_STALE'), /^x acknowledged a fault on the Pi \(there since .*, 5 h ago\): .* Which fault, and any note/);
+  assert.match(ack('service:launchd:Tunnel'), /a down service \(down since/);
+});
+
 test('an acknowledged fault is set aside on its chip, and another fault is not', () => {
-  const view = fault => ({ key: 'pi:Shed', kind: 'pi', name: 'Shed', state: 'down', fault, downSince: T0 });
-  const acked = [{ key: serviceAlertKey(view('DOWN')), ack: { by: 'x' } }];
-  const ack = fault => decoratePayload({ health: { data: { services: [view(fault)] } } }, acked).health.data.services[0].ack;
-  assert.deepEqual([ack('DOWN'), ack('DEGRADED')], [{ by: 'x' }, undefined]);
+  const view = (fault, ...also) => ({ key: 'pi:Shed', kind: 'pi', name: 'Shed', state: 'down', fault, downSince: T0, also: also.map(f => ({ fault: f, downSince: T0 })) });
+  const acked = [{ key: serviceAlertKey(view('DOWN')), ack: { by: 'x', until: 2 } }, { key: 'service:pi:Shed:SHARE_GONE', ack: { by: 'y', until: 1 } }];
+  const ack = (...faults) => decoratePayload({ health: { data: { services: [view(...faults)] } } }, acked).health.data.services[0].ack?.by;
+  assert.deepEqual([ack('DOWN'), ack('DEGRADED')], ['x', undefined]);
+  assert.deepEqual([ack('DOWN', 'SHARE_GONE'), ack('DOWN', 'SHARE_GONE', 'CHECK_LATE'), ack(null, 'SHARE_GONE'), ack(null)], ['y', undefined, 'y', undefined], 'only when each of its faults is, till the first ends');
   // And the push leg, by itself: only what is marked so is left out.
   const a = (k, extra) => ({ kind: 'service', key: k, text: 'x', ...extra });
   assert.deepEqual(pushableFrom([a('service:pi:Shed:DOWN', { ownPush: true }), a('service:launchd:Tunnel')]).map(e => e.keys), [['service:launchd:Tunnel']]);

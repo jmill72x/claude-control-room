@@ -130,8 +130,14 @@ const ALERT_CHIPS = { cron: 'Job failed', service: 'Service down', limit: 'Limit
 const NOT_READ_KEY = 'usage:not-read';
 const KIND_WORDS = { permission: 'a permission prompt', idle: 'an idle prompt', question: 'a question' };
 
+// The Pi's fault (server/lib/alerts.mjs) can be a late backup, so neither its chip nor its help says "down".
+const isPiAlert = a => a.kind === 'service' && typeof a.key === 'string' && a.key.startsWith('service:pi:');
+
 // What to do about an alert the page can't act on, by kind.
 function alertWhat(alert) {
+  if (canAck(alert) && isPiAlert(alert)) {
+    return 'If you know about it, acknowledge it: the alert stays quiet for 24 hours (or as long as you choose), and it comes back if the fault is still there after that.';
+  }
   if (canAck(alert)) {
     return alert.kind === 'cron'
       ? 'If the miss is known, acknowledge it: the alert stays quiet until the job\'s next run plus 2 hours (or as long as you choose), and a new failure brings it back.'
@@ -167,13 +173,11 @@ function alertCard(alert, acked = false) {
   // The lead's session down (a `session` service's alert; runbook.js says the same
   // without the health list): how to bring him back first, kept in its lines.
   const leadDown = alert.kind === 'service' && typeof alert.key === 'string' && alert.key.startsWith('service:session:');
-  // The Pi's fault (server/lib/alerts.mjs) can be a late backup, so its chip doesn't say "down".
-  const pi = alert.kind === 'service' && typeof alert.key === 'string' && alert.key.startsWith('service:pi:');
   return {
     key: `alert:${alert.key}`,
     group: 'alerts',
     look: acked ? 'decide' : 'alert',
-    chip: acked ? 'Acked' : pi ? 'Pi' : ALERT_CHIPS[alert.kind] ?? 'Alert',
+    chip: acked ? 'Acked' : isPiAlert(alert) ? 'Pi' : ALERT_CHIPS[alert.kind] ?? 'Alert',
     title: alert.text,
     what: leadDown ? `${RECOVER_WHAT}\n\n${alertWhat(alert)}` : alertWhat(alert),
     ...(leadDown ? { preLine: true } : {}),

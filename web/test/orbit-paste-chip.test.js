@@ -99,7 +99,7 @@ test('what a chip says is of the text it was tapped for, and a tap while that co
   assert.match(jsx, /const tap = kept\?\.of === text \? kept : null;/);
   assert.match(jsx, /const say = r => setKept\(r && \{ \.\.\.r, of: text \}\);/);
   assert.equal(jsx.match(/setKept\(/g).length, 2, 'said through say alone, and taken away by its time');
-  assert.match(jsx, /if \(tap\?\.state === 'getting'\) return;\n[\s\S]{0,200}copyPaste\(\{/);
+  assert.match(jsx, /if \(tap\?\.state === 'getting'\) return;\n[\s\S]{0,300}copyPaste\(\{/);
   assert.match(jsx, /for \(const how of \['copy', 'cut'\]\) document\.addEventListener\(how, startClip\);/);
   // Every other button that copies goes through writeClip.
   for (const f of ['CodeBlock.jsx', 'DatesRow.jsx', 'BackupAlerts.jsx', 'Recover.jsx']) { assert.match(src(f), /writeClip\(window\.navigator, /, f); assert.doesNotMatch(src(f), /clipboard\.write/, f); }
@@ -135,11 +135,13 @@ test('the text comes whole from the route that was there, and an error holds non
   await assert.rejects(pastedText('0a1b'), e => e.status === 410 && !e.message.includes('water'));
 });
 
-test('where it is drawn: three places, and any other file as it was', () => {
+test('where it is drawn: three places, and any other file is a chip of its own; Share says what came of it in the same line', () => {
   const chat = src('Chat.jsx');
   assert.equal(chat.match(/<PasteChip /g).length, 3);
-  assert.match(chat, /: !isPhotoType\(a\.type\)[\s\S]{0,200}\? <a key=\{a\.id\} className="o-chat-file o-chat-pdf" href=\{attachmentUrl\(a\.id\)\} download=\{a\.name\}/);
+  assert.match(chat, /: !isPhotoType\(a\.type\)[\s\S]{0,200}\? <FileChip key=\{a\.id\} a=\{a\} mine=\{mine\} \/>/);
   const jsx = src('PasteChip.jsx');
+  assert.match(jsx, /const said = hand\.said \?\? \(tap === null \? null : SAYS\[tap\.state\]\);/);
+  assert.ok(jsx.includes('hand.stop();') && jsx.indexOf('hand.stop();') < jsx.indexOf('copyPaste({'), 'a copy ends a Share still on its way');
   assert.match(jsx, /role="status">\{said \?\? ''\}/);
   assert.match(jsx, /aria-label=\{`Copy: \$\{words\}`\}/);
   assert.ok(jsx.indexOf('copyPaste({') < jsx.indexOf('await done'), 'begun before anything is waited for');

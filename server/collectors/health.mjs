@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { PYTHON, pythonArgs, programEnv } from '../lib/program-check.mjs';
 import {
   parseJobStatus, overlayCrons, buildJobs, jobVerdict, createRunWatch, parseLaunchctlPrint, findSession,
-  sessionView, selfView, launchdView, piView, stampDown, PI_LOG_FRESH_MS
+  sessionView, selfView, launchdView, piView, parsePiFaults, stampDown, PI_LOG_FRESH_MS
 } from '../lib/health.mjs';
 
 const exec = promisify(execFile);
@@ -63,17 +63,20 @@ export const runPs = () =>
 export const runLaunchctlPrint = label =>
   exec('/bin/launchctl', ['print', `gui/${process.getuid()}/${label}`], { timeout: 10000, maxBuffer: 1024 * 1024 }).then(r => r.stdout);
 
-// The Pi watch's state file holds one short token. It is opened without
-// following a symlink or waiting on a FIFO, and read only when it is a small
-// regular file. Its age means nothing (it is written only on a change).
+// The Pi watch's two files: its state file holds one short token, and `.faults` beside it the
+// side faults (lib/health.mjs, parsePiFaults). Each is opened without following a symlink or
+// waiting on a FIFO, and read only when it is a small regular file. The state file is written only
+// when its word changes, so the time of that write is when the fault began, and its age says
+// nothing else. The other is written at every run, so an old one is a watch that no longer does.
 const STATE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const MAX_STATE_BYTES = 64;
-export async function readStateToken(path) {
+const MAX_FAULTS_BYTES = 512;
+export async function readWatchFile(path, max = MAX_STATE_BYTES) {
   const handle = await open(path, STATE_FLAGS);
   try {
     const info = await handle.stat();
-    if (!info.isFile() || info.size > MAX_STATE_BYTES) throw new Error('not a small regular file');
-    return (await handle.readFile('latin1')).trim();
+    if (!info.isFile() || info.size > max) throw new Error('not a small regular file');
+    return { text: (await handle.readFile('latin1')).trim(), writtenAt: Math.floor(info.mtimeMs) };
   } finally {
     await handle.close().catch(() => {});
   }
@@ -122,7 +125,7 @@ export function createHealth({
   jobStatus = runJobStatus,
   ps = runPs,
   launchctlPrint = runLaunchctlPrint,
-  readToken = readStateToken,
+  readWatch = readWatchFile,
   logMtime = mtimeOf,
   log = console.error,
   now = () => Date.now(),
@@ -155,6 +158,7 @@ export function createHealth({
   let printed = null;
   let downSince = new Map();
   let lastProblem = null;
+  let lastSideProblem = null;
   // A failure is logged once, when it starts or changes, not every minute.
   const note = problem => {
     if (problem && problem !== lastProblem) log(`health: ${problem}`);
@@ -187,8 +191,9 @@ export function createHealth({
   // verdict on its job when job-status answered, otherwise its log's age alone.
   async function readPi(service, byLabel, at) {
     let token = null;
+    let writtenAt = null;
     let why = null;
-    try { token = await readToken(service.stateFile); } catch { why = "the watch's state file could not be read"; }
+    try { ({ text: token, writtenAt } = await readWatch(service.stateFile)); } catch { why = "the watch's state file could not be read"; }
     let fresh = false;
     let checkedAt = null;
     if (answer) {
@@ -208,7 +213,27 @@ export function createHealth({
         why ??= "the watch's log could not be read";
       }
     }
-    return { token, fresh, checkedAt, why };
+    return { token, writtenAt, side: await readSide(service, at), fresh, checkedAt, why };
+  }
+
+  // The side faults, or null when the file gives none to go by. No file is a watch from before
+  // it, which is no problem; any other trouble is logged once, in fixed words.
+  async function readSide(service, at) {
+    let side = null;
+    let problem = null;
+    try {
+      const { text, writtenAt } = await readWatch(`${service.stateFile}.faults`, MAX_FAULTS_BYTES);
+      if (Math.abs(at - writtenAt) > PI_LOG_FRESH_MS) problem = 'was not written in the last 15 minutes';
+      else {
+        side = parsePiFaults(text);
+        problem = side === null ? 'has no end' : side.whole ? null : 'has a line that is not known here';
+      }
+    } catch (err) {
+      if (err?.code !== 'ENOENT') problem = 'could not be read';
+    }
+    if (problem && problem !== lastSideProblem) log(`health: the Pi watch's faults file ${problem}`);
+    lastSideProblem = problem;
+    return side;
   }
 
   return {

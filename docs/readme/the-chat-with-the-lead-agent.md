@@ -312,7 +312,7 @@ drops a verdict for a request that is no longer open.
   screenshot, a copied photo or PDF) or dropping one anywhere on the thread attaches it the
   same way, a text paste or a dragged text stays text, and a note names what was left out
   (not a photo or PDF, a PDF over 10 MB, past four files). A PDF goes up as it is and shows
-  as a chip (name, size) that downloads. Each photo is decoded with `createImageBitmap`, drawn on a canvas at
+  as a chip (name, size) that downloads or is shared ([a file in Chat](a-file-in-chat.md)). Each photo is decoded with `createImageBitmap`, drawn on a canvas at
   a 1568 px long edge, encoded as JPEG at 0.85 and uploaded raw to `/api/chat/attachments`
   before the message is sent with the ids; no `blob:` or `data:` URL is ever made (the policy
   allows neither), so the composer shows the file's name, size and new dimensions, and the

@@ -410,14 +410,21 @@ export function findSession(raw, name, now, uid) {
 // Its tokens, as the watch's own README defines them, with what each means.
 // Only these labels and lines reach the page, never the file's own bytes. `alert` is what an
 // alert and the lead's event say after the service's name: every token that has it is a fault.
+// `side` marks the words of the second file, `<state file>.faults` (parsePiFaults): what can be
+// wrong whatever the state word is. In the state file they are no known word.
 export const PI_TOKENS = {
   UP: { state: 'up', label: 'up', line: 'Every check passed.' },
   DOWN: { state: 'down', label: 'down', line: 'No answer on the LAN or the tailnet. A planned poweroff looks the same.', alert: "doesn't answer the mini" },
   DEGRADED: { state: 'down', label: 'degraded', line: "Up, but its disk array or systemd isn't healthy.", alert: "is up, but its disks or its services aren't healthy" },
   KUMA_DOWN: { state: 'warning', label: 'Kuma down', line: "Up, but Uptime Kuma doesn't answer, so the Pi's own monitoring is blind.", alert: "is up, but its own monitoring doesn't answer" },
   NO_SSH: { state: 'warning', label: 'no SSH', line: "Up, but the SSH health probe failed, so the mirror's state is unknown.", alert: "is up, but the mini can't check inside it" },
-  TM_STALE: { state: 'warning', label: 'backup late', line: "Up and healthy, but the mini hasn't written a Time Machine backup in 48 h.", alert: 'is up, but has no Mac backup from the last 48 hours' }
+  TM_STALE: { state: 'warning', label: 'backup late', line: "Up and healthy, but the mini hasn't written a Time Machine backup in 48 h.", alert: 'is up, but has no Mac backup from the last 48 hours' },
+  SAFETY_OFF: { side: true, label: 'safety job off', line: 'A job that protects the files on its disks is switched off.', alert: 'has a safety job that is switched off' },
+  SHARE_GONE: { side: true, label: 'share not mounted', line: "A shared folder of its isn't mounted on the mini.", alert: "has a shared folder that isn't mounted on the mini" },
+  CHECK_LATE: { side: true, label: 'disk check late', line: 'Its monthly disk check is overdue.', alert: 'is overdue for its monthly disk check' },
+  DISK_LOST: { side: true, label: 'disk lost', line: 'A disk is missing from its mirror.', alert: 'has lost a disk from its mirror' }
 };
+export const PI_SIDE_WORDS = Object.freeze(Object.keys(PI_TOKENS).filter(t => PI_TOKENS[t].side));
 const isPiFault = token => typeof token === 'string' && Object.hasOwn(PI_TOKENS, token) && PI_TOKENS[token].alert !== undefined;
 
 // A service's alert key. The Pi's ends in its fault, so that another fault is another alert, as
@@ -429,6 +436,52 @@ export function piFaultOf(key) {
   const m = /^service:pi:(.+):([A-Z_]+)$/.exec(String(key));
   return m && isPiFault(m[2]) ? { name: m[1], fault: m[2] } : null;
 }
+
+// The second file: a line `WORD <seconds>` for each side fault there is now and since when, then
+// `END`. Returns { faults: [{ fault, began }], whole }, or null for a file with no END, which was
+// cut off. `whole` is false when a line is anything but a known word and a time: the known ones
+// still count, but the file is then no all-clear for the rest.
+const SIDE_LINE = /^([A-Z_]{1,24}) (\d{10})$/;
+export function parsePiFaults(raw) {
+  const lines = typeof raw === 'string' ? raw.split('\n') : [];
+  if (lines.pop() !== 'END') return null;
+  const found = new Map();
+  let whole = true;
+  for (const line of lines) {
+    const m = SIDE_LINE.exec(line);
+    if (m && PI_SIDE_WORDS.includes(m[1]) && !found.has(m[1])) found.set(m[1], Number(m[2]) * 1000);
+    else whole = false;
+  }
+  return { faults: [...found].map(([fault, began]) => ({ fault, began })), whole };
+}
+
+// Every fault a Pi's view holds, `{ fault, downSince, key }`: its state word's and the side ones.
+const allPiFaults = s => (s?.kind !== 'pi' ? [] : [{ fault: s.fault, downSince: s.downSince }, ...(Array.isArray(s.also) ? s.also : [])])
+  .filter(f => isPiFault(f?.fault)).map(f => ({ fault: f.fault, downSince: f.downSince, key: serviceAlertKey({ key: s.key, fault: f.fault }) }));
+// Those to tell of. A disk lost from the mirror makes the state word DEGRADED by itself, so a
+// DEGRADED that began with the loss, or after it, is that loss and not a second fault.
+const SAME_LOSS_MS = 5 * 60 * 1000;
+export function piFaults(s) {
+  const all = allPiFaults(s);
+  const disk = all.find(f => f.fault === 'DISK_LOST');
+  return all.filter(f => !(disk && f.fault === 'DEGRADED' && f.downSince >= disk.downSince - SAME_LOSS_MS));
+}
+// The keys of faults that raise no alert now and yet are not over: too young (`minMs`), told of
+// as the lost disk, or in a second file that couldn't be read whole.
+export function piHeldKeys(s, now, minMs) {
+  const raised = new Set(piFaults(s).filter(f => now - f.downSince >= minMs).map(f => f.key));
+  const unread = s?.kind === 'pi' && s.alsoRead === false ? PI_SIDE_WORDS.map(fault => serviceAlertKey({ key: s.key, fault })) : [];
+  return [...new Set([...allPiFaults(s).map(f => f.key), ...unread])].filter(k => !raised.has(k));
+}
+// How the Pi reads now for one fault: 'bad' (it is there, or can't be told for the state word),
+// 'ok', or null when the second file, which alone says it, wasn't read whole.
+export function piReads(s, fault) {
+  if (allPiFaults(s).some(f => f.fault === fault)) return 'bad';
+  if (PI_TOKENS[fault]?.side) return s.alsoRead === true ? 'ok' : null;
+  return s.state === 'up' || (s.state === 'warning' && !s.fault) ? 'ok' : 'bad';
+}
+// The keys of the faults that read as over.
+export const piOverKeys = s => Object.keys(PI_TOKENS).filter(f => isPiFault(f) && piReads(s, f) === 'ok').map(fault => serviceAlertKey({ key: s.key, fault }));
 
 // The watch counts only while its log is at most 15 minutes old, three of its
 // 5-minute runs (the contract's fallback when job-status doesn't answer).
@@ -473,20 +526,31 @@ export function launchdView(service, entry, unanswered) {
   };
 }
 
-// `reading` is { token, fresh, checkedAt, why } from the collector.
+// `reading` is { token, writtenAt, side, fresh, checkedAt, why } from the collector: `writtenAt`
+// when the state file was written, `side` parsePiFaults' answer, or null when it wasn't read.
 export function piView(service, reading) {
-  const known = Object.hasOwn(PI_TOKENS, reading?.token ?? '') ? PI_TOKENS[reading.token] : null;
+  const word = Object.hasOwn(PI_TOKENS, reading?.token ?? '') ? PI_TOKENS[reading.token] : null;
+  const known = word?.side ? null : word;
+  const side = reading?.fresh ? reading.side ?? null : null;
+  const also = side?.faults ?? [];
   let state, why = reading?.why ?? null;
   if (!known) [state, why] = ['unknown', why ?? "the watch's state file holds no known state"];
   else if (!reading.fresh) state = 'unknown';
   else state = known.state;
+  const shown = [...(known && reading.fresh ? [known] : []), ...(state === 'unknown' ? [] : also.map(f => PI_TOKENS[f.fault]))];
+  // Up, and yet with a side fault: not "Every check passed".
+  if (state === 'up' && also.length > 0) { state = 'warning'; shown.shift(); }
   return {
     key: service.key, kind: 'pi', name: service.name, about: service.about,
     state,
-    label: known && reading.fresh ? known.label : null,
-    line: known && reading.fresh ? known.line : null,
+    label: shown.length > 1 ? `${shown.length} faults` : shown[0]?.label ?? null,
+    line: shown.length > 0 ? shown.map(w => w.line).join(' ') : null,
     // Its token when that is a fault, and only while the watch itself is running.
-    fault: reading?.fresh && isPiFault(reading.token) ? reading.token : null,
+    fault: known && reading.fresh && isPiFault(reading.token) ? reading.token : null,
+    // When the watch wrote that word, for stampDown, which takes it off again.
+    began: reading?.writtenAt ?? null,
+    also,
+    alsoRead: side?.whole === true,
     checkedAt: reading?.checkedAt ?? null,
     why: state === 'unknown' ? why : null
   };
@@ -494,17 +558,26 @@ export function piView(service, reading) {
 
 // When each service was first seen down, kept from pass to pass. Unknown
 // keeps what was there, since it says nothing either way; anything else clears it.
-// The Pi's faults are each timed by themselves, a warning's too.
+// The Pi's faults are each timed by themselves, a warning's too, and by the watch's own files
+// (`began`), so a fault keeps its start when this server starts again, and with it the
+// acknowledgement and the Go ahead. A time ahead of the clock is no time: taken as now, it would
+// move on with every pass, and the fault would never be five minutes old.
 export function stampDown(views, previous, now) {
   const next = new Map();
-  const out = views.map(v => {
-    const key = v.fault ? `${v.key}:${v.fault}` : v.key;
+  const stamp = (key, began = null) => {
+    next.set(key, Number.isFinite(began) && began > 0 && began <= now ? began : previous.get(key) ?? now);
+    return next.get(key);
+  };
+  const out = views.map(({ began, ...v }) => {
     const red = v.state === 'down' || Boolean(v.fault);
-    if (red) next.set(key, previous.get(key) ?? now);
-    else if (v.state === 'unknown') {
-      for (const [k, since] of previous) if (k === v.key || (v.kind === 'pi' && k.startsWith(`${v.key}:`))) next.set(k, since);
+    const downSince = red ? stamp(v.fault ? `${v.key}:${v.fault}` : v.key, began) : null;
+    const also = v.also?.map(f => ({ fault: f.fault, downSince: stamp(`${v.key}:${f.fault}`, f.began) }));
+    for (const [k, since] of previous) {
+      if (next.has(k) || (k !== v.key && !(v.kind === 'pi' && k.startsWith(`${v.key}:`)))) continue;
+      const side = v.kind === 'pi' && PI_TOKENS[k.slice(v.key.length + 1)]?.side === true;
+      if (side ? v.alsoRead !== true : v.state === 'unknown') next.set(k, since);
     }
-    return { ...v, downSince: red ? next.get(key) : null };
+    return { ...v, downSince, ...(also ? { also } : {}) };
   });
   return { views: out, downSince: next };
 }

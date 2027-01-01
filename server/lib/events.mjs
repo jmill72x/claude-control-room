@@ -255,6 +255,17 @@ export const CARD_SOURCE = 'card';
 export const CARD_LEDGER = 'card-waiting';
 export const CARD_HOURLY = PER_SOURCE_HOURLY;
 export const CARD_DAILY = 24;
+// The Pi's faults (lib/health.mjs, piFaultOf): events of source `service`, held, coalesced and
+// counted under a name of their own, so that a Pi that comes and goes uses up neither the other
+// services' hour nor the failed jobs' day. No socket source can have a colon in its name.
+export const PI_LEDGER = 'service:pi';
+export const PI_HOURLY = 3;
+export const PI_DAILY = 8;
+// A lost disk goes past those caps, so that a count never hides it: one an hour, which is counted
+// apart, so that a disk that comes and goes can't flood him either.
+export const PI_DISK_LEDGER = 'service:pi-disk';
+const ledgerOf = c => (c.source === 'service' && c.fault ? PI_LEDGER : c.source);
+const sourceOf = name => (name === PI_LEDGER ? 'service' : name);
 // How long a told card is remembered: past the 7 days the chat store keeps one at most.
 export const CARD_KEEP_MS = 8 * DAY;
 // A tapped restart of this server (lib/heal-restart.mjs): an in-process source, with a type the
@@ -371,7 +382,9 @@ const LONG_RUN = `still running after ${STILL_RUNNING_MS / HOUR} h`;
 const jobPart = c => `${c.subject ?? 'a launchd job'}${c.stillRunning === true ? ` (${LONG_RUN})` : Number.isInteger(c.exit) ? ` (exit ${c.exit})` : ''} at ${clockTime(c.since)}`;
 // The Pi's fault in that table's own words (health.mjs, PI_TOKENS), or null for any other service.
 const piWords = (c, field) => (typeof c.fault === 'string' && Object.hasOwn(PI_TOKENS, c.fault) ? PI_TOKENS[c.fault][field] ?? null : null);
-const servicePart = c => `${c.subject ?? 'a service'}${c.fault ? ` (${piWords(c, 'label') ?? 'a fault'})` : ''} since ${clockTime(c.since)}`;
+const servicePart = c => `${c.subject ?? 'a service'} since ${clockTime(c.since)}`;
+// Its faults keep their start across a restart, so one can be days old when it is told: then with its day.
+const piSince = (c, now) => `since ${clockTime(c.since)}${now - c.since >= DAY ? ` on ${localDay(c.since)}` : ''}`;
 const presencePart = c => `${PRESENCE_EVENTS[c.what] ?? 'a report'} at ${clockTime(c.since)} (from ${c.subject ? `the Shortcut key ${c.subject}` : 'a Shortcut key'})`;
 
 const listed = (items, part) => {
@@ -381,7 +394,7 @@ const listed = (items, part) => {
 };
 
 // The words for one event made of one or more candidates of one source.
-export function eventText(source, items, { title = null } = {}) {
+export function eventText(source, items, { title = null, now = Date.now() } = {}) {
   const n = items.length;
   if (source === 'launchd') {
     if (n === 1) {
@@ -392,9 +405,14 @@ export function eventText(source, items, { title = null } = {}) {
     return `${n} jobs ${items.some(c => c.stillRunning === true) ? 'failed or are still running' : 'failed'}: ${listed(items, jobPart)}`;
   }
   if (source === 'service') {
-    const pi = n === 1 ? piWords(items[0], 'alert') : null;
-    if (n === 1) return `Service ${items[0].subject ?? 'a service'} ${pi === null ? 'is down' : `${pi},`} since ${clockTime(items[0].since)}`;
-    return `${n} services ${items.some(c => piWords(c, 'alert')) ? 'are down or have a fault' : 'are down'}: ${listed(items, servicePart)}`;
+    const name = items[0].subject ?? 'a service';
+    // One Pi (health.mjs takes no second), so several of its faults are of one service.
+    if (items.every(c => piWords(c, 'alert'))) {
+      if (n === 1) return `Service ${name} ${piWords(items[0], 'alert')}, ${piSince(items[0], now)}`;
+      return `Service ${name} has ${n} faults: ${listed(items, c => `${piWords(c, 'label')} ${piSince(c, now)}`)}`;
+    }
+    if (n === 1) return `Service ${name} is down since ${clockTime(items[0].since)}`;
+    return `${n} services are down: ${listed(items, servicePart)}`;
   }
   // A limit warning's own line (lib/limit-warnings.mjs), checked on the way in and
   // again here: a candidate held overnight comes back from the ledger's file.
@@ -415,8 +433,9 @@ export function eventText(source, items, { title = null } = {}) {
   return `${name}: ${total} new at ${clockTime(items[items.length - 1].since)}`;
 }
 
-export const heldText = (source, n, since, word = ALERT_SOURCES[source] ?? `${source} event`) =>
-  `${n} more ${word}${n === 1 ? '' : 's'} held back since ${clockTime(since)} (limits: ${PER_SOURCE_HOURLY} an hour per source, ${source === PROACTIVE_SOURCE ? `${PROACTIVE_DAILY} heads-up events` : DAILY_TOTAL} a day)`;
+export const heldText = (source, n, since, word = ALERT_SOURCES[source] ?? `${source} event`) => source === PI_LEDGER
+  ? `${n} more fault${n === 1 ? '' : 's'} on the Pi held back since ${clockTime(since)} (limits: ${PI_HOURLY} an hour, ${PI_DAILY} a day)`
+  : `${n} more ${word}${n === 1 ? '' : 's'} held back since ${clockTime(since)} (limits: ${PER_SOURCE_HOURLY} an hour per source, ${source === PROACTIVE_SOURCE ? `${PROACTIVE_DAILY} heads-up events` : DAILY_TOTAL} a day)`;
 export const suppressedText = (n, since) => `${n} event${n === 1 ? '' : 's'} suppressed since ${clockTime(since)}: events were off`;
 
 // The words of a board event: when (`since`, the first of the `n` it counts), how often,
@@ -711,12 +730,14 @@ export function createEvents({
   const capped = (source, at) => {
     trimMade(at);
     const hour = ledger.made.filter(e => e.source === source && at - e.at < HOUR).length;
+    if (source === PI_DISK_LEDGER) return hour >= 1;
+    if (source === PI_LEDGER) return hour >= PI_HOURLY || ledger.made.filter(e => e.source === PI_LEDGER).length >= PI_DAILY;
     if (hour >= PER_SOURCE_HOURLY) return true;
     const own = source === PROACTIVE_SOURCE;
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
-    // board's, the switch's, the cards', the restarts' and the device checks' are counted under
-    // names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== BROKE_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && e.source !== OWES_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    // board's, the switch's, the cards', the Pi's, the restarts' and the device checks' are counted
+    // under names of their own.
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== PI_LEDGER && e.source !== PI_DISK_LEDGER && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== BROKE_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && e.source !== OWES_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -747,7 +768,7 @@ export function createEvents({
       throw err;
     }
     if (counted && state !== 'off') ledger.made.push({ source: countAs, at });
-    lastAt.set(source, at);
+    lastAt.set(countAs === PI_LEDGER || countAs === PI_DISK_LEDGER ? PI_LEDGER : source, at);
     return m;
   }
 
@@ -787,6 +808,7 @@ export function createEvents({
   }
 
   // Candidates of one source, past dedupe and the kill switch: coalesce, quiet hours, caps.
+  // Here and in `make` and `release`, `source` is the name they are counted under (ledgerOf).
   async function admit(source, items) {
     const at = clock();
     if (items.length === 0) return { made: 0, held: 0, waiting: 0 };
@@ -820,9 +842,14 @@ export function createEvents({
     return make(source, loud);
   }
 
-  async function make(source, items) {
+  async function make(source, items, countAs = source) {
     const at = clock();
-    if (capped(source, at)) {
+    if (capped(countAs, at)) {
+      const disk = source === PI_LEDGER && countAs === source ? items.filter(c => c.fault === 'DISK_LOST') : [];
+      if (disk.length > 0 && !capped(PI_DISK_LEDGER, at)) {
+        const told = await make(source, disk, PI_DISK_LEDGER), rest = items.filter(c => !disk.includes(c));
+        return rest.length === 0 ? told : { ...told, held: (await make(source, rest)).held };
+      }
       // Counted by what it would have said: a coalesced event of three failures is three.
       const h = ledger.held[source] ?? { n: 0, since: at };
       h.n += items.length;
@@ -830,7 +857,8 @@ export function createEvents({
       log(`events: a ${source} event held back by the caps (${h.n} held)`);
       return { made: 0, held: 1, waiting: 0 };
     }
-    await append({ source, type: typeFor(source, items), text: eventText(source, items, { title: titleOf(source) }), items });
+    const from = sourceOf(source);
+    await append({ source: from, type: typeFor(from, items), text: eventText(from, items, { title: titleOf(source), now: at }), items, countAs });
     return { made: 1, held: 0, waiting: 0 };
   }
 
@@ -865,7 +893,7 @@ export function createEvents({
       if (killed()) { ledger.suppressed.n += h.n; ledger.suppressed.since ??= h.since; continue; }
       const word = ALERT_SOURCES[source] ?? `${titleOf(source) ?? source} event`;
       // Never held and never counted, so it can't start another summary.
-      await append({ source, type: 'held-back', text: heldText(source, h.n, h.since, word), counted: false });
+      await append({ source: sourceOf(source), type: 'held-back', text: heldText(source, h.n, h.since, word), counted: false, countAs: source });
       summaries++;
     }
     if (!isQuiet(at)) {
@@ -1302,7 +1330,7 @@ export function createEvents({
         .filter(c => !Object.hasOwn(ledger.keys, c.key) && !isPending(c.key));
       const out = { made: 0, held: 0, waiting: 0, off: 0, summaries: 0 };
       const bySource = new Map();
-      for (const c of fresh) bySource.set(c.source, [...(bySource.get(c.source) ?? []), c]);
+      for (const c of fresh) bySource.set(ledgerOf(c), [...(bySource.get(ledgerOf(c)) ?? []), c]);
       for (const [source, items] of bySource) {
         if (killed()) {
           suppress(items);

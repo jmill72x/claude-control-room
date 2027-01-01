@@ -2,7 +2,7 @@ import { RECOVER_LINE } from './recover-command.mjs';
 import { KIND as LIMIT_STEP, ruleFor, rings, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { NTFY } from './ntfy-note.mjs';
 import { SERVICE_DOWN_ALERT_MS } from './alerts.mjs';
-import { serviceAlertKey } from './health.mjs';
+import { piHeldKeys, piOverKeys } from './health.mjs';
 import { GATE_KIND, GATE_WORDS, NOT_READ_KEY } from './usage-gate.mjs';
 
 // Each entry's ntfy title (lib/ntfy-note.mjs): ntfy gets that title in fixed words and
@@ -125,15 +125,18 @@ export function newKeys(alerts, alreadySent) {
 // (12-22 M1): kept until then, its next outage was never told if it came within those minutes, or
 // if the server was started again before they passed. Unknown says nothing either way, so it is kept,
 // at any uptime (`HOLD` before its key): one minute of it in an outage told the outage again.
+// The Pi is judged fault by fault (health.mjs, piOverKeys): with one left it isn't up, and the others are over.
 const servicesUp = health => (Array.isArray(health?.services) ? health.services : [])
-  .filter(s => s?.state === 'up' || s?.state === 'running').map(s => `service:${s.key}`);
+  .flatMap(s => (s?.kind === 'pi' ? piOverKeys(s) : s?.state === 'up' || s?.state === 'running' ? [`service:${s.key}`] : []));
 const HOLD = '!';
 const servicesUnknown = health => (Array.isArray(health?.services) ? health.services : [])
   .filter(s => s?.state === 'unknown').map(s => `${HOLD}service:${s.key}`);
-// The Pi's fault in the minutes before it is an alert (again): it is there, so it isn't over. Its watch
-// can be unread across a restart, and its five minutes then start past SERVICE_SEEN_MS.
-const piSoon = (health, now) => (Array.isArray(health?.services) ? health.services : [])
-  .filter(s => s?.kind === 'pi' && s.fault && now - s.downSince < SERVICE_DOWN_ALERT_MS).map(s => `${HOLD}${serviceAlertKey(s)}`);
+// The Pi's faults that raise no alert now and aren't over (health.mjs, piHeldKeys): in the minutes
+// before one is an alert (its watch can be unread across a restart, and its five minutes then start
+// past SERVICE_SEEN_MS), or one that can't be read now. At any uptime, since a Pi that reads as up
+// can still have the faults of the watch's second file.
+const piHeld = (health, now) => (Array.isArray(health?.services) ? health.services : [])
+  .flatMap(s => piHeldKeys(s, now, SERVICE_DOWN_ALERT_MS)).map(k => `${HOLD}${k}`);
 export const SERVICE_SEEN_MS = SERVICE_DOWN_ALERT_MS + 5 * 60e3;
 export function observableSources(snapshot, { upMs = Infinity, now = Infinity } = {}) {
   const status = k => snapshot?.[k]?.status;
@@ -143,7 +146,7 @@ export function observableSources(snapshot, { upMs = Infinity, now = Infinity } 
     ...(ok('crons') ? ['cron:launchd'] : []),
     ...(ok('ingestCrons') ? ['cron:ingest'] : []),
     ...(ok('board') ? ['board'] : []),
-    ...(!ok('health') ? [] : upMs >= SERVICE_SEEN_MS ? ['service', ...servicesUnknown(snapshot.health.data), ...piSoon(snapshot.health.data, now)] : ['service:session', ...servicesUp(snapshot.health.data)]),
+    ...(!ok('health') ? [] : [...piHeld(snapshot.health.data, now), ...(upMs >= SERVICE_SEEN_MS ? ['service', ...servicesUnknown(snapshot.health.data)] : ['service:session', ...servicesUp(snapshot.health.data)])]),
     // The waits live in this server's own memory (lib/needs-you.mjs), so they are
     // always observable: a wait that is gone has been cleared or has lapsed.
     'needs-you',

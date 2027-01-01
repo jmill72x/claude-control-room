@@ -109,7 +109,7 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   the fixed line "Shared from the share sheet: the text is attached." That attachment's
   bytes are not sniffed (`putAttachment`'s `textOnly`), so words that begin like a PDF or
   a picture are still stored and served as text. The page shows a PDF or a text file as a
-  chip that downloads (`Content-Disposition: attachment`), and only image types as
+  chip ([a file in Chat](a-file-in-chat.md); the server sends both with `Content-Disposition: attachment`), and only image types as
   pictures.
 - **A shared photo or file comes as a form** (2026-11-12). `send` also takes
   `multipart/form-data`, which is what a Shortcut's "Get Contents of URL" sends for a Form

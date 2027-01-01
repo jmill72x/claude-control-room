@@ -71,6 +71,7 @@ function Parts({ parts }) {
       case 'rule': return <hr key={i} className="o-paper-rule" />;
       case 'quote': return <blockquote key={i} className="o-paper-quote"><Parts parts={p.parts} /></blockquote>;
       case 'code': return <pre key={i} className="o-md-pre o-paper-front"><code>{p.text}</code></pre>;
+      case 'plain': return <pre key={i} className="o-paper-plain">{p.text}</pre>;
       default: return <Prose key={i} text={p.text} />;
     }
   });
@@ -98,6 +99,7 @@ export function PaperText({ known, paper, problem, retry, title, titleId, writte
       {p?.name && <p className="o-paper-name">{p.name}</p>}
       {written !== null && <p className="o-paper-name">Written as {written}</p>}
       {hiddenWords(paper) && <p className="o-paper-hidden">{hiddenWords(paper)}</p>}
+      {paper?.note && <p className="o-paper-hidden">{paper.note}</p>}
       {problem !== null && (
         <div className="o-paper-problem" role="alert">
           <p>Couldn't open it. {problem}</p>
@@ -106,6 +108,8 @@ export function PaperText({ known, paper, problem, retry, title, titleId, writte
       )}
       {problem === null && !paper && <p className="o-feed-empty" role="status">Opening…</p>}
       {paper && (paper.text === null ? <p className="o-feed-empty">{closedWords(paper.state)}</p> : <Body paper={paper} flat={flat} />)}
+      {/* Again where what is shown ends: it is not the file's end. */}
+      {paper?.note && <p className="o-paper-hidden o-paper-cut">{paper.note}</p>}
     </>
   );
 }

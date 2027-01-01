@@ -41,6 +41,8 @@ import { usePasteKept } from './pasteKeep.js';
 import { chipWords, isPaste, KEPT, NOT_KEPT, roomFor, takePaste } from '../lib/orbit/long-paste.js';
 import { sentPaste, sizeWords, unsentPaste } from '../lib/orbit/paste-chip.js';
 import { PasteChip } from './PasteChip.jsx';
+import { FileChip, PdfIcon } from './FileChip.jsx';
+import { closeSent } from './paperNames.js';
 import { canDropRef } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL, countsAs, earlier } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
@@ -61,7 +63,7 @@ import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, NOT_HERE_LABEL, notHereLine, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
-  isPhotoType, fileLabel, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
+  isPhotoType, fileLabel, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale, tapErrorLine
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
@@ -193,6 +195,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   const { replyTo } = useDraft();
   const { held } = useOutBox(); // the box was filled this moment, and the cards may have moved
   const [viewing, setViewing] = useState(null);
+  useEffect(() => closeSent, []);
   // The ⋮ menu (search, settings), the search sheet with its last query, and a jump
   // to a search result: `target` waits for the message's row to render, `found` marks
   // it for a moment, `jump` says the page is loading history or why it couldn't.
@@ -619,12 +622,11 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
                 // A voice note plays here, from the server in byte ranges (Safari asks so).
                 ? <audio key={a.id} className="o-chat-audio" controls preload="none" src={attachmentUrl(a.id)} aria-label={`Voice note, ${fileSize(a.bytes)}`} />
                 : (sentPaste(m, a)
-                // A long paste of his: a tap copies it, and Download stands beside it.
-                ? <PasteChip key={a.id} words={sizeWords(a, false)} file={a} download={`Download ${fileLabel(a)}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`} />
+                // A long paste of his: a tap copies it, and Download or Share stands beside it.
+                ? <PasteChip key={a.id} words={sizeWords(a, false)} file={a} />
                 : !isPhotoType(a.type)
-                // A PDF or a text file is a chip that downloads (the server sends
-                // it as an attachment), never rendered in the page.
-                ? <a key={a.id} className="o-chat-file o-chat-pdf" href={attachmentUrl(a.id)} download={a.name} aria-label={`Download ${fileLabel(a)}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`}>{a.type === PDF_TYPE && <PdfIcon />}<span className="o-chat-pdf-name">{fileLabel(a)}</span><span className="o-chat-pdf-size">{fileSize(a.bytes)}</span></a>
+                // A PDF or a text file is a chip (lib/orbit/sent-file.js): no tap on it may take the page away.
+                ? <FileChip key={a.id} a={a} mine={mine} />
                 : <button key={a.id} type="button" className="o-chat-photo" onClick={() => onView(a)} aria-label={`Open ${a.name}`}><img src={attachmentUrl(a.id)} alt={a.name} loading="lazy" /></button>)
               : unsentPaste(m, i) !== null
               ? <PasteChip key={`paste-${i}`} words={sizeWords(a, !m.failed)} text={unsentPaste(m, i)} />
@@ -841,10 +843,6 @@ function ApproverHow({ id }) {
     </details>
   );
 }
-
-const PdfIcon = () => (
-  <svg className="o-chat-pdf-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.8h8l4.2 4.2V20a1.2 1.2 0 0 1-1.2 1.2H6A1.2 1.2 0 0 1 4.8 20V4A1.2 1.2 0 0 1 6 2.8Z M14 2.8V7h4.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M8 13h8M8 16.5h5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-);
 
 // ---- the composer ----
 

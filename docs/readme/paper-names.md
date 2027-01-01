@@ -28,6 +28,7 @@ tap opens the file in a sheet over the page. Closing the sheet leaves the page w
   says why there, and one that has gone since says so, with Try again. A name inside a file is not a chip. **Close** and **Ask Jarvis** stay above the text and don't move while
   it loads; when an approval card is waiting, its line with Show it stands below the text, however far down the reader is. In Chat a card that waits for Face ID
   counts too, in this sheet and an item's; on the other tabs the page doesn't know of one. "Written as reports/x.md" stands under the file's name where the text had it otherwise.
+- **A text on a message in Chat** opens in the same sheet, from its chip: [a file in Chat](a-file-in-chat.md).
 - **Double taps.** The second tap of the one that opened the sheet does nothing in it. For 0.6 s after this sheet or an item's closes no tap does anything on the page
   (`holdTaps` in `web/src/lib/orbit/after-close.js`), so the second tap on Close lands on nothing below. A press that begins in that time and lifts after it does nothing either; a mouse's ends as it lifts.
 - **The place is kept.** The page goes on under the sheet, and the thread may run on to a new message meanwhile; at Close the name that was tapped stands where it

@@ -1,5 +1,5 @@
 import { needsYouAlerts } from './needs-you.mjs';
-import { failedSince, PI_TOKENS, piFaultOf, serviceAlertKey } from './health.mjs';
+import { failedSince, PI_TOKENS, piFaults } from './health.mjs';
 import { basisWords } from './pace.mjs';
 import { gateAlert, staleAlert, GATE_WORDS, NO_ALL_MODELS_KEY, NO_SESSION_KEY } from './usage-gate.mjs';
 
@@ -160,12 +160,12 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
   // An always-on service that has been down for five minutes (the health
   // strip, lib/health.mjs): the lead's session or a KeepAlive job. Never this
   // server, which can't report itself down. Before the credits rules, which return early.
-  // The Pi's fault is one too, for the lead's event and its card; `ownPush`, since its
+  // Each fault of the Pi is one too, for the lead's event and its card; `ownPush`, since its
   // watch pages on every change itself: no push is made of it (lib/push-alerts.mjs).
   for (const s of snapshot.health?.data?.services ?? []) {
-    const fault = s?.kind === 'pi' ? piFaultOf(serviceAlertKey(s)) : null;
-    if (fault && Number.isFinite(s.downSince) && now - s.downSince >= SERVICE_DOWN_ALERT_MS) {
-      alerts.push({ text: `${s.name} ${PI_TOKENS[fault.fault].alert}`, kind: 'service', key: serviceAlertKey(s), since: s.downSince, ownPush: true });
+    for (const f of piFaults(s)) {
+      if (!Number.isFinite(f.downSince) || now - f.downSince < SERVICE_DOWN_ALERT_MS) continue;
+      alerts.push({ text: `${s.name} ${PI_TOKENS[f.fault].alert}`, kind: 'service', key: f.key, since: f.downSince, ownPush: true });
     }
     if ((s?.kind === 'session' || s?.kind === 'launchd') && s.state === 'down' &&
         Number.isFinite(s.downSince) && now - s.downSince >= SERVICE_DOWN_ALERT_MS) {

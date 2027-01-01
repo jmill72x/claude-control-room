@@ -66,14 +66,25 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   waits, projections and credits still never make events. An acked alert makes none.
 - **The Pi's fault makes one too** (2026-12-31): source `service`, type `service-down`, so its card, the
   three-line answer and Go ahead are those of any service. It comes from the state word of the watch
-  that `health.services` names under `kind: "pi"`, once that fault has been read for five minutes.
+  that `health.services` names under `kind: "pi"`, and from a second file beside it, five minutes after
+  the fault began.
+  - **The second file** is the state file's path with `.faults` at its end: a line `WORD <seconds>` for each of a safety
+    job that is off, a share not mounted, a late disk check and a lost disk, then `END`. They can be there
+    whatever the state word is. It is written at every run, and counts while it is at most 15 minutes old.
+    No file is an older watch. The contract: [more of the Pi's faults](../next/2026-12-31-more-pi-faults.md).
   - The words are `PI_TOKENS`' own (`lib/health.mjs`): `Service <name> is up, but its own monitoring
-    doesn't answer, since HH:MM`. Never a byte of the file.
-  - Each of the five faults has a key of its own (`service:pi:<name>:<FAULT>`), so an outage after a late
-    backup is told, and the same fault going on is not. Its end makes no event, as for any service.
+    doesn't answer, since HH:MM` (a day or more ago, with its date), and for several at once `Service <name> has 2 faults: disk lost
+    since HH:MM; …`. Never a byte of a file but the time.
+  - Each of the nine faults has a key of its own (`service:pi:<name>:<FAULT>`), so an outage after a late
+    backup is told, and the same fault going on is not. Its end makes no event, as for any service. A
+    `DEGRADED` that came with a lost disk is that loss, and no second fault.
+  - **Its start is the watch's:** the state file's modification time (it is written only when its word
+    changes), or the time in the second file. So an acknowledgement and a Go ahead outlive a restart of this
+    server. A time ahead of the clock is dropped for what the server saw.
   - It counts only while the watch runs: the service list's own rule (job-status calls the watch OK, or
     without job-status its log is at most 15 minutes old). Otherwise, or with a word not on the list, it
     is no fault and no all-clear: a fault already told stays told.
+  - At most 3 an hour and 8 a day, counted toward nobody else's caps. Past that a lost disk is still told, once an hour.
   - It is never pushed from here (`ownPush` on the alert, `lib/push-alerts.mjs`), since the watch pages by itself.
   - `events-off` stops it with the rest. `events.excludeKeys` takes its keys, one a fault.
 - **What it says.** Fixed templates with typed fields only: `Job <name> failed (exit N) at
@@ -97,8 +108,8 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   its own (`server/data/events.json`, 0600, apart from `notified.json`, so a failed push and
   a failed event never block each other). A burst within 60 s of a source's last event waits
   for the window's end and goes as one. At most 6 an hour per source and 30 a day in all
-  (rolling; the proactive check's heads-ups have their own 8 a day outside the 30, so they
-  never push out a failure); past that the candidates are held and counted, and once the source is under
+  (rolling; the proactive check's heads-ups have their own 8 a day outside the 30, and the Pi its
+  own 3 an hour and 8 a day, so they never push out a failure); past that the candidates are held and counted, and once the source is under
   its caps again one "held back" line goes, which counts toward no cap and starts no other
   summary. Quiet hours (22:00 to 07:00) hold events that are not failures until 07:00, at
   most 100 of them; past that they are only counted and join the held-back summary at 07:00.

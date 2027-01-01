@@ -247,8 +247,10 @@ export function paperParts(text, depth = 0, left = { cells: PAPER_CELLS, names: 
   return parts;
 }
 
-// An opened paper's parts, without the heading its page already shows as the title.
+// An opened paper's parts, without the heading its page already shows as the title. One that is no
+// Markdown (sent-file.js, sentPaper) is one part, as it is.
 export function bodyParts(paper) {
+  if (paper.plain) return paper.text.trim() === '' ? [] : [{ type: 'plain', text: paper.text }];
   const parts = paperParts(paper.text);
   const at = parts.findIndex(p => p.type !== 'code');
   if (parts[at]?.type === 'h' && titleOf(parts[at].text) === paper.title) parts.splice(at, 1);

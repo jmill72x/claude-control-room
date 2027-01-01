@@ -396,7 +396,10 @@ Where the new figures come from:
     or waiting on a FIFO, at most 64 bytes. It counts only while job-status says the
     watch's own job is OK (its log at most 15 minutes old and its last exit 0) or, when
     job-status doesn't answer, while the watch's log is at most 15 minutes old. The
-    file is written only on a change, so its own age means nothing.
+    file is written only on a change, so its time is when a fault began, and its age means
+    nothing else. Beside it `<state file>.faults` (512 bytes at most, written at every run) has the
+    faults that word can't say; see "The Pi's fault makes one too" under
+    [events](events-a-failed-job-wakes-the-lead.md).
 - `toPush` (`server/collectors/to-push.mjs`, `server/lib/to-push.mjs`) is built every 5
   minutes: `configured`, and for each repo in config, in order, its `name` (the folder's
   name), `owner`, `state` (ok or error) and `checkedAt`; when read, `branch` (null when it

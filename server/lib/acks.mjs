@@ -9,7 +9,7 @@
 // The pure parts live here; acks.mjs beside routes.mjs holds the file. Checked by
 // test/acks.test.mjs.
 import { UNSAFE_CHARS, UNSAFE_SAYS } from './text.mjs';
-import { jobDisplayName, serviceAlertKey } from './health.mjs';
+import { jobDisplayName, piFaultOf, piFaults } from './health.mjs';
 import { oneLine } from './chat-events.mjs';
 import { NTFY } from './ntfy-note.mjs';
 
@@ -213,6 +213,12 @@ export function decoratePayload(payload, acked, jobNames = {}) {
   const ambiguous = ambiguousNames(payload.crons?.data, jobs?.list, jobNames);
   const jobAck = j => (j?.state === 'failed' && !ambiguous.has(j.name) ? byJobName.get(j.name) : undefined);
   const withAck = (entry, ack) => (ack ? { ...entry, ack } : entry);
+  // The Pi is set aside only when each of its faults is, until the first of them comes back.
+  const serviceAck = s => {
+    if (s?.kind !== 'pi') return byKey.get(`service:${s?.key}`);
+    const acks = piFaults(s).map(f => byKey.get(f.key));
+    return acks.length > 0 && acks.every(Boolean) ? acks.reduce((a, b) => (b.until < a.until ? b : a)) : undefined;
+  };
   const mapData = (env, fn) => (Array.isArray(env?.data) ? { ...env, data: env.data.map(fn) } : env);
   const out = { ...payload };
   out.crons = mapData(payload.crons, c => withAck(c, cronAck('launchd', c)));
@@ -224,7 +230,7 @@ export function decoratePayload(payload, acked, jobNames = {}) {
       data: {
         ...health.data,
         jobs: Array.isArray(jobs?.list) ? { ...jobs, list: jobs.list.map(j => withAck(j, jobAck(j))) } : jobs,
-        services: Array.isArray(services) ? services.map(s => withAck(s, byKey.get(serviceAlertKey(s)))) : services
+        services: Array.isArray(services) ? services.map(s => withAck(s, serviceAck(s))) : services
       }
     };
   }
@@ -296,6 +302,8 @@ const KIND_WORDS = {
   service: { what: 'a down service', since: 'down since', which: 'Which service' },
   local: { what: "a local script's alert", since: 'raised', which: 'Which alert' }
 };
+// A fault of the Pi can be a late backup, so none of them is called a down service.
+const PI_WORDS = { what: 'a fault on the Pi', since: 'there since', which: 'Which fault' };
 
 // How an ack arrived, for its notice (Ultron's 11-12 low): `by` is the caller's own word,
 // so the notice also says what the server saw. A browser sends Origin on every POST
@@ -306,7 +314,7 @@ export const VIA_WORDS = Object.freeze({ page: 'from the page', script: 'from a 
 // The notice for an ack as stored (addAck's entry, with `renewals`), at `now`:
 // `{ message, ntfyTitle, priority }`, the message one line. `via` is how it arrived.
 export function ackNotice(ack, now, { via = null } = {}) {
-  const words = KIND_WORDS[ack.kind] ?? { what: 'an alert', since: 'raised since', which: 'Which one' };
+  const words = piFaultOf(ack.key) ? PI_WORDS : KIND_WORDS[ack.kind] ?? { what: 'an alert', since: 'raised since', which: 'Which one' };
   const n = renewalsOf(ack);
   const since = Number.isFinite(ack.since)
     ? `${words.since} ${noticeTime(ack.since)}, ${age(now - ack.since)} ago`
