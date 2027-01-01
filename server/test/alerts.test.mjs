@@ -286,7 +286,7 @@ test('a service down for less than five minutes, or not down, raises nothing', (
   assert.deepEqual(alerts, []);
 });
 
-test('the NAS and this server never raise a service alert, however long they are down', () => {
+test('this server never raises a service alert, nor does a NAS with no fault of the fixed list', () => {
   const alerts = buildAlerts(healthEnv([svc('pi', 'NAS', 'down', NOW - DAY), svc('self', 'Control Room', 'down', NOW - DAY)]), {}, NOW);
   assert.deepEqual(alerts, []);
 });

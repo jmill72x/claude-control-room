@@ -167,11 +167,13 @@ function alertCard(alert, acked = false) {
   // The lead's session down (a `session` service's alert; runbook.js says the same
   // without the health list): how to bring him back first, kept in its lines.
   const leadDown = alert.kind === 'service' && typeof alert.key === 'string' && alert.key.startsWith('service:session:');
+  // The Pi's fault (server/lib/alerts.mjs) can be a late backup, so its chip doesn't say "down".
+  const pi = alert.kind === 'service' && typeof alert.key === 'string' && alert.key.startsWith('service:pi:');
   return {
     key: `alert:${alert.key}`,
     group: 'alerts',
     look: acked ? 'decide' : 'alert',
-    chip: acked ? 'Acked' : ALERT_CHIPS[alert.kind] ?? 'Alert',
+    chip: acked ? 'Acked' : pi ? 'Pi' : ALERT_CHIPS[alert.kind] ?? 'Alert',
     title: alert.text,
     what: leadDown ? `${RECOVER_WHAT}\n\n${alertWhat(alert)}` : alertWhat(alert),
     ...(leadDown ? { preLine: true } : {}),

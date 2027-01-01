@@ -256,6 +256,8 @@ test('alert cards: waits first, then each raised alert with what to do; acked on
   assert.match(cards[2].what, /resets on its own/);
   assert.equal(cards[1].alert, cronAlert, 'the Acknowledge action needs the alert itself');
   assert.equal(cards[2].itemId, null);
+  const pi = alertCards({ alerts: [{ ...svcAlert, key: 'service:pi:Shed:TM_STALE' }], acked: [], needsYou: [], now: NOW_MS }).cards[0];
+  assert.deepEqual([pi.chip, Boolean(pi.alert)], ['Pi', true], 'a late backup is not "Service down"');
   assert.deepEqual(alertCards({ alerts: null, acked: null, needsYou: null, now: NOW_MS }), { cards: [], acked: 0 });
   // The usage readings have stopped (board 4a8037e0), beside the usage panel's other alerts.
   const usage = key => alertCards({ alerts: [{ kind: 'usage-gate', key, text: 'Words' }], acked: [], needsYou: [], now: NOW_MS }).cards[0];

@@ -111,7 +111,7 @@ import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from 
 import { backText, hereWords } from './here.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
-import { STILL_RUNNING_MS } from './health.mjs';
+import { STILL_RUNNING_MS, PI_TOKENS, piFaultOf } from './health.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
 import { checkDrill, drillText } from './drill-text.mjs';
 import { checkRelease, releaseText } from './release-text.mjs';
@@ -369,7 +369,9 @@ export function jobName(label, { jobNames = {} } = {}) {
 // fail: its exit code is the run before's, so it is not said.
 const LONG_RUN = `still running after ${STILL_RUNNING_MS / HOUR} h`;
 const jobPart = c => `${c.subject ?? 'a launchd job'}${c.stillRunning === true ? ` (${LONG_RUN})` : Number.isInteger(c.exit) ? ` (exit ${c.exit})` : ''} at ${clockTime(c.since)}`;
-const servicePart = c => `${c.subject ?? 'a service'} since ${clockTime(c.since)}`;
+// The Pi's fault in that table's own words (health.mjs, PI_TOKENS), or null for any other service.
+const piWords = (c, field) => (typeof c.fault === 'string' && Object.hasOwn(PI_TOKENS, c.fault) ? PI_TOKENS[c.fault][field] ?? null : null);
+const servicePart = c => `${c.subject ?? 'a service'}${c.fault ? ` (${piWords(c, 'label') ?? 'a fault'})` : ''} since ${clockTime(c.since)}`;
 const presencePart = c => `${PRESENCE_EVENTS[c.what] ?? 'a report'} at ${clockTime(c.since)} (from ${c.subject ? `the Shortcut key ${c.subject}` : 'a Shortcut key'})`;
 
 const listed = (items, part) => {
@@ -390,8 +392,9 @@ export function eventText(source, items, { title = null } = {}) {
     return `${n} jobs ${items.some(c => c.stillRunning === true) ? 'failed or are still running' : 'failed'}: ${listed(items, jobPart)}`;
   }
   if (source === 'service') {
-    if (n === 1) return `Service ${items[0].subject ?? 'a service'} is down since ${clockTime(items[0].since)}`;
-    return `${n} services are down: ${listed(items, servicePart)}`;
+    const pi = n === 1 ? piWords(items[0], 'alert') : null;
+    if (n === 1) return `Service ${items[0].subject ?? 'a service'} ${pi === null ? 'is down' : `${pi},`} since ${clockTime(items[0].since)}`;
+    return `${n} services ${items.some(c => piWords(c, 'alert')) ? 'are down or have a fault' : 'are down'}: ${listed(items, servicePart)}`;
   }
   // A limit warning's own line (lib/limit-warnings.mjs), checked on the way in and
   // again here: a candidate held overnight comes back from the ledger's file.
@@ -564,8 +567,10 @@ export function candidatesFromAlerts(alerts, { jobNames = {}, serviceNames = new
       out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, ...(Number.isSafeInteger(a.failedRun) ? { failedRun: a.failedRun } : {}), ...(a.stillRunning === true ? { stillRunning: true } : {}), since, began });
     } else if (a.kind === 'service' && key.startsWith('service:') && !key.startsWith('service:session:')) {
       // `service:<kind>:<name>` (lib/health.mjs): the name only when config lists it.
-      const name = key.split(':').slice(2).join(':');
-      out.push({ source: 'service', key, failure: true, subject: serviceNames.has(name) ? safeName(name) : null, since, began });
+      // The Pi's has its fault after that, a word of a fixed list (health.mjs, piFaultOf).
+      const pi = piFaultOf(key);
+      const name = pi ? pi.name : key.split(':').slice(2).join(':');
+      out.push({ source: 'service', key, failure: true, subject: serviceNames.has(name) ? safeName(name) : null, ...(pi ? { fault: pi.fault } : {}), since, began });
     } else if (a.kind === LIMIT_STEP && key.startsWith(`${LIMIT_STEP}:`) && typeof a.text === 'string' && WARNING_BODY.test(a.text)) {
       // A limit warning (lib/limit-warnings.mjs): not a failure, so quiet hours hold
       // it. Its words are numbers in a fixed shape; a line in any other shape makes

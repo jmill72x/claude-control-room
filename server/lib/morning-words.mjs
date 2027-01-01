@@ -23,7 +23,6 @@
 // Checked by test/morning-words.test.mjs.
 import { createHash } from 'node:crypto';
 import { stripHiddenChars } from './hidden-chars.mjs';
-
 export const NAMED_MAX = 5;   // items said by title: the urgent ones first, then the next ones
 export const SOON_MAX = 3;    // of the ones due soon
 export const BROKEN_MAX = 4;  // failed jobs and services that are down
@@ -293,14 +292,17 @@ function brokenWords(now, panels, jobNames) {
   const of = (list, ...kinds) => listIn(list).filter(a => kinds.includes(a?.kind));
   // Running now, and the run before it failed: nothing is known to be wrong, and no all-clear either.
   const held = listIn(panels?.crons?.data).filter(c => c?.held === true).length;
-  const jobs = of(now.alerts, 'cron').map(a => jobName(a, jobNames)), down = of(now.alerts, 'service').map(serviceName);
+  const jobs = of(now.alerts, 'cron').map(a => jobName(a, jobNames)), services = of(now.alerts, 'service');
+  // The Pi's alert is a sentence of its own ("Pi is up, but …"; lib/alerts.mjs), not a service that isn't running.
+  const pi = services.filter(a => a.ownPush === true).map(a => saidTitle(a.text)).filter(Boolean), down = services.filter(a => a.ownPush !== true).map(serviceName);
   const others = listIn(now.alerts).filter(a => isObject(a) && !['cron', 'service', 'needs-you'].includes(a.kind)).length;
   const seen = listIn(now.acked).length;
   const out = [];
   if (jobs.length > 0) out.push(`${plural(jobs.length, 'job has', 'jobs have')} failed: ${joinedJobs(jobs, BROKEN_MAX)}.`);
   else if (okPanel(panels?.crons) && !cloudOld(panels)) out.push(held > 0 ? `${plural(held, 'job is', 'jobs are')} running now after a failed run.` : of(now.acked, 'cron').length > 0 ? 'No new job has failed.' : 'No job is failing.');
   if (down.length > 0) out.push(`${plural(down.length, 'service is', 'services are')} not running: ${joined(down, BROKEN_MAX)}.`);
-  if (others > 0) out.push(jobs.length + down.length > 0 ? `And ${plural(others, 'more alert is', 'more alerts are')} on the page.` : `${plural(others, 'alert is', 'alerts are')} on the page.`);
+  for (const words of pi) out.push(`${words}.`);
+  if (others > 0) out.push(jobs.length + services.length > 0 ? `And ${plural(others, 'more alert is', 'more alerts are')} on the page.` : `${plural(others, 'alert is', 'alerts are')} on the page.`);
   if (seen > 0) out.push(`${plural(seen, 'alert', 'alerts')} you’ve already acknowledged ${seen === 1 ? 'is' : 'are'} still there.`);
   return out;
 }

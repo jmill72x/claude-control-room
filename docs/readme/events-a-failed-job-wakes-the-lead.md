@@ -64,6 +64,18 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   its next release; before that the line reaches the session as `event="unknown"`, words
   intact. The alert bar's own `limit` line (config's `warnThreshold`), ingested crons,
   waits, projections and credits still never make events. An acked alert makes none.
+- **The Pi's fault makes one too** (2026-12-31): source `service`, type `service-down`, so its card, the
+  three-line answer and Go ahead are those of any service. It comes from the state word of the watch
+  that `health.services` names under `kind: "pi"`, once that fault has been read for five minutes.
+  - The words are `PI_TOKENS`' own (`lib/health.mjs`): `Service <name> is up, but its own monitoring
+    doesn't answer, since HH:MM`. Never a byte of the file.
+  - Each of the five faults has a key of its own (`service:pi:<name>:<FAULT>`), so an outage after a late
+    backup is told, and the same fault going on is not. Its end makes no event, as for any service.
+  - It counts only while the watch runs: the service list's own rule (job-status calls the watch OK, or
+    without job-status its log is at most 15 minutes old). Otherwise, or with a word not on the list, it
+    is no fault and no all-clear: a fault already told stays told.
+  - It is never pushed from here (`ownPush` on the alert, `lib/push-alerts.mjs`), since the watch pages by itself.
+  - `events-off` stops it with the rest. `events.excludeKeys` takes its keys, one a fault.
 - **What it says.** Fixed templates with typed fields only: `Job <name> failed (exit N) at
   HH:MM`, `Service <name> is down since HH:MM`, `N jobs failed: …` for several at once, and
   `N more job failures held back since HH:MM (limits: …)`. A job whose run has gone on for two hours after a

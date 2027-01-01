@@ -9,7 +9,7 @@
 // The pure parts live here; acks.mjs beside routes.mjs holds the file. Checked by
 // test/acks.test.mjs.
 import { UNSAFE_CHARS, UNSAFE_SAYS } from './text.mjs';
-import { jobDisplayName } from './health.mjs';
+import { jobDisplayName, serviceAlertKey } from './health.mjs';
 import { oneLine } from './chat-events.mjs';
 import { NTFY } from './ntfy-note.mjs';
 
@@ -224,7 +224,7 @@ export function decoratePayload(payload, acked, jobNames = {}) {
       data: {
         ...health.data,
         jobs: Array.isArray(jobs?.list) ? { ...jobs, list: jobs.list.map(j => withAck(j, jobAck(j))) } : jobs,
-        services: Array.isArray(services) ? services.map(s => withAck(s, byKey.get(`service:${s?.key}`))) : services
+        services: Array.isArray(services) ? services.map(s => withAck(s, byKey.get(serviceAlertKey(s)))) : services
       }
     };
   }

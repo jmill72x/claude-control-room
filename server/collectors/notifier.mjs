@@ -143,7 +143,7 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   const { alerts } = applyAcks(raised, acks, now);
   // The raw snapshot, not okOnly(snapshot): observability is about whether a
   // source reported this run at all, which okOnly's blanking already erases.
-  const observable = observableSources(snapshot, { upMs: now - startedAt });
+  const observable = observableSources(snapshot, { upMs: now - startedAt, now });
   // Pruned with every live alert, held ones included, so a hold never forgets a key.
   const { [LIMIT_STATE]: rawLimitState, ...sentKeys } = (await readSent()) ?? {};
   // A limit read under the reset mark forgets its told warnings (one line a limit, its

@@ -2,6 +2,7 @@ import { RECOVER_LINE } from './recover-command.mjs';
 import { KIND as LIMIT_STEP, ruleFor, rings, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { NTFY } from './ntfy-note.mjs';
 import { SERVICE_DOWN_ALERT_MS } from './alerts.mjs';
+import { serviceAlertKey } from './health.mjs';
 import { GATE_KIND, GATE_WORDS, NOT_READ_KEY } from './usage-gate.mjs';
 
 // Each entry's ntfy title (lib/ntfy-note.mjs): ntfy gets that title in fixed words and
@@ -47,7 +48,8 @@ const anyOther = n => `${n} item${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} 
 // `sessionPush` says which of the session's lines ring a device (lib/limit-warnings.mjs,
 // sessionPushOf); not given, all of them.
 export function pushableFrom(alerts, { sessionPush = 'all' } = {}) {
-  const keyed = (alerts ?? []).filter(a => typeof a?.key === 'string' && a.key);
+  // `ownPush` (the Pi's fault, lib/alerts.mjs): what watches it pages by itself.
+  const keyed = (alerts ?? []).filter(a => typeof a?.key === 'string' && a.key && a.ownPush !== true);
   const out = [];
 
   for (const a of keyed.filter(a => DISCLOSED_KINDS.has(a.kind))) {
@@ -128,8 +130,12 @@ const servicesUp = health => (Array.isArray(health?.services) ? health.services 
 const HOLD = '!';
 const servicesUnknown = health => (Array.isArray(health?.services) ? health.services : [])
   .filter(s => s?.state === 'unknown').map(s => `${HOLD}service:${s.key}`);
+// The Pi's fault in the minutes before it is an alert (again): it is there, so it isn't over. Its watch
+// can be unread across a restart, and its five minutes then start past SERVICE_SEEN_MS.
+const piSoon = (health, now) => (Array.isArray(health?.services) ? health.services : [])
+  .filter(s => s?.kind === 'pi' && s.fault && now - s.downSince < SERVICE_DOWN_ALERT_MS).map(s => `${HOLD}${serviceAlertKey(s)}`);
 export const SERVICE_SEEN_MS = SERVICE_DOWN_ALERT_MS + 5 * 60e3;
-export function observableSources(snapshot, { upMs = Infinity } = {}) {
+export function observableSources(snapshot, { upMs = Infinity, now = Infinity } = {}) {
   const status = k => snapshot?.[k]?.status;
   const ok = k => status(k) === 'ok';
   return new Set([
@@ -137,7 +143,7 @@ export function observableSources(snapshot, { upMs = Infinity } = {}) {
     ...(ok('crons') ? ['cron:launchd'] : []),
     ...(ok('ingestCrons') ? ['cron:ingest'] : []),
     ...(ok('board') ? ['board'] : []),
-    ...(!ok('health') ? [] : upMs >= SERVICE_SEEN_MS ? ['service', ...servicesUnknown(snapshot.health.data)] : ['service:session', ...servicesUp(snapshot.health.data)]),
+    ...(!ok('health') ? [] : upMs >= SERVICE_SEEN_MS ? ['service', ...servicesUnknown(snapshot.health.data), ...piSoon(snapshot.health.data, now)] : ['service:session', ...servicesUp(snapshot.health.data)]),
     // The waits live in this server's own memory (lib/needs-you.mjs), so they are
     // always observable: a wait that is gone has been cleared or has lapsed.
     'needs-you',
@@ -152,7 +158,8 @@ export function observableSources(snapshot, { upMs = Infinity } = {}) {
 
 const ownedBy = (key, prefixes) => {
   const k = String(key);
-  if (prefixes.includes(`${HOLD}${k}`)) return false;
+  // Held with what follows it too: the Pi's key has its fault at the end (health.mjs, serviceAlertKey).
+  if (prefixes.some(p => p.startsWith(HOLD) && (`${HOLD}${k}` === p || `${HOLD}${k}`.startsWith(`${p}:`)))) return false;
   for (const p of prefixes) if (k === p || k.startsWith(p + ':')) return true;
   return false;
 };

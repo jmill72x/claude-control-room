@@ -408,15 +408,27 @@ export function findSession(raw, name, now, uid) {
 // ---- the Pi watch's state file ----
 
 // Its tokens, as the watch's own README defines them, with what each means.
-// Only these labels and lines reach the page, never the file's own bytes.
+// Only these labels and lines reach the page, never the file's own bytes. `alert` is what an
+// alert and the lead's event say after the service's name: every token that has it is a fault.
 export const PI_TOKENS = {
   UP: { state: 'up', label: 'up', line: 'Every check passed.' },
-  DOWN: { state: 'down', label: 'down', line: 'No answer on the LAN or the tailnet. A planned poweroff looks the same.' },
-  DEGRADED: { state: 'down', label: 'degraded', line: "Up, but its disk array or systemd isn't healthy." },
-  KUMA_DOWN: { state: 'warning', label: 'Kuma down', line: "Up, but Uptime Kuma doesn't answer, so the Pi's own monitoring is blind." },
-  NO_SSH: { state: 'warning', label: 'no SSH', line: "Up, but the SSH health probe failed, so the mirror's state is unknown." },
-  TM_STALE: { state: 'warning', label: 'backup late', line: "Up and healthy, but the mini hasn't written a Time Machine backup in 48 h." }
+  DOWN: { state: 'down', label: 'down', line: 'No answer on the LAN or the tailnet. A planned poweroff looks the same.', alert: "doesn't answer the mini" },
+  DEGRADED: { state: 'down', label: 'degraded', line: "Up, but its disk array or systemd isn't healthy.", alert: "is up, but its disks or its services aren't healthy" },
+  KUMA_DOWN: { state: 'warning', label: 'Kuma down', line: "Up, but Uptime Kuma doesn't answer, so the Pi's own monitoring is blind.", alert: "is up, but its own monitoring doesn't answer" },
+  NO_SSH: { state: 'warning', label: 'no SSH', line: "Up, but the SSH health probe failed, so the mirror's state is unknown.", alert: "is up, but the mini can't check inside it" },
+  TM_STALE: { state: 'warning', label: 'backup late', line: "Up and healthy, but the mini hasn't written a Time Machine backup in 48 h.", alert: 'is up, but has no Mac backup from the last 48 hours' }
 };
+const isPiFault = token => typeof token === 'string' && Object.hasOwn(PI_TOKENS, token) && PI_TOKENS[token].alert !== undefined;
+
+// A service's alert key. The Pi's ends in its fault, so that another fault is another alert, as
+// it is to the watch itself: a late backup must not hide that the Pi went down after it.
+export const serviceAlertKey = s => `service:${s?.key}${isPiFault(s?.fault) ? `:${s.fault}` : ''}`;
+// What such a key says of the Pi, `{ name, fault }`, or null for any other key. The fault is a
+// word of the table above; the name is for the caller to check against config.
+export function piFaultOf(key) {
+  const m = /^service:pi:(.+):([A-Z_]+)$/.exec(String(key));
+  return m && isPiFault(m[2]) ? { name: m[1], fault: m[2] } : null;
+}
 
 // The watch counts only while its log is at most 15 minutes old, three of its
 // 5-minute runs (the contract's fallback when job-status doesn't answer).
@@ -473,6 +485,8 @@ export function piView(service, reading) {
     state,
     label: known && reading.fresh ? known.label : null,
     line: known && reading.fresh ? known.line : null,
+    // Its token when that is a fault, and only while the watch itself is running.
+    fault: reading?.fresh && isPiFault(reading.token) ? reading.token : null,
     checkedAt: reading?.checkedAt ?? null,
     why: state === 'unknown' ? why : null
   };
@@ -480,13 +494,17 @@ export function piView(service, reading) {
 
 // When each service was first seen down, kept from pass to pass. Unknown
 // keeps what was there, since it says nothing either way; anything else clears it.
+// The Pi's faults are each timed by themselves, a warning's too.
 export function stampDown(views, previous, now) {
   const next = new Map();
   const out = views.map(v => {
-    const since = previous.get(v.key) ?? null;
-    if (v.state === 'down') next.set(v.key, since ?? now);
-    else if (v.state === 'unknown' && since !== null) next.set(v.key, since);
-    return { ...v, downSince: v.state === 'down' ? next.get(v.key) : null };
+    const key = v.fault ? `${v.key}:${v.fault}` : v.key;
+    const red = v.state === 'down' || Boolean(v.fault);
+    if (red) next.set(key, previous.get(key) ?? now);
+    else if (v.state === 'unknown') {
+      for (const [k, since] of previous) if (k === v.key || (v.kind === 'pi' && k.startsWith(`${v.key}:`))) next.set(k, since);
+    }
+    return { ...v, downSince: red ? next.get(key) : null };
   });
   return { views: out, downSince: next };
 }

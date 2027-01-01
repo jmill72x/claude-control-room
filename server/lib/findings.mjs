@@ -66,6 +66,7 @@
 // - A finding may quote a log, so it goes to paired devices only (lib/findings-routes.mjs),
 //   never in /api/dashboard, and the page draws it as text with hidden characters shown.
 import { candidatesFromAlerts, keyHash, EVENT_TTL_MS } from './events.mjs';
+import { PI_TOKENS, serviceAlertKey } from './health.mjs';
 import { isAckKey } from './acks.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
 import { findingOf, findingPrint, proposalLines, isMessageId, PRINT } from './finding-note.mjs';
@@ -151,7 +152,9 @@ export function subjectReads(snapshot, source, job, run = null) {
     const newer = whole(run) !== null && whole(c.endedRun) > 0 && c.endedRun !== run;
     return Object.hasOwn(c, 'lastRunAt') && c.lastExit === 0 && newer ? 'ok' : null;
   }
-  const s = list(snapshot?.health, d => d?.services).find(x => typeof x?.key === 'string' && keyHash(`service:${x.key}`) === job);
+  // The Pi's key ends in the fault it told of, which may be another than it has now.
+  const keys = x => (x.kind === 'pi' ? Object.keys(PI_TOKENS).map(fault => serviceAlertKey({ key: x.key, fault })) : [`service:${x.key}`]);
+  const s = list(snapshot?.health, d => d?.services).find(x => typeof x?.key === 'string' && keys(x).some(k => keyHash(k) === job));
   return !s ? null : s.state === 'up' || s.state === 'running' ? 'ok' : 'bad';
 }
 

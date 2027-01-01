@@ -210,6 +210,9 @@ test('what broke: failed jobs and services by name, the acknowledged ones counte
   const panels = { ...PANELS, crons: okPanel([{ name: 'Garden watering', label: 'com.garden.water', ok: false, last: 'exit 1', lastRunAt: 5 }, { name: 'Soil walk', label: 'com.garden.walk', ok: false }]), health: okPanel({ services: [{ kind: 'launchd', key: 'door', name: 'Door', state: 'down', downSince: NOW - 3600e3 }] }) };
   const real = applyAcks(buildAlerts(panels, config, NOW), [{ kind: 'cron', key: 'cron:launchd:com.garden.walk', since: null, by: 'x', note: null, at: NOW - 1000, until: NOW + 1000 }], NOW);
   assert.equal(rest({ alerts: real, panels }), '1 job has failed: Garden watering. 1 service is not running: Door. 1 alert you’ve already acknowledged is still there.');
+  // The Pi's fault says what it is: a late backup is no service that stopped.
+  const pi = { ...PANELS, health: okPanel({ services: [{ kind: 'pi', key: 'pi:Shed', name: 'Shed', state: 'warning', fault: 'TM_STALE', downSince: NOW - 3600e3 }] }) };
+  assert.equal(rest({ alerts: applyAcks(buildAlerts(pi, config, NOW), [], NOW), panels: pi }), 'No job is failing. Shed is up, but has no Mac backup from the last 48 hours.');
 });
 
 test('a failed job is said by enough of its name: config\'s, else its label as words where the short name is only the end of it', () => {
