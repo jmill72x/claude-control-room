@@ -1,8 +1,8 @@
 import { attachmentUrl } from './chatApi.js';
 import { openSent } from './paperNames.js';
 import { useHand, wayFor } from './useHand.js';
-import { fileLabel, fileSize, PDF_TYPE } from '../lib/orbit/chat.js';
-import { chipOf, HAND_SAYS } from '../lib/orbit/sent-file.js';
+import { fileSize, PDF_TYPE } from '../lib/orbit/chat.js';
+import { chipOf, HAND_SAYS, shownName } from '../lib/orbit/sent-file.js';
 import './file-chip.css';
 
 export const PdfIcon = () => (
@@ -23,7 +23,7 @@ export function FileChip({ a, mine }) {
       <>
         {a.type === PDF_TYPE && <PdfIcon />}
         <span className="o-filechip-words">
-          <span className="o-chat-pdf-name">{fileLabel(a)}</span>
+          <span className="o-chat-pdf-name">{shownName(a)}</span>
           <span className="o-chat-pdf-size o-filechip-line">
             <span>{said ?? `${fileSize(a.bytes)} · ${hint}`}</span>
             {does === 'share' && Object.values(HAND_SAYS).map(s => <span key={s} className="o-filechip-room" aria-hidden="true">{s}</span>)}

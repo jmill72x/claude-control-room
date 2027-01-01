@@ -43,6 +43,7 @@ END
   A time made anew at each run (they are about 300 seconds apart) is never five minutes old here, so the fault would never be told. A carried
   time has to be ten digits and not ahead of the clock; one that isn't, or a file that is missing or can't be read, gives this run's time.
   **Test it:** two runs in a row with the same fault leave the same line.
+- **Expected:** a `.faults` file lost while a disk is missing makes one extra event, since `DISK_LOST` then looks newer than the `DEGRADED` it caused.
 - **When a word goes in and comes out,** each by the watch's own rule:
 
   | Word | In | Out |

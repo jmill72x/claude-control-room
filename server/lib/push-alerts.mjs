@@ -125,7 +125,8 @@ export function newKeys(alerts, alreadySent) {
 // (12-22 M1): kept until then, its next outage was never told if it came within those minutes, or
 // if the server was started again before they passed. Unknown says nothing either way, so it is kept,
 // at any uptime (`HOLD` before its key): one minute of it in an outage told the outage again.
-// The Pi is judged fault by fault (health.mjs, piOverKeys): with one left it isn't up, and the others are over.
+// The Pi is judged fault by fault (health.mjs, piOverKeys): with one left it isn't up, and
+// those that can be seen to be over are: a side fault, and DOWN once the word is another fault.
 const servicesUp = health => (Array.isArray(health?.services) ? health.services : [])
   .flatMap(s => (s?.kind === 'pi' ? piOverKeys(s) : s?.state === 'up' || s?.state === 'running' ? [`service:${s.key}`] : []));
 const HOLD = '!';

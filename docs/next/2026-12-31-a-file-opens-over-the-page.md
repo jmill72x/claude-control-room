@@ -27,5 +27,5 @@ tap.
 
 **Left**
 
-- A link in a message to JarvisOS's own address opens as any web link does. What the Home Screen app does with one is not known; one that names an attachment might strand him the same way.
+- Six small points of the review: done in `2026-12-31-a-slow-file-waits-for-its-own-tap.md`.
 - A photo has no Share; on iOS, holding a finger on it should give the system's menu.

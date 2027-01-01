@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { canHand, chipOf, HAND_MS, HAND_SAYS, handOver, sentPaper, sentProblem, sentView, SHOWN_MAX, wayOut } from '../src/lib/orbit/sent-file.js';
+import { beginHand, canHand, chipOf, HAND_MS, HAND_SAYS, handOver, ownLink, sentPaper, sentProblem, sentView, SHOWN_MAX, wayOut } from '../src/lib/orbit/sent-file.js';
 import { deviceKind } from '../src/lib/orbit/device-check.js';
-import { bodyParts } from '../src/lib/orbit/papers.js';
+import { bodyParts, hiddenWords } from '../src/lib/orbit/papers.js';
+import { hiddenIn } from '../../server/lib/hidden-chars.mjs';
 import { attachmentBytes } from '../src/orbit/chatApi.js';
 
 const src = name => readFileSync(new URL(`../src/orbit/${name}`, import.meta.url), 'utf8');
@@ -91,11 +92,80 @@ test('he left the thread while it came: no sheet comes up where he is now', asyn
   assert.equal(p.shared.length, 0);
 });
 
+// The page's window, as much of it as a tap needs: `hit(type, on, more)` is a tap or a key on one thing of the page.
+function page() {
+  const heard = new Set();
+  return {
+    heard,
+    addEventListener: (t, f, capture) => { assert.equal(capture, true); heard.add([t, f]); },
+    removeEventListener: (t, f, capture) => { assert.equal(capture, true); for (const h of heard) if (h[0] === t && h[1] === f) heard.delete(h); },
+    hit: (type, on, more = {}) => { for (const [t, f] of [...heard]) if (t === type) f({ type, composedPath: () => [on, 'body'], ...more }); }
+  };
+}
+
+test('a slow file never opens the share sheet over what he tapped since: any other tap or key makes it wait for a tap of its own', async () => {
+  const slow = async (then, held = null) => {
+    const p = phone(), view = page(), over = new AbortController();
+    const hand = beginHand({ view, own: 'chip', stop: () => over.abort(), over: over.signal });
+    const got = await handOver({ nav: p.nav, File, a: PDF, held, over: over.signal, late: hand.late, read: async () => { then(view); return bytes('x'); } });
+    hand.end();
+    assert.equal(view.heard.size, 0, 'nothing listens on');
+    return { got, shared: p.shared.length };
+  };
+  for (const [type, on, more] of [['pointerdown', 'allow'], ['click', 'allow'], ['keydown', 'body'], ['keydown', 'chip']]) {
+    const { got, shared } = await slow(v => v.hit(type, on, more));
+    assert.deepEqual([got?.state, shared], ['again', 0], `${type} on ${on}`);
+    const p = phone();
+    assert.equal(await handOver({ nav: p.nav, File, a: PDF, held: got.file, late: () => true }), null, 'the tap of its own needs no wait');
+    assert.equal(p.shared[0].files[0], got.file);
+  }
+  // The same button again asks for the same, and a key held down is the one that began it.
+  for (const then of [() => {}, v => { v.hit('pointerdown', 'chip'); v.hit('click', 'chip'); }, v => v.hit('keydown', 'chip', { repeat: true })]) assert.deepEqual(await slow(then), { got: null, shared: 1 });
+});
+
+test('a Share tap ends the one still running on another chip, and no finished one', () => {
+  const view = page(), ended = [];
+  const begin = name => { const over = new AbortController(); return beginHand({ view, own: name, over: over.signal, stop: () => { ended.push(name); over.abort(); } }); };
+  const one = begin('one');
+  const two = begin('two');
+  assert.deepEqual([ended, view.heard.size], [['one'], 3]);
+  one.end(); // the first one's read fails only now: the second still runs
+  const three = begin('three');
+  assert.deepEqual(ended, ['one', 'two']);
+  three.end();
+  begin('four').end();
+  assert.deepEqual([ended, view.heard.size, two.late()], [['one', 'two'], 0, false]);
+});
+
+test('what shows as nothing is counted as Files counts it, and is a mark in the name', () => {
+  const odd = 'a\u200bb\u202ec\u{E0041}\t\r\n \u{1F468}\u200d\u{1F33E} \u2764\ufe0f end\u00ad\n';
+  assert.equal(hiddenIn(odd), 4);
+  for (const a of [MD, TXT]) {
+    const p = sentPaper(sentView(a, true), a, bytes(odd));
+    assert.deepEqual([p.hidden, p.text, hiddenWords(p)], [4, odd, 'has 4 hidden characters']);
+  }
+  assert.equal(hiddenWords(sentPaper(sentView(TXT, true), TXT, bytes('beds\n'))), null);
+  const fake = { ...PDF, name: 'shed\u202efdp.\u200b\u{1F468}\u200d\u{1F33E}.pdf' }, shown = 'shed⟦U+202E⟧fdp.⟦U+200B⟧\u{1F468}\u200d\u{1F33E}.pdf';
+  assert.equal(sentView(fake, true).title, shown);
+  assert.equal(chipOf(fake, 'share').label, `Share ${shown}, PDF, 2.3 MB`);
+  assert.match(src('FileChip.jsx'), /o-chat-pdf-name">\{shownName\(a\)\}/);
+});
+
+test('a link to JarvisOS itself is only text in the installed app on an iPhone or iPad, and a link anywhere else', () => {
+  const host = 'mini.example.ts.net', app = { kind: 'ipad', standalone: true, host };
+  for (const kind of ['ipad', 'iphone']) for (const href of [`http://${host}/`, `https://${host}/api/chat/attachments/0a1b`, `https://MINI.example.ts.net:443/#chat`, `http://${host}./x`]) assert.equal(ownLink(href, { ...app, kind }), true, href);
+  for (const href of ['https://example.com/', `https://${host}:8443/`, `https://x.${host}/`, `https://example.com/?u=https://${host}/`, `https://${host}@example.com/`, `mailto:jeff@${host}`, 'nothing']) assert.equal(ownLink(href, app), false, href);
+  assert.equal(ownLink('http://127.0.0.1:8322/x', { ...app, host: '127.0.0.1:8322' }), true);
+  for (const other of [{ standalone: false }, { kind: 'mac' }, { kind: 'other' }]) assert.equal(ownLink(`https://${host}/`, { ...app, ...other }), false);
+  // The one place that draws a link of a message or a file asks.
+  assert.match(src('Markdown.jsx'), /return strands\(n\.href\) \? <span key=\{i\}>\{words\}<\/span> : <a key=\{i\} href=\{n\.href\}/);
+});
+
 test('a text in the page: Markdown by the Files\' reader, any other as it is, and none of it is ever more than text', () => {
   const evil = '# Beds\n\n<script>x()</script>\n\n[a](javascript:x())\n\n| A | B |\n|---|---|\n| 1 | 2 |\n';
   const view = sentView(MD, false);
   assert.deepEqual([view.title, view.folder, view.name], ['garden-plan.md', 'From Jarvis · 12 KB', null]);
-  assert.match(sentView(TXT, true).folder, /^From you · /);
+  assert.match(sentView(TXT, true).folder, /^On your message · /);
   const md = sentPaper(view, MD, bytes(evil));
   assert.deepEqual(bodyParts(md).map(p => p.type), ['h', 'md', 'table']);
   assert.equal(md.note, null);
@@ -118,6 +188,11 @@ test('a very long file: its start to the end of a line, and words that say how m
   // One line longer than all that is shown, cut in the middle of a character of two halves.
   const wide = sentPaper(view, TXT, bytes(`abc${'\u{1F33F}'.repeat(10)}`), 6);
   assert.ok(wide.text.isWellFormed() && wide.text.startsWith('abc\u{1F33F}') && wide.note !== null);
+  // A short first line and then a huge one: the cut is at the limit, not after the first line. A break near the end is taken.
+  const lone = sentPaper(view, TXT, bytes(`Title\n${'x'.repeat(SHOWN_MAX * 2)}`));
+  assert.equal(lone.text.length, SHOWN_MAX);
+  assert.equal(sentPaper(view, TXT, bytes(`${'x'.repeat(95)}\n${'y'.repeat(50)}`), 100).text.length, 95);
+  assert.equal(sentPaper(view, TXT, bytes(`${'x'.repeat(80)}\n${'y'.repeat(50)}`), 100).text.length, 100);
   // Said over the text and where it ends.
   assert.equal(src('Papers.jsx').match(/\{paper\?\.note && /g).length, 2);
   assert.equal(sentProblem(status(410)), 'This file is no longer kept.');
@@ -150,6 +225,8 @@ test('on the page: the chip opens the one sheet, its Share has the text already,
   assert.ok(sheet.includes('const read = useSentText(view, file);') && sheet.includes('hand={<FileHand file={file} bytes={read.bytes} />}'));
   assert.ok(sheet.indexOf('{hand}') < sheet.indexOf('>Close</button>'));
   assert.match(src('FileHand.jsx'), /useHand\(file, bytes\)/);
+  const hand = src('useHand.js');
+  assert.ok(hand.includes('beginHand({ view: window, own: e.currentTarget, stop, over: mine.signal })') && hand.includes('late: hand.late,'));
   assert.match(src('paperNames.js'), /if \(file\) el\.focus\(\{ preventScroll: true \}\);/);
   // A device taken off the list keeps no file of the thread open over its pairing screen.
   assert.match(src('Chat.jsx'), /useEffect\(\(\) => closeSent, \[\]\);/);

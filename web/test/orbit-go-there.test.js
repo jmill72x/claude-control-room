@@ -123,7 +123,8 @@ test('it is wired in Chat\'s message alone, says the page\'s words, and its tap 
   const md = src('Markdown.jsx');
   assert.match(md, /const goes = Boolean\(tools\?\.onGo\);/);
   assert.match(md, /goes \? withPlaces\(parseMarkdown\(text\)\) : parseMarkdown\(text\)/);
-  assert.match(md, /rel="noopener noreferrer"><Inline nodes=\{n\.children\} \/>/, 'nothing to tap in a link');
+  assert.match(md, /const words = <><Inline nodes=\{n\.children\} \/>/, 'nothing to tap in a link');
+  assert.match(md, /rel="noopener noreferrer">\{words\}<\/a>/);
   for (const f of ['BriefBubble.jsx', 'Outcomes.jsx', 'Feed.jsx', 'Papers.jsx', 'IdName.jsx', 'PlainWords.jsx']) assert.ok(!/onGo|GoThere|withPlaces/.test(src(f)), f);
 });
 

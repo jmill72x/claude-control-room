@@ -12,6 +12,7 @@ import { GoThere } from './GoThere.jsx';
 import { IdName } from './IdName.jsx';
 import { Net, Written } from './Net.jsx';
 import { PaperName } from './PaperName.jsx';
+import { strands } from './useHand.js';
 
 // `all`: every item number of the text, where they are shown by name (IdName.jsx). `onGo` opens a place (GoThere.jsx).
 // `flat`: an item's name has nothing to tap.
@@ -26,10 +27,12 @@ export function Inline({ nodes, all, onGo, flat = false }) {
       case 'go': return <GoThere key={i} text={n.text} onGo={onGo} />;
       case 'codespan': return <code key={i} className="o-md-code">{n.text}</code>;
       // The destination's host follows a written label, muted, so the label can't
-      // pass for another place ("the board (evil.example)").
-      case 'link': return (
-        <a key={i} href={n.href} target="_blank" rel="noopener noreferrer"><Inline nodes={n.children} />{n.host && <span className="o-md-host"> ({n.host})</span>}</a>
-      );
+      // pass for another place ("the board (evil.example)"). One to this page's own address
+      // is only text where it might take the page away (lib/orbit/sent-file.js, ownLink).
+      case 'link': {
+        const words = <><Inline nodes={n.children} />{n.host && <span className="o-md-host"> ({n.host})</span>}</>;
+        return strands(n.href) ? <span key={i}>{words}</span> : <a key={i} href={n.href} target="_blank" rel="noopener noreferrer">{words}</a>;
+      }
       default: return null;
     }
   });

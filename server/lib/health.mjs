@@ -480,8 +480,11 @@ export function piReads(s, fault) {
   if (PI_TOKENS[fault]?.side) return s.alsoRead === true ? 'ok' : null;
   return s.state === 'up' || (s.state === 'warning' && !s.fault) ? 'ok' : 'bad';
 }
-// The keys of the faults that read as over.
-export const piOverKeys = s => Object.keys(PI_TOKENS).filter(f => isPiFault(f) && piReads(s, f) === 'ok').map(fault => serviceAlertKey({ key: s.key, fault }));
+// The keys of the faults that are over, for the minutes after a start (push-alerts.mjs, servicesUp). DOWN is, too, when
+// the state word is now another fault, since each of those says that the Pi is up. Of the other words none says that of
+// the rest: the file holds only one, so a worse fault may stand in front of one that is still there.
+const answers = s => isPiFault(s.fault) && s.fault !== 'DOWN';
+export const piOverKeys = s => Object.keys(PI_TOKENS).filter(f => isPiFault(f) && (piReads(s, f) === 'ok' || (f === 'DOWN' && answers(s)))).map(fault => serviceAlertKey({ key: s.key, fault }));
 
 // The watch counts only while its log is at most 15 minutes old, three of its
 // 5-minute runs (the contract's fallback when job-status doesn't answer).

@@ -17,7 +17,7 @@ import { runNotifier } from '../collectors/notifier.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
 import { ackNotice, decoratePayload } from '../lib/acks.mjs';
 import { pushableFrom } from '../lib/push-alerts.mjs';
-import { readHealthConfig, piFaultOf, serviceAlertKey, PI_TOKENS, PI_SIDE_WORDS } from '../lib/health.mjs';
+import { readHealthConfig, piFaultOf, piOverKeys, serviceAlertKey, PI_TOKENS, PI_SIDE_WORDS } from '../lib/health.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 // 09:14 local, outside quiet hours whatever the zone.
@@ -356,6 +356,50 @@ test('a fault that ended while the server was down is told when it returns, also
   env.token = 'DOWN';
   await env.run(7);
   assert.deepEqual(env.words().slice(1), ["Service Shed doesn't answer the mini, since 10:25"]);
+});
+
+test('down turned into a fault that says the Pi is up, while the server was off: down is over, and its return is told', async t => {
+  const env = await setup(t);
+  for (const [i, word] of ['DEGRADED', 'KUMA_DOWN', 'NO_SSH', 'TM_STALE'].entries()) {
+    Object.assign(env, { now: T0 + i * 48 * HOUR, token: 'DOWN' });
+    await env.run(10);
+    const before = env.made().length;
+    env.now += HOUR;
+    env.token = word;
+    await env.start();
+    await env.run(1);
+    env.token = 'DOWN';
+    await env.run(7);
+    assert.deepEqual(env.words().slice(before).map(w => w.split(',')[0]), ["Service Shed doesn't answer the mini"], word);
+  }
+});
+
+test('after a start only down is over by another word, and not by one that says nothing', async t => {
+  // KUMA_DOWN behind a DEGRADED may still be there; an unknown word, a stopped watch or a side fault is no "up".
+  for (const [first, next, more] of [['KUMA_DOWN', 'DEGRADED'], ['DOWN', 'x'], ['DOWN', 'TM_STALE', { logAge: 16 * MIN }], ['DOWN', 'DOWN', { side: [['SHARE_GONE', T0 + 10 * MIN]] }]]) {
+    const env = await setup(t);
+    env.token = first;
+    await env.run(10);
+    Object.assign(env, { token: next, ...more });
+    await env.start();
+    await env.run(1);
+    Object.assign(env, { token: first, logAge: MIN, side: null });
+    await env.run(7);
+    assert.equal(env.words().length, 1, `${first}, ${next}`);
+  }
+  const over = (state, fault) => piOverKeys({ key: 'pi:Shed', kind: 'pi', state, fault, also: [], alsoRead: false }).map(k => k.split(':').pop());
+  assert.deepEqual([over('down', 'DOWN'), over('unknown', null), over('warning', 'TM_STALE'), over('up', null)], [[], [], ['DOWN'], FAULTS]);
+});
+
+test('the second file lost while a disk is missing: one extra event, as the contract says', async t => {
+  const env = await setup(t);
+  env.token = 'DEGRADED';
+  env.side = [['DISK_LOST', T0]];
+  await env.run(30);
+  assert.equal(env.made().length, 1);
+  env.side = [['DISK_LOST', env.now]]; // written anew, with this run's time
+  await env.run(60);
+  assert.deepEqual(env.words().map(w => w.split(',')[0]), ['Service Shed has lost a disk from its mirror', "Service Shed is up"]);
 });
 
 test('a lost disk is told by name when the Pi has used up its caps, once an hour, and only it', async t => {
