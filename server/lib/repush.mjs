@@ -49,7 +49,7 @@
 //     it stops and the log says so. There is no further tier: this server has no
 //     Pushover sender, so the cap is the end (the approval reminders of
 //     lib/approval-wait.mjs go on at their own times, and the strip keeps an alert).
-//   - Quiet hours (`quiet(now)`, the events module's 22:00-07:00): an entry due then waits
+//   - Quiet hours (`quiet(now)`, the events module's 23:00-07:00): an entry due then waits
 //     for 07:00 and goes then if it is still unacknowledged. An urgent one does not wait:
 //     an approval card always, an alert whose severity is "critical" or whose kind is
 //     "jarvis-down" (the nearest this server has to a P0).

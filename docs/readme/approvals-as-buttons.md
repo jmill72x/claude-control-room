@@ -795,8 +795,9 @@ closed:
   way on is the break-glass below). With `devices.json` at fault no device is known, so
   every page shows the pairing screen, and its try says why.
 
-To put it right, at the Mac: stop the service, put both files back from the same backup
-(below) or fix what made the file unreadable (if no passkey counts because the last
+To put it right, at the Mac: stop the service and put both files back from one of the server's
+own copies ([Pairing closed over a lost file](pairing-copies.md): `bin/pair-copies`, which checks
+them itself) or from the same backup (below), or fix what made the file unreadable (if no passkey counts because the last
 holder is truly gone, the break-glass below is the way), then check before starting:
 
 ```sh
@@ -852,7 +853,8 @@ approver mark and the first passkey are the Mac's, as on a new install. Both fil
 0600 and read at start, and nothing but this user can write them.
 
 Back up and restore `devices.json` and `passkeys.json` together, from the same moment,
-with the server stopped. The start reads the passkeys against the devices and takes out
+with the server stopped (the server's own copies are kept so: [Pairing closed over a lost
+file](pairing-copies.md)). The start reads the passkeys against the devices and takes out
 every row whose device is not a paired approver in that `devices.json`, for good: an
 older `devices.json` beside a newer `passkeys.json` loses the passkeys of every device it
 lacks, shows revoked or shows unmarked (unless that would leave none counting where one

@@ -414,7 +414,7 @@ test('an update that came back, stopped during its check and started again: its 
   const n = await world(t, { at: at(23, 21, 50) });
   const k = await twice(n);
   await settle();
-  n.clock.t = at(23, 22, 30);
+  n.clock.t = at(23, 23, 30);
   await k.looks(5);
   assert.deepEqual([k.dayLine().ended.why, n.pushes], ['unsteady', []]);
   n.clock.t = at(24, 7, 1);
@@ -1277,14 +1277,14 @@ test('it waits with no card too: a checkout that is not fit when the update land
   assert.deepEqual([said.length, said[0].ref === said[1].ref, said[0].tappedAt, said[1].tappedAt], [2, false, NOON, again]);
 });
 
-test('no push at night: a wait that turns an hour old after 10 PM is pushed once the day is back, and the lead is not told twice', async t => {
-  const w = await world(t, { at: at(23, 21, 10) });
+test('no push at night: a wait that turns an hour old after 11 PM is pushed once the day is back, and the lead is not told twice', async t => {
+  const w = await world(t, { at: at(23, 22, 10) });
   const { p } = await w.ready();
   w.hold = 'card-open';
   await p.looks(20);
   assert.deepEqual(w.kinds(), ['open-day', 'held-day'], 'the lead at any hour');
-  await p.looks(95); // to 11:05 PM
-  assert.deepEqual(w.pushes, [], 'an hour old at 10:10 PM: the quiet hours');
+  await p.looks(95); // to 12:05 AM
+  assert.deepEqual(w.pushes, [], 'an hour old at 11:10 PM: the quiet hours');
   assert.equal(p.dayLine().held, null, 'out of its hours nothing waits for it');
   w.clock.t = at(24, 6, 58);
   await p.looks(1);
@@ -1293,10 +1293,10 @@ test('no push at night: a wait that turns an hour old after 10 PM is pushed once
   assert.deepEqual(w.pushes, [], 'nothing before 7 AM');
   await p.looks(1); // 7:00 AM
   // It lasted the night: the line and the push say when it really began, and which day that was.
-  const since = at(23, 21, 10);
+  const since = at(23, 22, 10);
   assert.deepEqual(p.dayLine().held, { since, why: WHY_WORDS['card-open'], off: false }, 'since it began, not since the hours came back');
   assert.deepEqual(w.pushes, [[heldPush(since, WHY_WORDS['card-open'], at(24, 7, 0)), 'default']], 'in the morning, at the first look of its hours');
-  assert.match(w.pushes[0][0], /^A JarvisOS update has waited since 9:10 PM yesterday to go in by itself: /);
+  assert.match(w.pushes[0][0], /^A JarvisOS update has waited since 10:10 PM yesterday to go in by itself: /);
   await p.looks(90);
   assert.equal(w.pushes.length, 1, 'once');
   assert.equal(w.kinds().filter(k => k === 'held-day').length, 1, 'the same wait: the lead has it');

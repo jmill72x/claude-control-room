@@ -127,7 +127,7 @@ and its hour (Ultron's L3).
   state that is neither idle nor a run (a stale panel, a high limit) does not put it back.
 - **Outside the other caps**: counted in the ledger under a name of its own, so it uses
   up neither the heads-ups' 8 a day nor the others' 30.
-- **Quiet hours 22:00 to 07:00**: no wake-up, and none held for the morning; the 07:00
+- **Quiet hours 22:00 (23:00 since 2026-12-31) to 07:00**: no wake-up, and none held for the morning; the 07:00
   pass decides afresh. A config switch turns the night on (§3).
 
 **What it never does.** It starts nothing, writes nothing to the board, pushes nothing to

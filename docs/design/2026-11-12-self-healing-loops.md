@@ -219,8 +219,8 @@ The tap posts only the proposal's one-time id. The server accepts it only from a
 device that may allow permissions (the approvals rule), with the same-origin and JSON
 guards. Before acting, it checks the precondition again.
 
-A proposal expires after 2 hours or when its condition clears. **Not now** parks the loop
-until the instance changes. Between 22:00 and 07:00, proposals wait without a push. T3
+A proposal expires after 2 hours (since 2027-01-01 at 09:00 when they end between 23:00 and 09:00) or when its condition clears. **Not now** parks the loop
+until the instance changes. Between 22:00 (23:00 since 2026-12-31) and 07:00, proposals wait without a push. T3
 pages are never held.
 
 ### 5.6 Counting, for anticipation

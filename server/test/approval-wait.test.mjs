@@ -152,11 +152,11 @@ test('one push covers every card due; two cards never make two pushes inside 10 
 });
 
 test('quiet hours hold a reminder to 07:00, said once; the 07:00 pass sends it if the card still waits', async () => {
-  const start = at(26, 21, 55);
+  const start = at(26, 22, 55);
   const w = world({ quiet: t => isQuiet(t) });
   await minutes(w, [card({ since: start })], start, at(27, 7, 0));
   assert.equal(w.pushes.length, 1);
-  assert.equal(w.pushes[0], `Inventlead has waited 9 h 5 min on an approval card. Stopped since 9:55 pm. ${REMINDER_TAIL}`);
+  assert.equal(w.pushes[0], `Inventlead has waited 8 h 5 min on an approval card. Stopped since 10:55 pm. ${REMINDER_TAIL}`);
   assert.deepEqual(w.logs.filter(l => l.includes('quiet hours')), ['approval-wait: a reminder for Inventlead\'s approval card (Bash), open 10 min waits for the end of quiet hours']);
   // A card answered in the night is never reminded.
   const v = world({ quiet: t => isQuiet(t) });

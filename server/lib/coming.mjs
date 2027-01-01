@@ -13,7 +13,7 @@
 //   matched to it, and nothing here opens, holds, answers or shortens one.
 // - The notification: fixed words, once for a line, only in the minute that is two to one before its
 //   time, so never late: after a restart, or for a card told of too close to it, none goes. None while a device is in his hand
-//   (lib/front.mjs), from 22:00 to 07:00 (`quiet`), while its row in Switches is off, inside an hour
+//   (lib/front.mjs), from 23:00 to 07:00 (`quiet`), while its row in Switches is off, inside an hour
 //   he asked for, past DAY_MAX in one day, or within GAP_MS of the last one, whatever the call changed:
 //   a caller that corrects its time each minute buzzes once. "Told" is on disk before it goes, so a
 //   restart can't send it twice, and it is not tried again: a later try would be late.

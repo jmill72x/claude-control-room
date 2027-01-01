@@ -7,7 +7,7 @@ picked, the paired devices get "A reminder you set", and Needs you shows the ite
   the evening is Tomorrow evening; from midnight to 5 AM the morning is This morning. Each says its day and time, by the device's own
   clock, and that is what is saved. One an item, 30 on the board in all. Set, it shows there with Change and Remove, on every device.
 - **Where it goes** stands above the times: the devices with notifications on. With none, or with the kill file there, it says that only
-  Needs you would show it. For a time from 10 PM to 7 AM it says that a Sleep Focus can hide it. No quiet hours hold it: he chose the time.
+  Needs you would show it. For a time from 11 PM to 7 AM it says that a Sleep Focus can hide it. No quiet hours hold it: he chose the time.
 - **In Needs you** a reminded item leads the list, after the approval cards, whatever tile or place is picked, also when it was put off with
   Not now and when it asks nothing of him (that card has no answer box and is in no place and no run). Clear reminder ends
   it; Remind me in 1 hour moves it, and the item goes back to where it was until then. Both name the reminder, since a plain OK on a card that waits for his word

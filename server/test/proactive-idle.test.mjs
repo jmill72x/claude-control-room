@@ -557,10 +557,10 @@ test('config: the idle block is off unless enabled, quiet at night unless told o
 
 test('the start line says the idle wake-up\'s switch and its nights', () => {
   const line = idle => proactiveStart({ settings: { on: true, state: 'on', idle }, events: true, devices: true }).line;
-  assert.equal(line({ on: true, quietHours: true }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up on (not 22:00-07:00; below 2 builds, up to 4 by the session\'s pace)');
-  assert.equal(line({ on: true, quietHours: false }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up on (nights too; below 2 builds, up to 4 by the session\'s pace)');
-  assert.equal(line({ on: false, quietHours: false }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up off');
-  assert.equal(line(undefined), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up off');
+  assert.equal(line({ on: true, quietHours: true }), 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events on; idle wake-up on (not 23:00-07:00; below 2 builds, up to 4 by the session\'s pace)');
+  assert.equal(line({ on: true, quietHours: false }), 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events on; idle wake-up on (nights too; below 2 builds, up to 4 by the session\'s pace)');
+  assert.equal(line({ on: false, quietHours: false }), 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events on; idle wake-up off');
+  assert.equal(line(undefined), 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events on; idle wake-up off');
   // The roster's reviewers (board 1defcada), or that none is set, so a missing config line shows.
   const withReviewers = reviewers => proactiveStart({ settings: { on: true, state: 'on', idle: { on: true, quietHours: false } }, events: true, devices: true, reviewers }).line;
   assert.match(withReviewers(['judge', 'critic']), /idle wake-up on \(nights too; below 2 builds, up to 4 by the session's pace, reviews by judge, critic are no builds\)$/);
@@ -787,8 +787,8 @@ test('a busy day: a projection past 100% never holds the wake-up; 90% now does',
   assert.deepEqual([g.calls.length, g.state()], [0, 'week-high']);
 });
 
-test('quiet hours: none from 22:00 to 07:00, none held for the morning; the 07:00 pass decides afresh', async () => {
-  const h = harness({ start: at(18, 21, 55) });
+test('quiet hours: none from 23:00 to 07:00, none held for the morning; the 07:00 pass decides afresh', async () => {
+  const h = harness({ start: at(18, 22, 55) });
   await h.p.pass();
   await h.run(at(19, 6, 55));
   assert.equal(h.calls.length, 0);
@@ -797,11 +797,11 @@ test('quiet hours: none from 22:00 to 07:00, none held for the morning; the 07:0
   await h.p.pass();
   assert.deepEqual(h.calls.map(c => c.at), [at(19, 7, 0)]);
   assert.deepEqual(h.nights, [false], 'the events module is told the night is not allowed (its own check, Ultron\'s L5)');
-  // One sent at 21:45 is not followed at 22:45.
-  const g = harness({ start: at(18, 21, 40) });
+  // One sent at 22:45 is not followed at 23:45.
+  const g = harness({ start: at(18, 22, 40) });
   await g.p.pass();
-  await g.run(at(18, 23, 30));
-  assert.deepEqual(g.calls.map(c => c.at), [at(18, 21, 45)]);
+  await g.run(at(19, 0, 30));
+  assert.deepEqual(g.calls.map(c => c.at), [at(18, 22, 45)]);
 });
 
 test('the switch: with quietHours false the wake-up goes at night too', async () => {
@@ -1135,12 +1135,12 @@ test('each reason\'s words, once an hour of passes: numbers and fixed words only
 });
 
 test('quiet hours: one line at night, and the 07:00 pass says it opened', async () => {
-  const h = harness({ start: at(18, 22) });
+  const h = harness({ start: at(18, 23) });
   await h.p.pass();
   await h.run(at(19, 7));
   assert.deepEqual(idleLines(h), [
-    `${HELD} (quiet-hours): quiet 22:00-07:00, nights off in config; the 07:00 pass decides afresh`,
-    'proactive: the idle wake-up is no longer held (quiet-hours, first seen 8 h 55 min ago)',
+    `${HELD} (quiet-hours): quiet 23:00-07:00, nights off in config; the 07:00 pass decides afresh`,
+    'proactive: the idle wake-up is no longer held (quiet-hours, first seen 7 h 55 min ago)',
     'proactive: an idle wake-up to the lead\'s event (made): 0 build runs live (0 reviews, 0 other); 5 open items with no ask; the next no sooner than 15 min on if a run follows, else 1 h'
   ]);
 });

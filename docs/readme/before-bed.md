@@ -3,7 +3,7 @@
 From 8 PM to 2 AM one folded line stands at the top of the Overview when something could stop the night's
 work: "Before bed: Jarvis is waiting on your OK, and 2 more things." A tap unfolds it, one row a thing, and each row
 opens its place. It decides nothing, sends nothing and alerts nobody. The hours are `BED` in `web/src/lib/orbit/before-bed.js`, by the
-device's clock: from two hours before the reminders' quiet hours start to four hours into them.
+device's clock: from three hours before the reminders' quiet hours start to three hours into them.
 
 | Row, in this order | Shown when | Opens |
 |---|---|---|

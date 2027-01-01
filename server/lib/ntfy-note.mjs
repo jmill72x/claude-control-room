@@ -43,6 +43,8 @@ export const NTFY = Object.freeze({
   // The note beside them (which files were there, whether a passkey counts) could not be
   // written, after its tries (lib/pair-files.mjs; Ultron's 12-10 low, board 66782e2b).
   pairNote: 'Pairing note not written',
+  // A copy of the two pairing files could not be kept (lib/pair-copies.mjs, board b623495a).
+  pairCopies: 'Pairing backup not written',
   // An alert switch (local-alerts-off, events-off) that reads as on only because its file
   // can't be read (lib/kill-file.mjs, killSwitch; Ultron's 12-07 L5).
   killSwitch: 'Alert switch unreadable',

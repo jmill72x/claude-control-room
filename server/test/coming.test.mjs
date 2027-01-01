@@ -310,8 +310,8 @@ test('none with a device in his hand; put down before the last minute, it goes',
   assert.equal(m.p.sent.length, 2, 'and in his hand all the way, none');
 });
 
-test('never from 10 PM to 7 AM, by the moment it would go', async t => {
-  for (const [h, min, sent] of [[22, 1, 2], [22, 2, 0], [22, 30, 0], [3, 0, 0], [7, 1, 0], [7, 2, 2]]) {
+test('never from 11 PM to 7 AM, by the moment it would go', async t => {
+  for (const [h, min, sent] of [[23, 1, 2], [23, 2, 0], [23, 30, 0], [3, 0, 0], [7, 1, 0], [7, 2, 2]]) {
     const at = new Date(2026, 4, 6, h, min).getTime();
     const m = await make(t, { now: at - 60 * MIN });
     const s = await m.start();

@@ -91,7 +91,7 @@
 //   The proactive check's heads-ups have a day cap of their own (8) and count toward
 //   neither the 30 nor anyone else's, so they can never push out a job failure or an
 //   outage (Ultron's L2, 11-18).
-// - Quiet hours 22:00-07:00 (local) hold events that are not failures until 07:00.
+// - Quiet hours 23:00-07:00 (local) hold events that are not failures until 07:00.
 //   Slice 1 has only failures; the hook is there for the counted sources.
 // - The kill switch, a file (`~/.local/state/jarvis-os/events-off`): while it exists
 //   nothing is delivered (checked at delivery), and what would have been made is only
@@ -102,6 +102,7 @@
 // - A daily triage budget (`takeTriage`), for slice 2's headless runs.
 import { readFile, writeFile, rename, unlink, mkdir } from 'node:fs/promises';
 import { killFileThere } from './kill-file.mjs';
+import { NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR } from './night.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { prune as pruneKeys } from './push-alerts.mjs';
@@ -168,8 +169,8 @@ export const IDLE_EVENT_TTL_MS = 15 * 60e3;
 // A bundle offer's life (Run B, board 2f194102; lib/bundle-due.mjs): past it the offer
 // is held in the bundle ledger and made again later, so an old one is never delivered.
 export const BUNDLE_EVENT_TTL_MS = 30 * 60e3;
-export const QUIET_START_HOUR = 22;
-export const QUIET_END_HOUR = 7;
+export const QUIET_START_HOUR = NIGHT_FROM_HOUR;
+export const QUIET_END_HOUR = NIGHT_UNTIL_HOUR;
 export const TRIAGE_PER_DAY = 10;
 export const REF_TTL_MS = DAY;
 // How many names one coalesced event lists before "and N more".
@@ -1436,7 +1437,7 @@ export function createEvents({
   // calls). Source `proactive`, type `idle`, no alert key, a life of IDLE_EVENT_TTL_MS.
   // Made now or not at all: no window, no hold for the morning, and nothing counted
   // when it is not made, since the check asks again on a later pass. Quiet hours are
-  // checked here too, whoever calls (Ultron's L5, 11-19): from 22:00 to 07:00 the answer
+  // checked here too, whoever calls (Ultron's L5, 11-19): from 23:00 to 07:00 the answer
   // is `quiet` unless the caller passes `nights: true` (the check does, when config's
   // `proactive.idle.quietHours` is false). `held` is the spacing: one was made within
   // IDLE_GAP_MS, or IDLE_DAILY in the last 24 hours.
@@ -1578,7 +1579,7 @@ export function createEvents({
   // Source `bundle`, type `bundle-due`, no alert key, a life of BUNDLE_EVENT_TTL_MS. Its
   // meta carries the offer's id, minted by the caller before this is asked (Ultron's M3),
   // and the answer names the stored message, so the caller can note it. Made now or not
-  // at all, and never between 22:00 and 07:00. It counts toward no cap here and takes no
+  // at all, and never between 23:00 and 07:00. It counts toward no cap here and takes no
   // place in anyone's day (Ultron's L4): the bundle ledger counts its own six a day.
   // Not on the object this module hands out: takeBundleDue gives it once (Ultron's L3).
   function bundleDue(fields) {

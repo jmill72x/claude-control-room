@@ -32,7 +32,7 @@
 // once `judge` has found nothing wrong): the stores refuse the machine's approval of a
 // code, any change to an approver mark and the confirm of a passkey, and a closed store
 // writes nothing over a file it could not read. Each such file is paged at once (`page`),
-// tried again until a page goes.
+// tried again until a page goes. The way back is bin/pair-copies (lib/pair-copies.mjs).
 //
 // The note says one thing more (Ultron's 12-10 low, board 66782e2b): HELD_MARK, that a
 // passkey counts. It is set when a start, or a write of this server's, counts one, and

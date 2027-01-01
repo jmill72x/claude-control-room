@@ -31,6 +31,13 @@ const sha256 = v => createHash('sha256').update(v).digest('hex');
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // A device's row as this server writes it: what the file's every entry must be.
 export const isDeviceRow = d => isObject(d) && typeof d.id === 'string' && typeof d.tokenSha256 === 'string';
+// What a copy of the pairing files takes of a row (lib/pair-copies.mjs): these fields and no other, so a
+// field that is added to a row one day stays out until somebody puts it here. It is what this store needs to
+// start with the same devices and the same rights, and the pairing date, by which the put-back names one.
+// Left out: the push subscription, the "counted" mark, the login and the last-seen time.
+export const DEVICE_COPY_FIELDS = Object.freeze(['id', 'name', 'createdAt', 'tokenSha256', 'revokedAt', 'approver']);
+export const onlyFields = (row, fields) => Object.fromEntries(fields.filter(f => Object.hasOwn(row, f)).map(f => [f, row[f]]));
+export const copiedDevice = d => onlyFields(d, DEVICE_COPY_FIELDS);
 // Whether `id` is a paired approver among `rows` (the file's rows, or `list()`'s): not
 // revoked, and marked. A passkey counts only for such a device (lib/stepup.mjs, load);
 // the start and the check before a restart (pair-files-check.mjs) both ask it here.
@@ -399,6 +406,10 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // `unwritten`: a revoked row whose revoke holds for this run only (`revoke`).
   const list = () => devices.map(d => ({ id: d.id, name: d.name, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt ?? null, revokedAt: d.revokedAt ?? null, push: Boolean(d.push), approver: d.approver === true, unwritten: unwritten.has(d.id) }));
 
+  // The rows as a copy of the pairing files takes them, token hashes too: for lib/pair-copies.mjs alone.
+  // No route may ask for them: `list` is what a page gets.
+  const rows = () => devices.map(copiedDevice);
+
   // The "may approve" mark (G7): set only from this machine (the admin socket), by an
   // active device's id or its exact name; every change is reported. Answers the device.
   // The one active device an id or an exact name means, or why there is none. The id
@@ -505,5 +516,5 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // restart nobody tapped for waits for it (lib/heal-restart.mjs, timedHoldOf).
   const pairing = () => pending !== null && now() - pending.createdAt < PAIR_CODE_TTL_MS;
 
-  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, setCounted, countedIds, pairing, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, rows, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, setCounted, countedIds, pairing, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }

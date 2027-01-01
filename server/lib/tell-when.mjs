@@ -17,7 +17,7 @@
 // - The words are fixed, with a roster name and a length of time at most (bellWords): "ended",
 //   never "succeeded", and "with trouble" only when the server knows. No title, no commit, on the
 //   lock screen or in the log.
-// - The end is on disk when it is seen; the push goes at once, or at 07:00 for one from 22:00 on
+// - The end is on disk when it is seen; the push goes at once, or at 07:00 for one from 23:00 on
 //   (`quiet`, the events module's isQuiet, as the re-sends ask it). "Tried" is on disk before the
 //   push goes and the bell is gone right after, so a restart loses none. The one gap is a stop in
 //   the moment a push is on its way: then it goes again under the same tag, and takes the first

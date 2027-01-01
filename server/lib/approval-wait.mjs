@@ -14,7 +14,7 @@
 // - The reminder to the paired devices (createApprovalReminders): the first once a card
 //   has waited REMIND_FIRST_MS, then every REMIND_EVERY_MS, at most REMIND_MAX times a
 //   card, and never two pushes within REMIND_GAP_MS whatever the cards (one push covers
-//   every card due). Quiet hours are the events module's (22:00-07:00 local): a reminder
+//   every card due). Quiet hours are the events module's (23:00-07:00 local): a reminder
 //   due then waits for 07:00, and goes then if the card still waits, unless config's
 //   `approvalReminders.night` says otherwise (below, "at night"). The pushed words are
 //   in one fixed shape (reminderBody, isReminderPush): a name from the roster, how long

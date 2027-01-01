@@ -8,7 +8,7 @@ for the whole day; on a phone, a quick look, laid out for one hand.
   run's task are one tap away: a tap on a part opens the page at that part, and a tap anywhere else, Escape or **Back to the page** opens it as it is. Back then does not return to it.
 - **An open approval card is drawn in full, with Deny and Allow once.** It is Needs you's own (`HomeCard.jsx`), with every hold and check it has there. A tap on
   it never leaves the screen, and nothing on the screen takes a tap in the second after it opened or a card came or went. A card that refused itself has its line and buttons too.
-- **From 10 PM to 7 AM,** by the device's clock, it is black, with a dim clock and the one count. A card lights it for as long as the card is up. One that refused itself is a dim line only.
+- **From 11 PM to 7 AM,** by the device's clock, it is black, with a dim clock and the one count. A card lights it for as long as the card is up. One that refused itself is a dim line only.
 - **It stays awake** by the browser's Wake Lock, asked for only while this is open, again each time the page comes back into view, and each minute after a refusal. The line at the bottom says how it is:
   "This screen stays on until 9:00 PM.", or "This screen will sleep as usual." in a browser with no such lock (an old one, or plain http). Where the browser has one and refused it (Safari after a reload, a low battery), the button **Keep this screen on**
   stands there instead and asks again inside the tap; a second no is said beside it. A tap on it stays on the screen.

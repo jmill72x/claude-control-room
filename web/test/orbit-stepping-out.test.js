@@ -288,7 +288,7 @@ const roster = { agents: [{ key: 'lead', name: LEAD }], tagOwners: {} };
 const item = (n, extra = {}) => ({ id: ID(n), lane: 'idea', priority: 'P2', tag: 'Home', title: `Invented ${n}`, text: 'x', ...extra });
 const word = (n, asked, extra = {}) => item(n, { ask: { kind: 'word', what: 'C&P', ...(asked ? { asked: new Date(asked).toISOString() } : {}) }, ...extra });
 const card = (extra = {}) => ({ who: LEAD, run: null, tool: 'Bash', since: NOW - 12 * MIN, cardSince: NOW - 12 * MIN + 400, row: null, chat: true, ...extra });
-const builds = (extra = {}) => ({ hold: null, limits: { session: 40, week: 20, sessionBar: 75, weekBar: 90 }, heading: null, night: { reminders: 'hold', from: at(22), until: at(7, 0, 15) }, ...extra });
+const builds = (extra = {}) => ({ hold: null, limits: { session: 40, week: 20, sessionBar: 75, weekBar: 90 }, heading: null, night: { reminders: 'hold', from: at(23), until: at(7, 0, 15) }, ...extra });
 const quiet = ({ now = NOW, ...o } = {}) => ({
   now, since: now - HOUR, opened: now - HOUR, bed: bedNight(now), told: null, roster, home: null, down: null, needs: 0, answers: { ...NO_ANSWERS, can: true },
   payload: { approvalWaits: [] }, payloadAt: now, board: { loaded: true, readAt: now, todos: [item(1)] }, answer: { generatedAt: now, builds: builds() }, mine: { pair: 'yes', push: 'on', device: 'iPhone' }, ...o

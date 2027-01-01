@@ -50,7 +50,7 @@
 // no passkey is confirmed from the socket or by an ask, and the file is not written.
 import { writeFile, rename, unlink } from 'node:fs/promises';
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify as verifySig } from 'node:crypto';
-import { newCode } from './chat-devices.mjs';
+import { newCode, onlyFields } from './chat-devices.mjs';
 import { readRows, NOT_WRITTEN } from './pair-files.mjs';
 
 export const REGISTER_TTL_MS = 10 * 60e3;
@@ -133,6 +133,10 @@ export function attestedProblem(authData, credentialId, spkiDer) {
 
 // A passkey's row as this server writes it: what the file's every entry must be.
 export const isPasskeyRow = c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string';
+// What a copy of the pairing files takes of a row, as DEVICE_COPY_FIELDS is for a device's: what a Face ID
+// check reads. The counter is one of them: without it, one answer of a cloned key would pass.
+export const PASSKEY_COPY_FIELDS = Object.freeze(['deviceId', 'credId', 'spki', 'rpId', 'signCount']);
+export const copiedPasskey = c => onlyFields(c, PASSKEY_COPY_FIELDS);
 
 // Three of the refusals of a Face ID step, which `refused` below tells apart.
 const NONE = 'set up Face ID on this device first', PLACE = 'this page is not where Face ID was set up', LATE = 'the Face ID check expired; try again';
@@ -450,7 +454,9 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // Whether a set-up or a Face ID check is under way on any device. Both are in memory only, so a
   // restart nobody tapped for waits for them (lib/heal-restart.mjs, timedHoldOf).
   const waiting = () => { const at = now(); sweep(at); return live(at) !== null || challenges.size > 0; };
-  return { load, fileState, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo, waiting };
+  // The passkeys that count, as a copy of the pairing files takes them (lib/pair-copies.mjs).
+  const rows = () => creds.map(copiedPasskey);
+  return { load, fileState, rows, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo, waiting };
 }
 
 // The start's log line for what `load` found: how many passkeys count, and what became

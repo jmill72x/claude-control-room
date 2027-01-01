@@ -38,7 +38,7 @@
 //   changed; the page says which for a day (`gone`).
 // - The notification (fixed words by the count, its row in Switches): once when the builds that
 //   could start fall under LOW_UNDER after there were that many, and stay there SETTLE_MS; never
-//   from 22:00 to 07:00 (it waits for the morning), DAY_MAX a day.
+//   from 23:00 to 07:00 (it waits for the morning), DAY_MAX a day.
 // - The file (server/data/ready.json, 0600, through lib/sent-store.mjs) is small and capped. One
 //   that can't be read never stops the server: it is set aside, and what read whole stands.
 import { createHash, randomBytes } from 'node:crypto';

@@ -164,8 +164,9 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   can list only the ack); **Ack until its next run** when it lists
   `ack-until-next-run`; **Not now** always. A card is pushed once, counted and never
   named ("1 scheduled run missed while the Mac mini was off or asleep waits for your tap: …"), except from
-  22:00 to 07:00, when it waits for the morning; it closes 2 hours after its push
-  (`expired`), as soon as the job runs (the counter moved: `cleared`), or on a tap.
+  23:00 to 07:00, when it waits for the morning; it closes 2 hours after its push
+  (`expired`), or at 09:00 when those 2 hours end between 23:00 and 09:00 (pushed from 21:00 on, so that
+  a card of the late evening is still there in the morning; "card open until" on it says which), as soon as the job runs (the counter moved: `cleared`), or on a tap.
 - **What a tap does.** `POST /api/loops/<id>/approve` with `{ "action": … }`, or
   `/decline`, served by the chat's router behind its rules: the owner's login header
   first, then same origin and JSON, no `Authorization` header (a Shortcut key never
@@ -237,7 +238,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   yet) no card opens, and the log says why once; a card already open stays, with Update now off ("Update off: …") and
   the reason. **While an approval card he can allow is open** it is off too, with the reason: a
   command's card comes back from a restart as Deny only ("Approvals"), so its Allow would be
-  lost. Not now works all the while. A tappable card is pushed once, counted, never from 22:00 to 07:00, and at most 1 an hour
+  lost. Not now works all the while. A tappable card is pushed once, counted, never from 23:00 to 07:00, and at most 1 an hour
   and 3 a day across cards (counted by `proposed` marks in the ledger, so a restart
   doesn't reset them); it doesn't expire; it closes when HEAD is back on the start commit
   or the change under `server/` is gone; Not now parks it until HEAD moves. It needs

@@ -25,8 +25,8 @@ import { hourWords } from './refused.js';
 import { ANSWER_OLD_MS, nearFive } from './up-next.js';
 import { asksLine } from './card-asks.js';
 
-// The hours it may show in, by this device's clock: from two hours before the reminders' quiet
-// hours start (22:00, server/lib/events.mjs) to four hours into them.
+// The hours it may show in, by this device's clock: from three hours before the night starts
+// (23:00, server/lib/night.mjs) to three hours into it.
 export const BED = Object.freeze({ from: 20, until: 2 });
 export const BED_KEY = 'jos.bed.closed';
 // A stop this close to the session's end costs the night nothing.

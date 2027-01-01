@@ -87,7 +87,7 @@
 //   `onPushed` nothing, so it neither starts one nor moves another's.
 // - The end of something he set a bell on (lib/tell-when.mjs; NEXT §199; it calls bell): one of its
 //   fixed lines (isBellPush), with a roster name and a length of time at most, titled "JarvisOS",
-//   to every device at once, looking or not; never from 22:00 to 07:00 (its own rule). Normal
+//   to every device at once, looking or not; never from 23:00 to 07:00 (its own rule). Normal
 //   urgency, no Topic, and a tag of its own for each, so it takes no other push's place; no badge;
 //   kept ALERT_TTL_S. A tap opens the Overview, or for a board item that item: its id is in the
 //   address, inside the encrypted push, and in nothing that is shown. It goes once and tells
@@ -110,7 +110,7 @@
 //   landed: it can't stand in for one.
 // - A card that is about to come (lib/coming.mjs; NEXT §203; it calls coming): one fixed line
 //   (COMING_WORDS), titled "JarvisOS", to every device at once, looking or not, about two minutes
-//   before the time it was told; never from 22:00 to 07:00, and none while a device is in his hand
+//   before the time it was told; never from 23:00 to 07:00, and none while a device is in his hand
 //   (its own rules). Urgent, no Topic, and a tag of the bell's form, so web/public/sw.js opens the
 //   Overview for it and adds no badge; kept only until the card is due (`left`, in seconds). It goes
 //   once, tells `onPushed` nothing and counts as no alert that landed.

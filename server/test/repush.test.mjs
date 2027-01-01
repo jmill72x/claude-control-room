@@ -26,7 +26,7 @@ import { createLocalAlerts, checkLocalAlert, alertKey } from '../lib/local-alert
 const MIN = 60e3;
 // Local times, so the quiet hours are the server's own in any timezone.
 const NOON = new Date(2026, 11, 15, 12, 0).getTime();
-const EVENING = new Date(2026, 11, 15, 21, 55).getTime();
+const EVENING = new Date(2026, 11, 15, 22, 55).getTime();
 const SEVEN = new Date(2026, 11, 16, 7, 0).getTime();
 const K = n => `local:other:${String(n).padStart(12, '0')}`;
 
@@ -245,12 +245,12 @@ test('acknowledgedBy: the Chat open on a device at or after the last push, no ca
 
 // ---- quiet hours ----
 
-test('quiet hours: a chat message or an ordinary alert due after 22:00 waits for 07:00 and goes then if still unopened; the log says so once', async () => {
+test('quiet hours: a chat message or an ordinary alert due after 23:00 waits for 07:00 and goes then if still unopened; the log says so once', async () => {
   for (const item of [{ kind: 'chat' }, { kind: 'alert', key: K(1) }]) {
     const t = kit({ quiet: at => isQuiet(at) });
     t.r.note({ ...item, at: EVENING });
-    const nine = (SEVEN - EVENING) / MIN; // 21:55 to 07:00
-    assert.deepEqual(await run(t.r, EVENING, 0, nine + 25), [...span(10, nine - 1, 'quiet'), [nine, 'sent'], [nine + 10, 'sent'], [nine + 20, 'sent']], item.kind);
+    const night = (SEVEN - EVENING) / MIN; // 22:55 to 07:00
+    assert.deepEqual(await run(t.r, EVENING, 0, night + 25), [...span(10, night - 1, 'quiet'), [night, 'sent'], [night + 10, 'sent'], [night + 20, 'sent']], item.kind);
     assert.equal(t.logs.filter(l => l === 'repush: 1 re-send waits for the end of quiet hours').length, 1);
     assert.equal(t.sends.length, 3);
   }

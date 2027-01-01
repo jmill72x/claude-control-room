@@ -110,14 +110,14 @@ test("loop 2's closed loops: a tap's own outcome carries no repeated why; a page
     { name: 'B', classLabel: 'missed run', tier: 'T3', outcome: 'escalated', words: 'ran it again: it needs a look', why: 'its last exit was not 0', at: NOW - 2 * MIN },
     { name: 'C', classLabel: 'missed run', tier: 'T2', outcome: 'acked', words: 'acked until its next run', why: 'Ack until its next run was tapped', at: NOW - 3 * MIN },
     { name: 'D', classLabel: 'missed run', tier: 'T2', outcome: 'declined', words: 'not now', why: 'Not now was tapped', at: NOW - 4 * MIN },
-    { name: 'E', classLabel: 'missed run', tier: 'T2', outcome: 'expired', words: 'card expired', why: 'no tap within 2 hours of the card', at: NOW - 5 * MIN }
+    { name: 'E', classLabel: 'missed run', tier: 'T2', outcome: 'expired', words: 'card expired', why: 'no tap while the card stood', at: NOW - 5 * MIN }
   ] }), NOW).recent;
   assert.deepEqual(r.map(x => [x.tone, x.mark, x.line]), [
     ['ok', '✓', 'missed run: ran it again, clean'],
     ['bad', '✕', 'missed run: ran it again: it needs a look (its last exit was not 0)'],
     ['idle', '·', 'missed run: acked until its next run'],
     ['idle', '·', 'missed run: not now'],
-    ['idle', '·', 'missed run: card expired (no tap within 2 hours of the card)']
+    ['idle', '·', 'missed run: card expired (no tap while the card stood)']
   ]);
 });
 

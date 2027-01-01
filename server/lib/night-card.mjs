@@ -10,16 +10,12 @@
 //   page, a message or the channel says.
 // - Any doubt is "somebody may be here", and the card keeps the ordinary limit.
 import { AWAKE_MS } from './approval-wait.mjs';
+import { NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR, isNight as isCardNight } from './night.mjs';
 
 const MIN = 60e3;
 
-// The hours, by this server's local time. (Not the quiet hours of lib/events.mjs, which begin at 22:00.)
-export const NIGHT_FROM_HOUR = 23;
-export const NIGHT_UNTIL_HOUR = 7;
-export const isCardNight = at => {
-  const h = new Date(at).getHours();
-  return h >= NIGHT_FROM_HOUR || h < NIGHT_UNTIL_HOUR;
-};
+// The hours are the one night of lib/night.mjs, by this server's local time.
+export { NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR, isCardNight };
 
 // The channel's second number, from its hello: `awayHoldMs`, in ms, whole minutes from 2 to 15. Null for
 // none, for anything else, while the channel refuses no card at all (`refuses`, cardLimit's), and

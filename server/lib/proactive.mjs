@@ -15,7 +15,7 @@
 // - The bookkeeping: a hit's key names its subject; it is told once, until the
 //   condition clears (the key is forgotten) or changes materially (its fingerprint
 //   changes). A source that can't be read this pass keeps its keys and its last hits.
-// - Quiet hours (22:00-07:00 local, the events module's): hits found then are held, and
+// - Quiet hours (23:00-07:00 local, the events module's): hits found then are held, and
 //   the first pass from 07:00 tells every held hit still current, with anything new, in
 //   one event. server.mjs also runs a pass at 07:00 (nextQuietEnd).
 // - The state file, data/proactive.json, written by lib/sent-store.mjs (0600, a temp file
@@ -129,7 +129,7 @@ export function readProactiveConfig(config) {
 
 // proactive.idle = { "enabled": true, "quietHours": true }: the idle wake-up. Absent or
 // not enabled, none goes. `quietHours` (true unless it is exactly false) keeps
-// 22:00-07:00 free of them; false lets them go at night too.
+// 23:00-07:00 free of them; false lets them go at night too.
 function readIdleConfig(raw, problems) {
   const off = { on: false, quietHours: true };
   if (raw === undefined || raw === null) return off;

@@ -24,7 +24,7 @@ is noted or sent and every push is as before; what was waiting when it went off 
 - **What it says:** one of three fixed lines ("An approval card is still waiting", "A
   message from Jarvis is still unread", "A local alert is still not acknowledged"), never
   a message's text, a tool's name or an alert's own words.
-- **Quiet hours (22:00 to 07:00):** a re-send due then waits for 07:00 and goes if still
+- **Quiet hours (23:00 to 07:00):** a re-send due then waits for 07:00 and goes if still
   unacknowledged. An approval card, a `critical` alert and a `jarvis-down` alert do not wait.
 - **Limits:** one re-send a minute's pass, never two within 2 minutes, 6 an hour and 20 a
   day over all (2 an hour and 6 a day kept for the urgent ones), 6 a day for one alert key.

@@ -37,7 +37,7 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
      `autonomy-off` reads as on (below);
   2. the breaker is not tripped (below);
   3. the board's write token is `on` (off and broken both hold);
-  4. the hour is 07:00 to 22:00 local;
+  4. the hour is 07:00 to 23:00 local;
   5. the usage panel was read, the session limit is under 75% (`BUNDLE_SESSION_PCT`: the
      bundle path's own number since the wake-up's stop went to 97%) and the all-models
      weekly limit under 90%;
@@ -98,7 +98,7 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   | `unknown` | the id names no `bundle-due` line that this channel session's streams wrote: a line a stream passed over unsent (a channel without the `events` capability, an event past its life) or that lay below the `after` a stream started from is unknown too, and so is any other kind of message. The server keeps the ids of the offer lines each session's streams wrote; a hello again from the holder, proven by its token, keeps them; a new channel starts with none, and a server restart empties them (they live in memory). A channel tool should forward a claim, hold or redo only for an id its own process received as a `bundle-due` line, and answer `unknown` itself otherwise |
   | `expired` | the offer is past its 30 minutes, or was held |
   | `claimed` | it was claimed already (and for a `redo`: the one redo was taken) |
-  | `gates` | a gate fails now; they are read again at the claim (an offer made at 21:58 is not claimable at 22:10) |
+  | `gates` | a gate fails now; they are read again at the claim (an offer made at 22:58 is not claimable at 23:10) |
   | `changed` | the item is no longer the due bundle the offer named, or its owner or date differs |
 
   A claim's yes names the item and its owner, and works once per event. A `redo` is yes

@@ -24,7 +24,7 @@ import { createStarts } from '../lib/starts.mjs';
 const MIN = 60e3, HOUR = 60 * MIN;
 const LABEL = 'com.example.control-room', PID = 4321, PHONE = 'phone-0001';
 const A = 'a1'.repeat(20), B = 'b2'.repeat(20), C = 'c3'.repeat(20), D = 'd4'.repeat(20);
-const EVE = new Date(2026, 11, 23, 22, 10).getTime(); // local
+const EVE = new Date(2026, 11, 23, 23, 10).getTime(); // local, in the quiet hours
 const SEVEN = new Date(2026, 11, 24, 7, 0).getTime();
 
 // The only real waiting here is for files: the ledger's, the yes's and the starts'. `counted` keeps
@@ -419,15 +419,15 @@ test('a night update that waits because the lead can\'t be told is said to the o
   w.clock.t = SEVEN;
   await p.looks(3);
   assert.equal(w.pushes.length, 1, 'nor again in the morning');
-  // One that began at 9:30 PM is an hour old in the quiet hours: in the morning, though the card was pushed before.
+  // One that began at 10:30 PM is an hour old in the quiet hours: in the morning, though the card was pushed before.
   const [n, l] = await evening();
-  n.clock.t = new Date(2026, 11, 23, 21, 30).getTime();
+  n.clock.t = new Date(2026, 11, 23, 22, 30).getTime();
   n.hold = 'no-channel';
   await l.looks(100);
   assert.deepEqual(n.pushes, []);
   n.clock.t = SEVEN;
   await l.looks(3);
-  assert.deepEqual(n.pushes, [[deafPush(new Date(2026, 11, 23, 21, 30).getTime(), WHY_WORDS['no-channel'], SEVEN), 'default']]);
+  assert.deepEqual(n.pushes, [[deafPush(new Date(2026, 11, 23, 22, 30).getTime(), WHY_WORDS['no-channel'], SEVEN), 'default']]);
   // Its tries that are called off, ten minutes apart, are one wait.
   const [u, q] = await evening();
   u.going = async () => ({ status: 'made', taken: false });
@@ -457,7 +457,7 @@ test('in the quiet hours it waits for the morning: one push at 7 says why it is 
   assert.deepEqual(w.pushes, []);
   await p.looks(5);
   assert.deepEqual(w.pushes, [[deafPush(since, WHY_WORDS['no-channel'], SEVEN), 'default']]);
-  assert.match(w.pushes[0][0], /has waited since 10:10 PM yesterday to go in by itself/);
+  assert.match(w.pushes[0][0], /has waited since 11:10 PM yesterday to go in by itself/);
   assert.deepEqual([w.runs, p.card().canAct, p.night().on], [[], true, false], 'and the card waits for his tap');
   await p.looks(200);
   assert.equal(w.pushes.length, 1, 'once');

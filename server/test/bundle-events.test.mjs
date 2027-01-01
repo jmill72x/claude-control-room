@@ -81,7 +81,7 @@ test('a bundle event is refused for fields that fail, off with the kill switch, 
   await writeFile(e.killSwitchPath, '');
   assert.deepEqual(await make(FIELDS), { status: 'off' });
   await rm(e.killSwitchPath);
-  for (const [h, status] of [[22, 'quiet'], [3, 'quiet'], [6, 'quiet']]) {
+  for (const [h, status] of [[23, 'quiet'], [3, 'quiet'], [6, 'quiet']]) {
     e.clock.t = new Date(2026, 11, 16, h, 30).getTime();
     assert.deepEqual(await make(FIELDS), { status }, `${h}:30`);
   }

@@ -665,7 +665,7 @@ test('the view: typed fields, a key only as its hash, in the rules\' order, and 
   assert.ok(!text.includes('IGNORE'), 'no label anywhere');
   assert.ok(!text.includes('due:aa11aa11-0000-4000-8000-000000000001'), 'no raw key');
   assert.deepEqual(v.rules, RULES);
-  assert.deepEqual(v.quiet, { start: 22, end: 7, now: false });
+  assert.deepEqual(v.quiet, { start: 23, end: 7, now: false });
   assert.equal(v.status, 'on');
   assert.equal(v.checkedAt, T0);
   assert.equal(v.every, 5 * MIN);
@@ -902,11 +902,11 @@ test('L5: no pass runs with neither an events path nor a paired device; the star
   const on = { on: true, state: 'on' };
   assert.deepEqual(proactiveStart({ settings: { on: false, state: 'unset' }, events: true, devices: true }), { run: false, line: 'proactive: unset' });
   assert.deepEqual(proactiveStart({ settings: { on: false, state: 'off' } }), { run: false, line: 'proactive: off' });
-  assert.deepEqual(proactiveStart({ settings: on, events: true, devices: true }), { run: true, line: 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up off' });
+  assert.deepEqual(proactiveStart({ settings: on, events: true, devices: true }), { run: true, line: 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events on; idle wake-up off' });
   assert.deepEqual(proactiveStart({ settings: on, events: true, devices: true, killFile: true }),
-    { run: true, line: 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up off (the kill file is there: no passes)' });
+    { run: true, line: 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events on; idle wake-up off (the kill file is there: no passes)' });
   assert.deepEqual(proactiveStart({ settings: on, events: false, devices: true }),
-    { run: true, line: 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events off: hits show only on a paired device\'s Heads up; idle wake-up off' });
+    { run: true, line: 'proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events off: hits show only on a paired device\'s Heads up; idle wake-up off' });
   assert.deepEqual(proactiveStart({ settings: on }),
     { run: false, line: 'proactive: on in config, but no passes run: the chat is off, so there is no events path and no paired device to read the hits' });
   assert.equal(proactiveStart({ settings: on, events: true }).run, true, 'events alone');

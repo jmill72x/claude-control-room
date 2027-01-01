@@ -13,7 +13,7 @@ told." and **Undo**; when that thing ends, every device that takes notifications
   by hand when that brought a new commit live. A trouble one also gives its usual alert.
 - **Once:** the end is on disk when it is seen and the bell goes right after its push, so a restart neither loses one nor tells one twice, and what ended while the server was down is told at
   its start. Only a stop in the moment a push is on its way sends it again, under the same tag, in the first one's place.
-- **At night** (22:00 to 07:00, the server's quiet hours) an end is kept and told at 07:00. Until then Undo still takes it back.
+- **At night** (23:00 to 07:00, the server's quiet hours) an end is kept and told at 07:00. Until then Undo still takes it back.
 - **At most 20** wait at a time, each for 7 days, then it goes without a word. The 21st tap says so. A tap is refused, with the reason, when the thing is over already or no device takes notifications.
 - **The notification** has fixed words with a roster name and a length of time at most (`bellWords`; `payloadFor` sends a fixed line for anything else). No title, brief or commit, in it or in the log. The item's
   id is in its address, which the push service sees encrypted only. Its tag is `jos-bell-<16 hex>`; it sets no badge, has normal urgency and is kept 6 hours for a device that is off. "The device in your hand first"

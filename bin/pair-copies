@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// The copies of the two pairing files (devices.json, passkeys.json), and the way back when one of the files
+// is lost or damaged and pairing is closed over it (server/lib/pair-copies.mjs; docs/readme/pairing-copies.md).
+//
+//   bin/pair-copies                 list the copies, the newest first: number, date, how many devices
+//   bin/pair-copies put-back <n>    put copy <n> back, both files together
+//
+// put-back runs only at a terminal, with the JarvisOS server stopped: the owner types it himself, never a
+// script or an agent. It shows what is in the copy and asks. A copy from before a device, an approver mark
+// or a passkey was taken off says which would come back, and wants more than a yes. The files that were
+// there stay beside the new ones.
+//
+//   --data <folder>    where the two files belong (default: server/data/chat of this checkout)
+//   --state <folder>   the folder with the copies, the note and the admin socket (default: ~/.local/state/jarvis-os)
+//   --port <port>      the server's port, asked whether anything still listens (default: 8322)
+//
+// Exit 0 when listed or put back, 1 when nothing was put back, 2 on a usage error.
+import { lstatSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+import { COPIES_DIR, listCopies, putBack, serverRunning } from '../server/lib/pair-copies.mjs';
+import { SEEN_FILE } from '../server/lib/pair-files.mjs';
+
+const stop = (words, code) => { console.error(words); process.exit(code); };
+const USAGE = 'usage: bin/pair-copies [put-back <n>] [--data <folder>] [--state <folder>] [--port <port>]';
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const opts = { '--data': null, '--state': join(homedir(), '.local', 'state', 'jarvis-os'), '--port': '8322' };
+const words = [];
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  if (!args[i].startsWith('-')) { words.push(args[i]); continue; }
+  if (!Object.hasOwn(opts, args[i]) || !args[i + 1] || args[i + 1].startsWith('-')) stop(USAGE, 2);
+  opts[args[i]] = args[++i];
+}
+const port = Number(opts['--port']);
+const n = words.length === 2 && words[0] === 'put-back' && /^\d{1,12}$/.test(words[1]) ? Number(words[1]) : null;
+if ((words.length > 0 && n === null) || !Number.isInteger(port) || port < 1 || port > 65535) stop(USAGE, 2);
+
+const stateDir = resolve(opts['--state']);
+const where = { dir: join(stateDir, COPIES_DIR), dataDir: resolve(opts['--data'] ?? join(ROOT, 'server', 'data', 'chat')), notePath: join(stateDir, SEEN_FILE) };
+
+if (n === null) {
+  let lines;
+  try { lines = await listCopies(where); } catch (err) { stop(`the copies in ${where.dir} could not be read (${err?.code ?? 'error'})`, 1); }
+  for (const line of lines) console.log(line);
+  // To stderr, so stdout is nothing but the list.
+  console.error(lines.length === 0 ? `no copies in ${where.dir}` : 'To put one back: stop the JarvisOS server, then bin/pair-copies put-back <n>');
+  process.exit(0);
+}
+
+if (!(process.stdin.isTTY && process.stdout.isTTY)) stop('pair-copies put-back runs only at a terminal (an interactive TTY): the owner types it himself, never a script or an agent', 2);
+// A worktree has a data folder of its own, which no server reads: its .git is a file, the checkout's a folder.
+if (opts['--data'] === null) {
+  let git = null;
+  try { git = lstatSync(join(ROOT, '.git')); } catch { /* no git here: an export, say */ }
+  if (!git?.isDirectory()) stop(`${ROOT} is not the checkout the service runs from: run that one's bin/pair-copies, or give --data`, 2);
+}
+// Ctrl-D or Ctrl-C at the question is a no.
+const ask = question => new Promise(answer => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  rl.once('close', () => answer(''));
+  rl.question(question).then(typed => { answer(typed); rl.close(); }, () => answer(''));
+});
+let done = false;
+try {
+  done = await putBack({ ...where, n, ask, say: line => console.log(line), running: () => serverRunning({ socketPath: join(stateDir, 'admin.sock'), port }) });
+} catch (err) { console.error(`nothing more was done (${err?.code ?? err?.name ?? 'error'})`); }
+process.exit(done ? 0 : 1);

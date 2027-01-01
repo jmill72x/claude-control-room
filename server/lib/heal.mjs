@@ -119,11 +119,10 @@ export const RESTARTS_PER_DAY = 16;
 // The timed yes begins none past this many in 24 hours, whoever asked for them, so a busy night
 // leaves 4 for the morning's taps.
 export const TIMED_RESTARTS_PER_DAY = 12;
-// Loop 2's proposals (design §5.5): a card waits 2 hours after its push for a tap,
-// and between 22:00 and 07:00 (the server's own time) it waits without a push.
+// Loop 2's proposals (design §5.5): a card waits 2 hours after its push for a tap, or until 9 in the
+// morning when those end at night (cardUntil, lib/heal-missed.mjs), and between 23:00 and 07:00 (the
+// server's own time, lib/night.mjs) it waits without a push.
 export const PROPOSAL_MS = 2 * HOUR;
-export const QUIET_FROM_HOUR = 22;
-export const QUIET_UNTIL_HOUR = 7;
 
 // The one program a catalog entry may run today: launchctl, at its fixed path.
 export const LAUNCHCTL = '/bin/launchctl';
@@ -405,7 +404,7 @@ export const WHY_WORDS = Object.freeze({
   gap: 'the mini was asleep or paused',
   'ran-since': 'it has run since',
   'not-now': 'Not now was tapped',
-  'no-tap': 'no tap within 2 hours of the card',
+  'no-tap': 'no tap while the card stood',
   'start-failed': "launchd wouldn't start it",
   'still-running': 'it was still running 10 minutes on',
   unverified: 'the JarvisOS server restarted before the run was checked',

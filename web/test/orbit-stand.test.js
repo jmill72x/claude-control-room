@@ -123,9 +123,9 @@ test('the whole screen holds no item\'s title and no run\'s task; the next job h
 
 // ---- the night ----
 
-test('dim from 10 PM to 7 AM, and lit for as long as a card is up; one that refused itself is a dim line', () => {
+test('dim from 11 PM to 7 AM, and lit for as long as a card is up; one that refused itself is a dim line', () => {
   const dim = (now, more = {}) => standView({ ...world({ now }), ...more, now }).dim;
-  assert.deepEqual([at(21, 59), at(22), at(23, 30), at(3, 0, 15), at(6, 59, 15), at(7, 0, 15)].map(t => dim(t)), [false, true, true, true, true, false]);
+  assert.deepEqual([at(22, 59), at(23), at(23, 30), at(3, 0, 15), at(6, 59, 15), at(7, 0, 15)].map(t => dim(t)), [false, true, true, true, true, false]);
   assert.equal(dim(at(23), { card: { key: 'x' } }), false);
   const ended = (now, refused) => { const v = standView({ ...world({ now }), refused, now }); return [v.dim, v.ended]; };
   assert.deepEqual(ended(at(23), [{}]), [true, 'A card refused itself.'], 'it stands until he taps it: no light until morning');

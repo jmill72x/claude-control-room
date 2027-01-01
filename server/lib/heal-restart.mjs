@@ -16,7 +16,7 @@
 //      stops being so stays, with its button off and the reason. So it does while an
 //      approval card is open: a command's Allow does not come back after a restart
 //      (lib/approvals.mjs, EXACT_LOST). A tappable card is pushed once, counted, never from
-//      22:00 to 07:00, and at most 1 an hour and 3 a day across cards (L6). It stays until
+//      23:00 to 07:00, and at most 1 an hour and 3 a day across cards (L6). It stays until
 //      it is answered or the change is gone; a restart only gets more due, so it never
 //      expires. Not now parks it until HEAD moves.
 //   3. Act, on a tap (or by the timed yes, below) only (lib/heal-routes.mjs checks the device). The tap names the commit

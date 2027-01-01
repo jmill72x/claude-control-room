@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createMissedRunLoops, missedFromReport, localTime, inQuietHours, proposalPush, PAGE_PUSH, ACK_NOTE, MISSED_WHYS,
+  createMissedRunLoops, missedFromReport, localTime, inQuietHours, cardUntil, proposalPush, PAGE_PUSH, ACK_NOTE, MISSED_WHYS,
   SCAN_EVERY_MS, SCAN_RETRY_MS, RERUN, ACK
 } from '../lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, MISSED_RUNS_ARGS } from '../lib/heal-programs.mjs';
@@ -139,9 +139,9 @@ test('missed-runs times are local, and a date that rolls over is refused', () =>
   for (const bad of ['2026-02-30T10:00', '2026-13-01T10:00', '2026-11-31T10:00', '2026-11-06 16:45', '2026-11-06T25:00', '2026-11-06T16:61', '', null, 17, '2026-11-06T16:45Z']) assert.equal(localTime(bad), null, String(bad));
 });
 
-test('quiet hours run from 22:00 to 07:00 by the server clock', () => {
+test('quiet hours run from 23:00 to 07:00 by the server clock', () => {
   const at = (h, m) => new Date(2026, 10, 6, h, m).getTime();
-  assert.deepEqual([at(21, 59), at(22, 0), at(3, 0), at(6, 59), at(7, 0), at(12, 0)].map(inQuietHours), [false, true, true, true, false, false]);
+  assert.deepEqual([at(22, 59), at(23, 0), at(3, 0), at(6, 59), at(7, 0), at(12, 0)].map(inQuietHours), [false, true, true, true, false, false]);
 });
 
 test('the report: one instance per job missed in a restart or a sure gap and not run since, nothing else', () => {
@@ -504,6 +504,86 @@ test('quiet hours: a card made at night waits without a push and without expirin
   await env.runner.pass(crons());
   assert.equal(env.cards().length, 0, 'an expired card is not made again');
   assert.equal(env.pushes.length, 1);
+});
+
+test('how long a card stands: 2 hours from its push, or until 09:00 when those end between 23:00 and 09:00', () => {
+  const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();
+  const MORNING = at(7, 9);
+  for (const [pushed, until] of [
+    [at(6, 9), at(6, 11)], [at(6, 17), at(6, 19)], [at(6, 20, 59), at(6, 22, 59)], // by day: 2 hours
+    [at(6, 21), MORNING], [at(6, 22, 30), MORNING], [at(6, 22, 59), MORNING],        // they end at night
+    [at(7, 0, 5), MORNING], [at(7, 6, 59), MORNING],                                // (no card is pushed then)
+    [at(7, 7), MORNING], [at(7, 7, 1), at(7, 9, 1)],                                // 07:00 on: 2 hours again
+    [new Date(2026, 11, 31, 22, 30).getTime(), new Date(2027, 0, 1, 9).getTime()]   // over the month's and the year's end
+  ]) assert.equal(cardUntil(pushed), until, `${iso(pushed)} -> ${iso(cardUntil(pushed))}`);
+  // Never less than 2 hours, and never more than the night makes it.
+  for (let m = 0; m < 24 * 60; m += 7) {
+    const stood = cardUntil(at(6, 0, m)) - at(6, 0, m);
+    assert.ok(stood >= PROPOSAL_MS && stood <= 12 * H, iso(at(6, 0, m)));
+  }
+});
+
+test('a night with a clock change ends at 09:00 by the clock too, whichever way it goes', () => {
+  const before = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    for (const [y, mo, d, hours] of [[2026, 9, 31, 11.5], [2027, 2, 13, 9.5]]) { // an hour more, an hour less than 10.5
+      const pushed = new Date(y, mo, d, 22, 30).getTime();
+      const until = new Date(cardUntil(pushed));
+      assert.deepEqual([until.getHours(), until.getMinutes()], [9, 0]);
+      assert.equal((until.getTime() - pushed) / H, hours);
+    }
+  } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
+});
+
+test('a card pushed late in the evening is still there in the morning, over a restart too, and is not pushed again', async t => {
+  const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();
+  const env = await setup({ at: at(6, 22, 30) });
+  t.after(env.done);
+  await env.runner.scan();
+  await env.runner.pass(crons());
+  assert.equal(env.pushes.length, 1, 'pushed at once: it is not night yet');
+  assert.equal(env.card().expiresAt, at(7, 9), 'the card says until when');
+  for (const ms of [at(7, 0, 30), at(7, 3)]) {
+    go(env, ms);
+    await env.runner.pass(crons());
+    assert.equal(env.cards().length, 1, iso(ms));
+  }
+  // The server restarted in the night: the same card, until the same time, without a push.
+  const b = await setup({ dir: env.dir, at: at(7, 3, 30) });
+  await b.runner.scan();
+  await b.runner.pass(crons());
+  assert.deepEqual([b.card().expiresAt, b.card().canAct], [at(7, 9), true]);
+  go(b, at(7, 9) - 1);
+  await b.runner.pass(crons());
+  assert.equal(b.cards().length, 1);
+  assert.equal((await b.runner.approve(b.card().id, RERUN, 'iPhone')).status, 202, 'and its button works');
+  assert.deepEqual([env.pushes.length, b.pushes.length], [1, 0]);
+  // The one nobody taps goes at 09:00, for good.
+  const c = await setup({ at: at(6, 22, 30) });
+  t.after(c.done);
+  await c.runner.scan();
+  await c.runner.pass(crons());
+  go(c, at(7, 9));
+  await c.runner.pass(crons());
+  assert.equal(c.cards().length, 0);
+  assert.deepEqual([c.ledger.lines().at(-1).outcome, c.ledger.lines().at(-1).why], ['expired', 'no-tap']);
+  await c.runner.scan();
+  await c.runner.pass(crons());
+  assert.deepEqual([c.cards().length, c.pushes.length], [0, 1], 'offered once for each run, as before');
+});
+
+test('a card that stands over the night goes as soon as the job has run', async t => {
+  const env = await setup({ at: new Date(2026, 10, 6, 22, 30).getTime(), script: { [FRI]: [printed({ runs: 5 }), printed({ runs: 5 }), printed({ runs: 6 })] } });
+  t.after(env.done);
+  await env.runner.scan();
+  await env.runner.pass(crons());
+  go(env, new Date(2026, 10, 7, 1).getTime());
+  await env.runner.pass(crons());
+  assert.equal(env.cards().length, 1);
+  go(env, new Date(2026, 10, 7, 6, 1).getTime());
+  await env.runner.pass(crons());
+  assert.deepEqual([env.cards().length, env.ledger.lines().at(-1).outcome, env.ledger.lines().at(-1).why], [0, 'cleared', 'ran-since']);
 });
 
 test('a run of the job in the meantime closes its card as cleared', async t => {

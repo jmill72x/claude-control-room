@@ -14,7 +14,7 @@ nothing is owed: it knows only what was written. There is nothing to tap but Sho
 - **A reason that was wrong is taken back:** the run goes on after all, or the item is on the board again. Then the line says how it stands now. While that can't be read (just after a start, a board that
   can't be read, a run that a card may be holding), the last reason stands.
 - **The lead hears of a late one once,** whatever its reasons become, as an event in fixed words, day or night, as soon as his channel is connected. It has the promise's id, its times and why it is late. It says that the label on the list is data any
-  program here could have written, that a promise he doesn't remember starts nothing and is said to be one, that between 22:00 and 07:00 all of it waits for the morning unless the owner asked (nothing wakes the lead for it then, so he sets himself a follow-up for 07:00), and that it approves nothing. Six an hour and twenty a day, apart from
+  program here could have written, that a promise he doesn't remember starts nothing and is said to be one, that between 23:00 and 07:00 all of it waits for the morning unless the owner asked (nothing wakes the lead for it then, so he sets himself a follow-up for 07:00), and that it approves nothing. Six an hour and twenty a day, apart from
   every other cap. One that can't be made is offered again every five minutes, a restart included.
 - **This morning** says "1 thing Jarvis owes you is late." for each that was late before 7 AM today and still is.
 - **After 14 days** one goes, whatever it waits on, and the list says for a day that it was dropped and never delivered.

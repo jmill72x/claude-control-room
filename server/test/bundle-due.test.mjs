@@ -273,8 +273,8 @@ test('the all-stop file reads as on for a switch it is joined to, a dangling lin
 
 // ---- 3. the hours ----
 
-test('hours: nothing at 06:59 or 22:00, an offer at 07:00 and at 21:59', async () => {
-  for (const [h, min, ok] of [[6, 59, false], [7, 0, true], [21, 59, true], [22, 0, false]]) {
+test('hours: nothing at 06:59 or 23:00, an offer at 07:00 and at 22:59', async () => {
+  for (const [h, min, ok] of [[6, 59, false], [7, 0, true], [22, 59, true], [23, 0, false]]) {
     const e = await setup({ todos: [item(1)], startAt: at(16, h, min) });
     const r = await e.step();
     assert.equal(r.state, ok ? 'ok' : 'quiet', `${h}:${min}`);
@@ -464,10 +464,10 @@ test('a claim is refused: unknown, expired, changed, gates; every answer is one 
   assert.deepEqual(await late.ask('claim', late.sent[0]), { ok: false, why: 'expired' });
   assert.deepEqual({ state: late.lines()[0].state, why: late.lines()[0].why, nextAt: late.lines()[0].nextAt }, { state: 'held', why: 'unclaimed', nextAt: T0 + OFFER_TTL_MS + REOFFER_MS }, "held with a reason and a time (Ultron's L6)");
   assert.equal(await exists(late.trippedPath), false, 'expired is ordinary: no trip');
-  // The gates are read again at the claim: made at 21:58, asked at 22:10.
-  const night = await setup({ todos: [item(1)], startAt: at(16, 21, 58) });
+  // The gates are read again at the claim: made at 22:58, asked at 23:10.
+  const night = await setup({ todos: [item(1)], startAt: at(16, 22, 58) });
   await night.step();
-  night.clock.t = at(16, 22, 10);
+  night.clock.t = at(16, 23, 10);
   assert.deepEqual(await night.ask('claim', night.sent[0]), { ok: false, why: 'gates' });
   for (const [what, set] of [['token', x => { x.token = 'off'; }], ['session', x => { x.usage = panel(80, 20); }], ['week', x => { x.usage = panel(10, 95); }], ['board unreadable', x => { x.todos = null; }]]) {
     const g = await setup({ todos: [item(1)] });

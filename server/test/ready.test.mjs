@@ -1116,8 +1116,8 @@ test('one notification when the builds that could start fall under two and stay 
 });
 
 test('none at night (it waits for the morning), none with its row off, none with no device, three a day, and never twice over a restart', async t => {
-  const night = new Date(2026, 4, 6, 22, 30).getTime(), morning = new Date(2026, 4, 7, 7, 0).getTime();
-  const m = await make(t, { now: new Date(2026, 4, 6, 21, 0).getTime() });
+  const night = new Date(2026, 4, 6, 23, 30).getTime(), morning = new Date(2026, 4, 7, 7, 0).getTime();
+  const m = await make(t, { now: new Date(2026, 4, 6, 22, 0).getTime() });
   const s = await m.start();
   const two = async x => { await told(x, add(1)); await told(x, add(2, { repo: 'notes-site' })); await m.at(x, m.clock.t + PASS_MS); };
   const low = async x => { await told(x, { do: 'drop', id: item(2) }); await m.at(x, m.clock.t + PASS_MS); };

@@ -30,8 +30,9 @@ export function pickProblem(t, now) {
   return why && `${why}.`;
 }
 
-// The hours a Sleep Focus is likely on.
-export const isNight = t => { const h = new Date(t).getHours(); return h >= 22 || h < 7; };
+// The night, by this device's clock: the server's hours (server/lib/night.mjs), and about those a Sleep Focus is on.
+export const NIGHT_FROM_HOUR = 23, NIGHT_UNTIL_HOUR = 7;
+export const isNight = t => { const h = new Date(t).getHours(); return h >= NIGHT_FROM_HOUR || h < NIGHT_UNTIL_HOUR; };
 export const NIGHT_NOTE = 'Sleep Focus can hide it at night.';
 
 // ---- what the server says ----

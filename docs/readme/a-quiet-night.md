@@ -2,6 +2,9 @@
 
 From 23:00 to 07:00 by the Mac mini's clock, an alert that says itself that it can wait reaches the iPhone and iPad at once, but without a sound. It lies on
 the lock screen and in Notification Center in the morning. Nothing is held back until 07:00, so a restart of the server can lose nothing.
+These are the silent hours of everything here since 2026-12-31: one pair of numbers in `server/lib/night.mjs`, and the same pair for the page in
+`web/src/lib/orbit/reminders.js`, which a test holds equal. Before, the reminders, re-sends, wake-ups and the heal cards' pushes stopped at 22:00. Only the question of the
+day keeps an evening of its own: it ends at 9 PM.
 
 | At night | |
 |---|---|

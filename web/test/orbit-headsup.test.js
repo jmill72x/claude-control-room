@@ -9,7 +9,7 @@ import { homeSections } from '../src/lib/orbit/home.js';
 
 const at = (d, h, min = 0) => new Date(2026, 10, d, h, min).getTime();
 const NOW = at(18, 10);
-const answer = (hits, extra = {}) => ({ status: 'on', checkedAt: NOW - 2 * 60e3, quiet: { start: 22, end: 7, now: false }, events: true, rules: { repeatDays: 14 }, hits, ...extra });
+const answer = (hits, extra = {}) => ({ status: 'on', checkedAt: NOW - 2 * 60e3, quiet: { start: 23, end: 7, now: false }, events: true, rules: { repeatDays: 14 }, hits, ...extra });
 const told = { firstAt: NOW - 3600e3, toldAt: NOW - 3600e3, heldAt: null, silent: false };
 const TODOS = [{ id: 'aa11', title: 'Renew the domain', text: 'Renew the domain before it lapses', lane: 'doing' }, { id: 7, text: 'A numbered item. With more words after.', lane: 'idea' }];
 

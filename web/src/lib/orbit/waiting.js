@@ -397,7 +397,7 @@ export const inSight = c => c.urgent === true || Boolean(c.reminder) || c.word =
 // only while a card of theirs waits (or while picked), so the four tiles keep their grid
 // on a phone the rest of the time. The approvals and the P0s lead so that no number of alerts,
 // which are never cut, can push one down the page (board d6cc41df); a heal card is next because
-// it expires 2 hours after its push, and a draft before the board's own asks, which would bury its date. The open approval card (`openCard`) is drawn above the
+// it expires 2 hours after its push (at 9 in the morning when those end at night), and a draft before the board's own asks, which would bury its date. The open approval card (`openCard`) is drawn above the
 // list, whatever the filter: it counts in the total and the Alerts tile, and in the list's
 // own numbers where the list would have held it (all of them, or Alerts). There, an open
 // request that is not shown yet (`stillOpen`: one behind a card just closed) keeps the

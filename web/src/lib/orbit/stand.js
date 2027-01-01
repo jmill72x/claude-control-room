@@ -88,7 +88,7 @@ export function sessionWords({ payload, answer, chip, now }) {
 }
 
 // The whole screen. `card` is home-card.js's (or null), `refused` the cards that refused themselves
-// and wait for his word, `fresh` the header's freshness. Dim from 10 PM to 7 AM, but for as long as a
+// and wait for his word, `fresh` the header's freshness. Dim from 11 PM to 7 AM, but for as long as a
 // card is up: that is what lights it. One that refused itself stands until he taps it, so it lights
 // nothing, or the room would be bright until morning: it is one dim line (`ended`).
 export function standView({ needs, chip, roster, payload, answer, fresh, card, refused = [], older = null, now }) {

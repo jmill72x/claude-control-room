@@ -64,7 +64,7 @@ export const REACHED_FILE_MAX_BYTES = 128 * 1024;
 // loudly. A title in none of these is not critical, so a new one can't stand in for the critical alert that
 // the days before the switch must hold (test/reached.test.mjs sorts every title there is).
 export const ALWAYS = Object.freeze([NTFY.leadDown, NTFY.ingestOff]);
-export const WRONG = Object.freeze([NTFY.missedRunPage, NTFY.restartPage, NTFY.killSwitch, NTFY.pairDevices, NTFY.pairPasskeys, NTFY.pairNote, NTFY.keepForeign, NTFY.keepStuck]);
+export const WRONG = Object.freeze([NTFY.missedRunPage, NTFY.restartPage, NTFY.killSwitch, NTFY.pairDevices, NTFY.pairPasskeys, NTFY.pairNote, NTFY.pairCopies, NTFY.keepForeign, NTFY.keepStuck]);
 export const NEWS = Object.freeze([NTFY.discordOff, NTFY.discordOn, NTFY.release, NTFY.limit]);
 const VERSION = 1;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

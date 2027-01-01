@@ -29,7 +29,7 @@
 //   2. the breaker is not tripped (the file `bundle-tripped`, read by lstat every time;
 //      unreadable counts as tripped);
 //   3. the board's write token is `on` (off and broken both hold);
-//   4. the hour is 07:00-22:00 local;
+//   4. the hour is 07:00-23:00 local;
 //   5. the usage panel was read, the session limit is under 75% and the all-models weekly
 //      limit under 90% (the idle wake-up's numbers, no near-reset lift);
 //   6. the caps: 6 offers a local day (re-offers included), 3 items first offered a day
@@ -428,8 +428,8 @@ export function createBundleDue({
   const yes = (line, redo) => ({ ok: true, item: line.item, owner: line.owner, redo });
   const held = () => ({ ok: true, held: true });
 
-  // The gates and the board, read afresh for a yes (Ultron's M4: an event made at 21:58
-  // can be claimed at 22:10). `null` when all hold; else the no.
+  // The gates and the board, read afresh for a yes (Ultron's M4: an event made at 22:58
+  // can be claimed at 23:10). `null` when all hold; else the no.
   async function refusal(line, now) {
     let token = 'off';
     try { token = await tokenState(); } catch { token = 'broken'; }

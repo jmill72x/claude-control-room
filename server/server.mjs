@@ -168,6 +168,7 @@ import { pathId, pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
 import { createMachineAsks, readNamedEnd, writeNamedEnd } from './lib/machine-asks.mjs';
 import { createPairGuard, pairStartLine, DEVICES_FILE, PASSKEYS_FILE, SEEN_FILE } from './lib/pair-files.mjs';
+import { createPairCopies, COPIES_DIR } from './lib/pair-copies.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createBackupTopic } from './lib/backup-topic.mjs';
 import { createBackupRoutes } from './lib/backup-routes.mjs';
@@ -1361,14 +1362,24 @@ if (chatSettings.on && socketsReady) {
     notePath: join(stateDir, SEEN_FILE),
     page: async (message, ntfyTitle) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' })
   });
+  // A dated copy of both files at each real change, beside the note (lib/pair-copies.mjs). Only
+  // bin/pair-copies, at a terminal with this server stopped, puts one back.
+  const pairCopies = createPairCopies({
+    dir: join(stateDir, COPIES_DIR),
+    pair: () => ({ devices: chatDevices.rows(), passkeys: stepUp.rows() }),
+    problems: pairGuard.problems,
+    page: async (message, ntfyTitle) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'default' })
+  });
   // Face ID for stops (lib/stepup.mjs): a device's passkey goes with its revoke or its approver mark.
-  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => pairGuard.seen(PASSKEYS_FILE, count), onRefused: (id, why) => { tapsRefused.refused({ id, approver: isPairedApprover(chatDevices.list(), id) }, why); } });
+  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => { pairGuard.seen(PASSKEYS_FILE, count); pairCopies.changed(); }, onRefused: (id, why) => { tapsRefused.refused({ id, approver: isPairedApprover(chatDevices.list(), id) }, why); } });
   const chatDevices = createDeviceStore({
     path: join(chatDir, DEVICES_FILE),
     closed: pairGuard.closed,
-    onSaved: () => pairGuard.seen(DEVICES_FILE),
+    onSaved: () => { pairGuard.seen(DEVICES_FILE); pairCopies.changed(); },
     onEvent: event => {
       const logged = chatEvents(event);
+      // A revoke whose own write failed holds in memory alone: a copy still says it was made.
+      if (event?.kind === 'revoked') pairCopies.changed();
       if (event?.kind === 'revoked') onDeviceRevoked?.(event.device, { deviceUnwritten: event.unwritten === true });
       deviceEvent(stepUp, event)?.catch(err => console.error(`stop: a device's passkey could not be removed (${err?.code ?? err?.name ?? 'error'})`));
       return logged;
@@ -1385,6 +1396,8 @@ if (chatSettings.on && socketsReady) {
   // Both files are read: what the start may conclude from them, and from how many
   // passkeys count. Until this line the guard is closed, and so are both stores.
   await pairGuard.judge({ [DEVICES_FILE]: chatDevices.fileState(), [PASSKEYS_FILE]: { ...stepUp.fileState(), count: passkeys.count } });
+  // The pair as this start found it, if the newest copy is of another one (the first start with copies, an edit by hand).
+  pairCopies.changed();
   // What the admin socket may only ask for (lib/machine-asks.mjs, board 14c24c04): the
   // approver mark and a Shortcut code wait for Face ID on an approver device, and so do
   // a passkey once any device holds one and the last holder's off or revoke (boards
@@ -2233,7 +2246,7 @@ switchWatch.start()
 // The proactive check (lib/proactive.mjs; docs/design/2026-11-18-proactive-check.md):
 // every 5 minutes, no model and no network, over the board file, the crons and usage
 // panels, the heal ledger and the Shortcut keys. A new hit wakes the lead with one event
-// (lib/events.mjs, `proactive`); hits found from 22:00 to 07:00 wait for 07:00. Off
+// (lib/events.mjs, `proactive`); hits found from 23:00 to 07:00 wait for 07:00. Off
 // unless config's `proactive.enabled` is true, and with the chat off no pass runs (no
 // events path, no paired device: proactiveStart); the kill file `proactive-off` beside
 // the sockets stops every pass with no restart. The board is read from its file, never

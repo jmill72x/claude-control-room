@@ -61,7 +61,7 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   module answers `made`; `held` (a cap),
   `off` (the kill switch) and a refused store write take nothing and count nothing, so the
   next pass offers the hits again. "Sent" means handed to the events path, not read.
-- **Quiet hours, 22:00 to 07:00 local.** A hit found then is held; at 07:00 (a timer for the
+- **Quiet hours, 23:00 to 07:00 local.** A hit found then is held; at 07:00 (a timer for the
   moment, as well as the pass) every held hit still current goes in one event with anything
   new. One that cleared overnight is dropped.
 - **Heads up and its GET.** `GET /api/proactive` (read-only) answers the view: status, when
@@ -84,7 +84,7 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
 - **Switches.** Config's `"proactive": { "enabled": true }` (read at start); absent is
   `unset`, off. The file `~/.local/state/jarvis-os/proactive-off` stops every pass with no
   restart, as does the all-stop `autonomy-off` ("Bundles", below). With the chat off no pass runs (there is no events path and no paired device).
-  The start line reads `proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events
+  The start line reads `proactive: on, every 5 min, quiet 23:00-07:00 held to 07:00; events
   on`, `proactive: on in config, but no passes run: the chat is off, …` or `proactive:
   unset|off`. A sent batch logs `proactive: N heads-ups to the lead's event (made)`; an
   unsent one `proactive: N heads-ups not sent (held|off|…); offered again each pass`, and
@@ -262,7 +262,7 @@ decides what to run.
   one extra pass at that time (`createSoonPass`, unref'd, the earliest only). Quiet hours
   are unchanged. Not seen: a C&P given in Discord until its merge lands (the branch move
   covers it), and repos not in `toPush.repos`.
-- **Not from 22:00 to 07:00**, and none held for the morning: the 07:00 pass decides
+- **Not from 23:00 to 07:00**, and none held for the morning: the 07:00 pass decides
   afresh. `"quietHours": false` lets it go at night too. `events.idle` checks the hours
   again itself (`quiet`), unless its caller passes `nights: true`, which the check does
   only with that switch.
@@ -275,7 +275,7 @@ decides what to run.
   `~/.local/state/jarvis-os/idle-off` stops the wake-ups at the next pass with no restart
   (the rest of the check runs on); `proactive-off` stops everything, and so does the
   all-stop `autonomy-off` ("Bundles", below), which reads as both. The start line ends
-  `; idle wake-up on (not 22:00-07:00; below 2 builds, up to 4 by the session's pace, reviews by <keys> are no builds)`,
+  `; idle wake-up on (not 23:00-07:00; below 2 builds, up to 4 by the session's pace, reviews by <keys> are no builds)`,
   `on (nights too; ...)` or `off`; with no `roster.reviewers` it says so in place of the
   keys (`no roster.reviewers in config: every roster agent's run but the lead's is a
   build`), since a review then counts as a build.

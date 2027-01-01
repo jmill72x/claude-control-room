@@ -340,7 +340,8 @@ test('quiet hours hold events that are not failures until 07:00; failures go at 
   assert.equal(isQuiet(night), true);
   assert.equal(isQuiet(new Date(2026, 10, 12, 6, 59).getTime()), true);
   assert.equal(isQuiet(new Date(2026, 10, 12, 7, 0).getTime()), false);
-  assert.equal(isQuiet(new Date(2026, 10, 11, 21, 59).getTime()), false);
+  assert.equal(isQuiet(new Date(2026, 10, 11, 22, 59).getTime()), false);
+  assert.equal(isQuiet(new Date(2026, 10, 11, 23, 0).getTime()), true);
   const env = await setup({ clockAt: night, sources: new Map([['nas-drop', { title: 'NAS drop', failure: false }]]) });
   try {
     assert.deepEqual(await env.events.post({ source: 'nas-drop', count: 2 }), { status: 'quiet' });

@@ -100,7 +100,7 @@
   .o-stand-foot { padding: 6px 24px max(6px, env(safe-area-inset-bottom, 0px)); font-size: 14px; }
 }
 
-/* The night, 10 PM to 7 AM with no card up: the clock and the one count, dim on black in light and
+/* The night, 11 PM to 7 AM with no card up: the clock and the one count, dim on black in light and
    dark alike. The page behind goes black too, or a phone on its side has bright edges. */
 :root:has(.o-stand-dim), :root:has(.o-stand-dim) body, .o-stand.o-stand-dim { background: #000000; }
 .o-stand.o-stand-dim { --c-rule: transparent; color: #8E97A8; }

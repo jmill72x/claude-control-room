@@ -18,7 +18,7 @@ const roster = { agents: [{ key: 'lead', name: LEAD }], tagOwners: {} };
 const item = (n, extra = {}) => ({ id: ID(n), lane: 'idea', priority: 'P2', tag: 'Home', title: `Invented ${n}`, text: 'x', ...extra });
 const ask = (extra = {}) => ({ kind: 'decide', what: 'Water the ferns?', ...extra });
 const ownCard = (extra = {}) => ({ who: LEAD, run: null, tool: 'Bash', since: NOW - 12 * MIN, cardSince: NOW - 12 * MIN + 400, row: null, chat: true, ...extra });
-const night = (extra = {}) => ({ reminders: 'hold', from: at(22), until: at(7, 0, 15), ...extra });
+const night = (extra = {}) => ({ reminders: 'hold', from: at(23), until: at(7, 0, 15), ...extra });
 const heading = (extra = {}) => ({ endsAt: at(23, 50), pct: 40, low: 90, high: 90, fullFrom: null, fullBy: null, stopFrom: null, stopBy: null, ...extra });
 const builds = (extra = {}) => ({ hold: null, limits: { session: 40, week: 20, sessionBar: 75, weekBar: 90 }, heading: null, night: night(), ...extra });
 
@@ -75,10 +75,10 @@ test('nothing found and everything read is no line, and no word anywhere says th
 test('his OK: who waits, how long, and what the night does to the reminders', () => {
   const v = view({ payload: { approvalWaits: [ownCard()] } });
   assert.equal(v.line, `Before bed: ${LEAD} is waiting on your OK.`);
-  assert.deepEqual(row(v, 'card'), { key: 'card', line: `${LEAD} is waiting on your OK`, text: `${LEAD} is waiting on your OK (Bash) 12 min.`, sub: 'After 10 PM, no reminder comes until 7 AM.', to: { place: 'card' } });
+  assert.deepEqual(row(v, 'card'), { key: 'card', line: `${LEAD} is waiting on your OK`, text: `${LEAD} is waiting on your OK (Bash) 12 min.`, sub: 'After 11 PM, no reminder comes until 7 AM.', to: { place: 'card' } });
   const sub = (n, now = NOW) => row(view({ now, payload: { approvalWaits: [ownCard()] }, answer: { generatedAt: now, builds: builds({ night: night(n) }) } }), 'card').sub;
   assert.equal(sub({}, at(23)), 'No reminder comes until 7 AM.');
-  assert.equal(sub({ reminders: 'awake' }), 'After 10 PM, reminders come only while you use JarvisOS, until 7 AM.');
+  assert.equal(sub({ reminders: 'awake' }), 'After 11 PM, reminders come only while you use JarvisOS, until 7 AM.');
   assert.equal(sub({ reminders: 'awake' }, at(1, 0, 15)), 'Reminders come only while you use JarvisOS, until 7 AM.');
   for (const n of [{ reminders: 'always' }, { reminders: undefined }, { from: null }, { until: at(20) }]) assert.equal(sub(n), null, JSON.stringify(n));
 });

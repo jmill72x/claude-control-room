@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   quickTimes, dayTime, lastAt, boxValue, pickedAt, pickProblem, isNight, cleanReminders, canRemind, reminderOf, dueReminders, goesTo, NO_DEVICE, NO_REMINDERS,
-  itemOfRef, createReminderDesk, answersEnding, HOLD_MS, MAX_DAYS
+  itemOfRef, createReminderDesk, answersEnding, HOLD_MS, MAX_DAYS, NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR
 } from '../src/lib/orbit/reminders.js';
 import { waitingCards, waitingView } from '../src/lib/orbit/waiting.js';
 import { splitAway } from '../src/lib/orbit/put-off.js';
@@ -50,8 +50,11 @@ test('a picked time: the box and back, not in the past, 30 days at most, and not
   assert.equal(dayTime(lastAt(now)), 'Thu, Jan 21, 2:20 PM');
 });
 
-test('a night time is one a Sleep Focus is likely on', () => {
-  assert.deepEqual([21, 22, 23, 0, 3, 6, 7, 12].map(h => isNight(on(h))), [false, true, true, true, true, true, false, false]);
+test('a night time is one a Sleep Focus is likely on, and the page\'s night is the server\'s', async () => {
+  assert.deepEqual([21, 22, 23, 0, 3, 6, 7, 12].map(h => isNight(on(h))), [false, false, true, true, true, true, false, false]);
+  const server = await import('../../server/lib/night.mjs');
+  assert.deepEqual([NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR], [server.NIGHT_FROM_HOUR, server.NIGHT_UNTIL_HOUR]);
+  for (let m = 0; m < 24 * 60; m++) assert.equal(isNight(on(0, m)), server.isNight(on(0, m)), dayTime(on(0, m)));
 });
 
 // ---- what the server says, and the desk ----

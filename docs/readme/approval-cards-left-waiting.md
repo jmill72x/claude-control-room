@@ -25,7 +25,7 @@ his subagents'.
   or a restart it didn't come back from), the words are "Answer it in the terminal at
   the Mac mini." (boards ee0bd552, 383b8656). Then every 30 minutes, six at most (10, 40, 70, 100, 130 and 160
   minutes), never two pushes within 10 minutes whatever the number of cards (one push
-  covers every card due). Quiet hours are the events module's, 22:00-07:00 local: a
+  covers every card due). Quiet hours are the events module's, 23:00-07:00 local: a
   reminder due then waits, said once in the log, and the first pass from 07:00 sends it if
   the card still waits, unless config's `approvalReminders.night` says otherwise (next
   item). A push that reached no device is tried again 5 minutes later and

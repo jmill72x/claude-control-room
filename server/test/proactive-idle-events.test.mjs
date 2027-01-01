@@ -189,11 +189,11 @@ test('the spacing holds across a restart: it is kept in the ledger file', async 
   assert.equal((await again.idle(FIELDS)).status, 'made');
 });
 
-test('quiet hours are checked here too: "quiet" from 22:00 to 07:00 unless the caller allows nights (Ultron\'s L5, 11-19)', async t => {
-  const s = await setup(t, { clockAt: at(18, 21, 59) });
+test('quiet hours are checked here too: "quiet" from 23:00 to 07:00 unless the caller allows nights (Ultron\'s L5, 11-19)', async t => {
+  const s = await setup(t, { clockAt: at(18, 22, 59) });
   assert.equal((await s.events.idle(FIELDS, { nights: true })).status, 'made', 'allowed nights change nothing by day');
   s.events.ledger.made = [];
-  s.clock.t = at(18, 22);
+  s.clock.t = at(18, 23);
   for (const opts of [undefined, {}, { nights: false }, { nights: 'yes' }, { nights: 1 }]) {
     assert.deepEqual(await s.events.idle(FIELDS, opts), { status: 'quiet' }, JSON.stringify(opts));
   }
@@ -342,7 +342,7 @@ test('idlePartial: the kill switch says off, quiet hours say quiet unless nights
   await writeFile(s.killSwitchPath, '');
   assert.deepEqual(await s.events.idlePartial({ since: at(18, 8) }), { status: 'off' });
   await rm(s.killSwitchPath);
-  s.clock.t = at(18, 22);
+  s.clock.t = at(18, 23);
   for (const opts of [undefined, {}, { nights: false }, { nights: 'yes' }]) assert.deepEqual(await s.events.idlePartial({ since: at(18, 20) }, opts), { status: 'quiet' }, JSON.stringify(opts));
   assert.equal(s.eventsOf().length, 0);
   assert.deepEqual(s.events.ledger.made, []);

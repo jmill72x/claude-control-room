@@ -16,7 +16,7 @@ as with it off.**
 - **The wait ends early**, and the others are told at once, when the device in use is put away (its page says so as it goes), when
   its marks stop, when the push to it fails or finds no room, when it is revoked, and when the switch goes off. A waiting device
   that is picked up is told then. An answered card tells nobody more.
-- **Nothing waits in quiet hours** (22:00 to 07:00), and nothing waits that can't be noted in `server/data/owed-pushes.json` first
+- **Nothing waits in quiet hours** (23:00 to 07:00), and nothing waits that can't be noted in `server/data/owed-pushes.json` first
   (0600, gitignored; ids of devices and one time). A server that stops in that minute sends what it owed as it starts.
 - **Under the row** the page says who is in hand now and who would wait. With this switch off the
   marks still go while **Tell me a card is coming** is on, and count for that alone; with both off the page asks once in ten minutes.

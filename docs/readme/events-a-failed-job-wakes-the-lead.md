@@ -111,7 +111,7 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   (rolling; the proactive check's heads-ups have their own 8 a day outside the 30, and the Pi its
   own 3 an hour and 8 a day, so they never push out a failure); past that the candidates are held and counted, and once the source is under
   its caps again one "held back" line goes, which counts toward no cap and starts no other
-  summary. Quiet hours (22:00 to 07:00) hold events that are not failures until 07:00, at
+  summary. Quiet hours (23:00 to 07:00) hold events that are not failures until 07:00, at
   most 100 of them; past that they are only counted and join the held-back summary at 07:00.
   A limit warning is not a failure, so it is held overnight, and at 07:00 it goes only if
   it is still true: one whose limit has since reset or moved on to its next step (its key

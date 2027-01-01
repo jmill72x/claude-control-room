@@ -132,7 +132,7 @@ once, whether or not a pass has run since.
 - **With the chat off no pass runs.** The server makes the events path and the paired
   devices only with the chat on, so there would be nobody to tell and no page that could
   read the hits; the start line says `proactive: on in config, but no passes run: …`.
-- **Quiet hours 22:00 to 07:00 local** (the events' own constants): a hit found then is held.
+- **Quiet hours 22:00 (23:00 since 2026-12-31) to 07:00 local** (the events' own constants): a hit found then is held.
   At 07:00 (a timer set for the moment, as well as the 5-minute pass), every held hit that is
   still current goes in one event with anything new. A held hit that cleared overnight is
   dropped. The items are marked `immediate`, so the events module never holds them again.

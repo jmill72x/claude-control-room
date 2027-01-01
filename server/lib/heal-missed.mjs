@@ -10,8 +10,9 @@
 //      proof that it has not run since. A job launchd can't be read for gets no card.
 //   3. Propose. A card in Needs you: "Run it now" for a target whose actions list
 //      `rerun-job`, "Ack until its next run" for one that lists `ack-until-next-run`,
-//      and "Not now". It is pushed once (counted, never named), except between 22:00
-//      and 07:00, when it waits for the morning. It expires 2 hours after its push.
+//      and "Not now". It is pushed once (counted, never named), except between 23:00
+//      and 07:00, when it waits for the morning. It expires 2 hours after its push, or at
+//      09:00 when those 2 hours end between 23:00 and 09:00 (`cardUntil`).
 //      A run of the job in the meantime (the counter rose) closes it as cleared.
 //   4. Act, on a tap only (lib/heal-routes.mjs checks the device). Run it now re-reads
 //      launchd (the counter must not have moved, and the job must not be running),
@@ -33,8 +34,9 @@ import { NTFY } from './ntfy-note.mjs';
 import { parseLaunchctlPrint, failedSince, LAUNCHD_LABEL } from './health.mjs';
 import {
   CATALOG, loadCatalog, toolsFor, capStop, targetName, CLOSING, CLASS_WORDS, WHY_WORDS, t2ActsToday,
-  PROPOSAL_MS, QUIET_FROM_HOUR, QUIET_UNTIL_HOUR, PER_TARGET_DAY, PER_DAY
+  PROPOSAL_MS, PER_TARGET_DAY, PER_DAY
 } from './heal.mjs';
+import { isNight, NIGHT_FROM_HOUR } from './night.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -70,10 +72,21 @@ export function localTime(s) {
   return t.getTime();
 }
 
-// Between 22:00 and 07:00 by the server's clock, a card waits without a push.
-export function inQuietHours(ms) {
-  const h = new Date(ms).getHours();
-  return h >= QUIET_FROM_HOUR || h < QUIET_UNTIL_HOUR;
+// At night (lib/night.mjs: 23:00 to 07:00 by the server's clock), a card waits without a push.
+export const inQuietHours = ms => isNight(ms);
+
+// Until when a card pushed at `pushedAt` stands: 2 hours, except that one whose 2 hours end between 23:00
+// and 09:00 stands until 09:00, two hours into the day, as one pushed at 07:00 does. It is offered once
+// for each missed run, so one pushed late in the evening was gone before anybody was up to see it
+// (Ultron's 12-31 low). Worked out from the push alone, which the ledger keeps, so a restart in the night
+// gives the same time; and by the wall clock, so a night with a clock change ends at 09:00 too.
+export const CARD_UNTIL_HOUR = 9;
+export function cardUntil(pushedAt) {
+  const end = pushedAt + PROPOSAL_MS;
+  const d = new Date(end);
+  const h = d.getHours();
+  if (h >= CARD_UNTIL_HOUR && h < NIGHT_FROM_HOUR) return end;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + (h >= NIGHT_FROM_HOUR ? 1 : 0), CARD_UNTIL_HOUR).getTime();
 }
 
 // The instances a missed-runs report holds: [{ label, missedAt, why, count }], one per
@@ -265,7 +278,7 @@ export function createMissedRunLoops({
     scanning: () => scanning,
 
     // One crons pass (every minute). Makes the cards the last scan found, closes those
-    // whose job has run since or whose 2 hours are up, pushes new ones (not at night),
+    // whose job has run since or whose time is up (cardUntil), pushes new ones (not at night),
     // and checks the runs a tap started. Nothing is read while heals are off.
     async pass(crons) {
       const at = now();
@@ -310,7 +323,7 @@ export function createMissedRunLoops({
         // A tap may have taken the card while launchd was read (M1).
         if (p.state !== 'waiting' || !proposals.has(p.id)) continue;
         if (r && r.runs !== p.runs) { await closeProposal(p, 'cleared', 'ran-since', at); continue; }
-        if (p.announcedAt !== null && at - p.announcedAt >= PROPOSAL_MS) { await closeProposal(p, 'expired', 'no-tap', at); continue; }
+        if (p.announcedAt !== null && at >= cardUntil(p.announcedAt)) { await closeProposal(p, 'expired', 'no-tap', at); continue; }
         if (p.announcedAt === null && !inQuietHours(at)) announce.push(p);
       }
       // The mark first, so a restart doesn't push the same card again; then one push.
@@ -457,7 +470,7 @@ export function createMissedRunLoops({
           actions: [...p.offered],
           state: p.state,
           proposedAt: p.detectedAt,
-          expiresAt: p.announcedAt === null ? null : p.announcedAt + PROPOSAL_MS,
+          expiresAt: p.announcedAt === null ? null : cardUntil(p.announcedAt),
           nextRunAt: Number.isFinite(lastCrons.get(p.label)?.nextRunAt) ? lastCrons.get(p.label).nextRunAt : null,
           canAct: live && p.state === 'waiting',
           blocked
