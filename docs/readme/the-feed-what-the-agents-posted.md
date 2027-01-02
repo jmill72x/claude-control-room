@@ -56,7 +56,7 @@ have no `discord` field and read as they always did.
   The answer holds about 1 MB of text and titles at most: the pins always, then posts
   newest first until that runs out (`dropped` counts the rest, and the tab says so). A
   read already on its way is shared, and reads within 5 s share one answer. No timer: it
-  reads when the tab asks.
+  reads when the tab asks, and anew for an alert ([a tap opens its post](a-tap-opens-the-post.md)).
 - **`GET /api/feed`** (`server/lib/feed-routes.mjs`) answers `{status, posts, pinned:
   {brief, digest}, agents: [{key, count, latestAt}], skipped, unreadable, dropped}`,
   `no-store`.

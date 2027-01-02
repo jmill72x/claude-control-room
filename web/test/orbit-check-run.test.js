@@ -299,6 +299,18 @@ test('Done works while the result is on its way, and what is kept says whether i
   }
 });
 
+test('a new start that is refused leaves the last result on its way: a new build still waits for it', async () => {
+  let answer, unsent = null;
+  const w = world({ report: () => new Promise(yes => { answer = yes; }) });
+  w.page.blocked = () => unsent;
+  await to(w, 'type'); w.run.stop(); await settle(); w.run.close();
+  unsent = 'Something is not sent.';
+  w.run.start(); await settle();
+  assert.deepEqual([phase(w), w.run.get().refused, w.run.get().reporting], ['idle', unsent, true]);
+  answer(true); await settle();
+  assert.deepEqual([w.run.get().reporting, w.last.told], [false, true]);
+});
+
 test("an older result that comes in late is not kept over a newer one's", async () => {
   const answers = [];
   const w = world({ report: () => new Promise(yes => { answers.push(yes); }) });

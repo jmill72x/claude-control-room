@@ -510,6 +510,7 @@ test('sends are bounded: at most N in flight, a queue of at most M, and one past
     await t.env.store.openPermission({ requestId: 'aaaaa', tool: 'Bash', description: 'x', inputPreview: '' });
     for (let i = 0; i < 20 && gates.length === 0; i++) await new Promise(r => setImmediate(r));
     assert.equal(inFlight, 1, 'one in flight');
+    assert.equal(t.svc.sendingNow(), true);
     const dropped = t.logs.filter(l => /pushes are waiting; a approval push to \S+ was dropped/.test(l));
     assert.equal(dropped.length, 1, 'one in flight, two waiting, the fourth dropped');
     while (done < 3) {
@@ -519,6 +520,7 @@ test('sends are bounded: at most N in flight, a queue of at most M, and one past
     await t.svc.idle();
     assert.equal(done, 3);
     assert.equal(most, 1, 'never two at once');
+    assert.equal(t.svc.sendingNow(), false, 'all of them went');
   } finally { await t.close(); }
 });
 
@@ -1122,8 +1124,14 @@ test('M5: alertCopy goes to every device, looking or not, urgent unless low or m
       assert.equal(got[0].headers.TTL, String(ALERT_TTL_S));
     }
     assert.ok(t.logs.includes("push: an alert's device copy went to 2 of 2 devices"));
+    // The post it was kept as, by its id alone; a project's alert the same way, and neither says it in the log.
+    const post = '0123456789abcdef', lines = t.logs.length;
+    await t.svc.alertCopy(NTFY.services, { post });
+    await t.svc.projectAlert({ title: 'Builder: A title', feed: true, severity: 'warning', tag: `jos-project-${post}`, post: `${post}-1` });
+    assert.deepEqual(t.opened(pad).slice(-2).map(p => p.notification.navigate), [`/#feed/post/${post}`, `/#feed/post/${post}-1`]);
+    assert.ok(!t.logs.slice(lines).some(l => l.includes(post)));
     await t.svc.alertCopy(NTFY.jobs);
-    assert.equal(t.opened(phone)[1].headers.Urgency, 'high', 'default is urgent');
+    assert.equal(t.opened(phone).at(-1).headers.Urgency, 'high', 'default is urgent');
     for (const priority of ['low', 'min']) {
       await t.svc.alertCopy(NTFY.jobs, { priority });
       assert.equal(t.opened(phone).at(-1).headers.Urgency, 'normal', priority);

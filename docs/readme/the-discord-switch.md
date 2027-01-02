@@ -22,7 +22,7 @@ feed log (the Feed tab) and sends nothing to Discord.
   alert that goes through `sendAlert` also goes to the paired devices, after the Discord
   half: ntfy's fixed words for its title (`Job failure: details are in JarvisOS.`),
   titled `JarvisOS`, urgent unless its ntfy priority is low or min, no Topic, kept 6 h for
-  a phone that is away, a tap opening the Feed tab. Never the alert's own text. It counts
+  a phone that is away, a tap opening the Feed tab [at its post](a-tap-opens-the-post.md). Never the alert's own text. It counts
   as delivered only when a push service took it for at least one device; a 429 or other
   refusal, a push still going after 15 s, push off or no device paired are not, and a
   kept post is never a sent one. So with ntfy down and the leg not delivered, the

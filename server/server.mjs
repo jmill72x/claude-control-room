@@ -88,6 +88,7 @@ import { tellApprovalsMode } from './lib/approvals-mode-note.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid, readCountedDevices } from './lib/chat-push.mjs';
+import { readPiPackConfig, startPiPack, PI_PACK_SOCKET } from './lib/pi-pack.mjs';
 import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, REPUSH_KINDS, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES } from './lib/repush.mjs';
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
@@ -197,6 +198,7 @@ import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
 import { createProjectAlerts } from './lib/project-alerts.mjs';
+import { createPostFinder } from './lib/feed-post.mjs';
 import { createLocalAlerts, KILL_FILE as LOCAL_ALERTS_KILL_FILE } from './lib/local-alerts.mjs';
 import { readBoardArchiveConfig, createArchiveSweeper } from './lib/board-archive.mjs';
 
@@ -845,8 +847,11 @@ let localAlertPush = null;
 // push is made; until then, and with push off, the leg delivers nothing). Guarded by a
 // source test (test/alert-devices.test.mjs).
 let alertCopyPush = null;
+// Which post of the Feed an alert is about, for both kinds that open it (lib/feed-post.mjs).
+let postReader = null;
+const findPost = createPostFinder({ feed: () => postReader });
 const discordFeedsOff = discordSwitch(DISCORD_SWITCH_PATH);
-setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush }), switchedOff: discordFeedsOff });
+setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush, findPost }), switchedOff: discordFeedsOff });
 console.log(`discord: the switch (${DISCORD_SWITCH_NAME}) reads ${discordFeedsOff() ? 'on: Discord is switched off for the feeds and alerts, and alerts go to the paired devices in its place' : 'off: alerts post to Discord'}`);
 // The switch as the watch (below) last saw it, `{ on, since }`, for /api/dashboard's
 // `discordSwitch` (the page's "Discord is off for the feeds since …" banner; board bd50bcd2): null
@@ -891,7 +896,7 @@ const onLocalAlertClear = value => { reached.cleared(value.key); return localAle
 // socket's handler only, for the roster's agents but the lead. Limits of its own; the local
 // alerts' kill file stops it too. Guarded by a source test (test/project-alerts.test.mjs).
 let projectAlertPush = null;
-const projectAlerts = createProjectAlerts({ push: () => projectAlertPush, killed: localAlertsKilled });
+const projectAlerts = createProjectAlerts({ push: () => projectAlertPush, killed: localAlertsKilled, findPost });
 const onProjectAlert = value => reached.project(value, () => projectAlerts.post(value));
 // The ingest is served on its own socket (below); the TCP port refuses every ingest
 // post (routes.mjs). Config's old `ingest` key chose the TCP route's transition, gone
@@ -1030,6 +1035,7 @@ let chat = null;
 // config's `chat.shortcuts` is true. Null otherwise, and /api/shortcut/* is a 404.
 let shortcuts = null;
 let chatDevicesForFeed = null; // the Feed's reads take the chat's device cookie
+let piPackFrom = null;          // what the pack for the Pi is made of: the paired devices and the push key
 const RETIRE_PASS_MS = 5 * 60e3;
 const retireReads = {};        // what "Discord: what is left" reads of the chat's parts, set with them
 let chatStoreForFind = null;   // and Find reads the chat's messages
@@ -1568,7 +1574,9 @@ if (chatSettings.on && socketsReady) {
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.
   const { vapid, problems: pushProblems } = await loadVapid({ config });
   for (const problem of pushProblems) console.error(`push: ${problem}`);
-  if (vapid) console.log('push: notifications on');
+  // The public key, whole: every device's page gets it (GET /api/push/key), and the Pi is given it once, by hand.
+  if (vapid) console.log(`push: notifications on, public key ${vapid.publicKey}`);
+  piPackFrom = { devices: chatDevices, vapid };
   // The device that counts as reaching the owner: his phone's id alone, never the iPad's, which
   // at home would hold back the phone's ntfy (config's `push.countedDevices`). "1 of 2" is right.
   // Beside config's, the iPhone counted from its own page (lib/backup-routes.mjs).
@@ -1820,7 +1828,8 @@ if (chatSettings.on && socketsReady) {
   // approval card or a prompt open (the chat's cards and the waits both), what the page still
   // sends, the lead's channel and whether it took the notice, a restart of loop 3 under way,
   // and whether launchd started this process as its own job, since only launchd brings it
-  // back. `busy`: a file write of this process in flight, as far as Node says. The ledger is
+  // back. `busy`: a file write of this process in flight, as far as Node says, or a notification
+  // that has not reached the push service yet; either gets two seconds. The ledger is
   // data/drill.json; the marker is beside the sockets. Guarded by a source test
   // (test/drill-gate.test.mjs): the drill gets what the first import found, and the routes
   // the chat's own Face ID and devices. Its optional test notification is the device check's
@@ -1841,7 +1850,7 @@ if (chatSettings.on && socketsReady) {
     update: () => restartLoop.landed(),
     lookUpdate: () => restartLoop.lookLanded(),
     launchd: () => process.ppid === 1 && drillOwnLabel !== null && process.env.XPC_SERVICE_NAME === drillOwnLabel,
-    busy: () => process.getActiveResourcesInfo().some(name => name === 'FSReqCallback' || name === 'FSReqPromise')
+    busy: () => push.sendingNow() || process.getActiveResourcesInfo().some(name => name === 'FSReqCallback' || name === 'FSReqPromise')
   };
   const drill = createDrill({ store: drillFile, markerPath: drillMarkerPath(), gate: drillGate, startedAt: STARTED_AT, checks: drillChecks, tell: fields => events.drill(fields), feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), push: id => push.checkPush(id, 'drill') });
   const drillsKept = await drill.load();
@@ -2001,6 +2010,12 @@ if (chatSettings.on && socketsReady) {
       .catch(err => console.error(`events: the event socket did not start (${err?.code ?? err?.message ?? err})`));
   }
 }
+// The pack for the Pi (lib/pi-pack.mjs; docs/readme/a-pack-for-the-pi.md): finished messages it can send to the
+// owner's iPhone while this Mac is off. Only with config's `piPack.enabled` true is there a socket for it, one of its
+// own; the TCP port has no route to it. Guarded by a source test (test/pi-pack.test.mjs).
+const piPackSettings = readPiPackConfig(config);
+for (const problem of piPackSettings.problems) console.error(`config: ${problem}`);
+await startPiPack({ on: piPackSettings.on, from: piPackFrom, path: join(stateDir, PI_PACK_SOCKET), feed: message => sendFeedAlertOnce({ title: 'JarvisOS', message, logKey: 'pi-pack' }) });
 // Read aloud did not start (no `chat.speech`, the chat off, or a problem above): the
 // audio an earlier run cached goes, so turning it off leaves none of the lead's replies
 // behind as speech (lib/chat-speech-config.mjs; only the cache's own files).
@@ -2017,6 +2032,7 @@ for (const problem of feedSettings.problems) console.error(`config: ${problem}`)
 // The same reader serves the Discord switch's feed check (below), so the two share its
 // file cache and its 5 s spacing.
 const feedReader = createFeedReader({ dir: feedSettings.dir, agents: roster.agents.map(a => a.key), lead: roster.agents[0]?.key ?? null });
+postReader = feedReader;
 const feedRoutes = createFeedRoutes({
   feed: feedReader,
   devices: chatDevicesForFeed,

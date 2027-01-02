@@ -21,7 +21,7 @@ const ID = '0123456789abcdef';
 const plan = { id: ID, darkAt: T0 + MIN, until: T0 + MIN + 8 * MIN, by: 'Kitchen iPhone' };
 const local = { id: ID, darkAt: plan.darkAt, until: plan.until };
 const idle = (x = {}) => ({ darkMs: 8 * MIN, noticeMs: MIN, maxMs: 10 * MIN, holds: [], notReady: [], runs: 2, plan: null, off: null, last: null, approver: true, passkey: true, ...x });
-const last = (x = {}) => ({ id: ID, day: '12-27', darkAt: plan.darkAt, until: plan.until, backAt: plan.until + 4000, gate: 'time', notReady: [], answers: { alert: null, jarvis: null, prompt: null }, tail: null, open: true, told: false, result: drillResult({ darkAt: plan.darkAt, answers: x.answers ?? {}, notReady: x.notReady ?? [], tail: x.tail?.a ?? null }), ...x });
+const last = (x = {}) => ({ id: ID, day: '12-27', darkAt: plan.darkAt, until: plan.until, backAt: plan.until + 4000, gate: 'time', notReady: [], answers: { alert: null, jarvis: null, prompt: null }, tail: null, open: true, told: false, short: false, result: drillResult({ darkAt: plan.darkAt, darkFor: 8 * MIN, answers: x.answers ?? {}, notReady: x.notReady ?? [], tail: x.tail?.a ?? null }), ...x });
 
 test('before a drill: what is not ready comes first, then the three things to do, then the button', () => {
   const v = drillSection(idle({ notReady: ['backup', 'discord'] }));
@@ -144,6 +144,7 @@ test('afterwards: three questions, each open until he taps; a skipped one is sai
   assert.deepEqual(drillAsk(last({ answers: { alert: 'yes', jarvis: 'yes', prompt: 'yes' }, tail: { askedAt: T0, sent: 'failed', a: null } })).tail, { state: 'asked', words: TAIL_FAILED, a: null });
   assert.equal(drillAsk(last({ answers: { alert: 'yes', jarvis: 'yes', prompt: 'yes' }, tail: { askedAt: T0, sent: 'sent', a: 'no' } })).tail.a, 'no');
   assert.equal(drillAsk(last({ notReady: ['discord'] })).practice, "A practice run: something was not ready, so it can't count as passed.");
+  assert.equal(drillAsk(last({ short: true, notReady: ['discord'] })).practice, "It was cut short, so it can't count, whatever you answer.");
   // An answer that is no yes or no is no answer; a closed drill asks nothing.
   assert.deepEqual(drillAsk(last({ answers: { alert: 'YES', jarvis: true, prompt: 1 } })).rows.map(r => r.a), [null, null, null]);
   for (const l of [null, undefined, last({ open: false }), {}]) assert.equal(drillAsk(l), null);
@@ -168,6 +169,9 @@ test('the band on every tab: while one is planned, dark or late, and until the t
   assert.deepEqual([asks.phase, asks.id, asks.ask.rows.map(r => r.a)], ['questions', ID, ['yes', null, null]]);
   assert.equal(bar({ status: idle({ last: last({ answers: { alert: 'yes', jarvis: 'no', prompt: 'yes' } }) }), fresh: true }), null, 'all three answered: the section keeps the rest');
   assert.equal(bar({ status: idle({ approver: false, last: last() }), fresh: true }).may, false);
+  // A device with no Face ID set up here sees the questions and answers none, but may still call one off.
+  assert.equal(bar({ status: idle({ passkey: false, last: last() }), fresh: true }).may, false);
+  assert.equal(bar({ status: idle({ passkey: false, plan }), fresh: true }, T0 + 15e3).may, true);
   assert.ok(POLL_MS <= 5000, 'the return is seen within seconds');
 });
 
@@ -182,6 +186,7 @@ test('FireDrill.jsx and its store: one way to start, with Face ID for that start
   assert.match(code, /onClick=\{\(\) => startNow\(view\.knowing\)\}/, 'with what the page showed as not ready');
   assert.doesNotMatch(code, /\bfetch\(|localStorage|sessionStorage|<input|<textarea/, 'the component asks nothing itself and takes no free text');
   // What is not ready is drawn before the steps and the button.
+  assert.match(code, /<DrillQuestions ask=\{ask\} may=\{mayAnswer\(s\.status\)\} skin="sheet"/, 'who answers: a device with a passkey');
   const order = ['{view.notReady.length > 0 ?', '<p className="o-drill-line">{STEPS_HEAD}</p>', '{view.can &&'].map(s => code.indexOf(s));
   assert.ok(order.every(i => i > 0) && order[0] < order[1] && order[1] < order[2], order.join());
   // The three steps are on the screen before the tap, and while it is planned, dark, on both places.

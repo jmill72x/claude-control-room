@@ -233,7 +233,7 @@ test('that line holds the reload back, but is nothing unsent: the device check s
   holdReload('chat-choice-line', false);
   assert.equal(somethingUnsent('device-check'), false);
   // A reload goes by every hold, of either kind.
-  assert.match(src('orbit/buildWatch.js'), /const busy = holds\.size > 0 \|\| isTyping\(document\.activeElement\);/);
+  assert.match(src('orbit/buildWatch.js'), /const isBusy = \(\) => holds\.size > 0 \|\| isTyping\(document\.activeElement\);/);
 });
 
 test('a question about a step has the line that a tap only picks, under its buttons; any other has none', () => {

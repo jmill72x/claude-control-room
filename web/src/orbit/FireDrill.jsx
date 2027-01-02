@@ -1,6 +1,6 @@
 import { useTick } from '../hooks/useTick.js';
 import { askTail, callOff, clearError, loadDrill, sayAnswer, startNow, useFireDrill } from './useFireDrill.js';
-import { INTRO, NOT_READY_HEAD, STEPS, STEPS_HEAD, TAIL_ASK, drillAsk, drillBar, drillNow, drillPhase, drillSection, planOf } from '../lib/orbit/fire-drill.js';
+import { ANSWER_ELSEWHERE, INTRO, NOT_READY_HEAD, STEPS, STEPS_HEAD, TAIL_ASK, drillAsk, drillBar, drillNow, drillPhase, drillSection, mayAnswer, planOf } from '../lib/orbit/fire-drill.js';
 import { RUNBOOK_LABEL, RUNBOOK_URL } from '../lib/orbit/runbook.js';
 import './fire-drill.css';
 
@@ -54,7 +54,7 @@ function DrillQuestions({ ask, may, skin, busy, tail = true }) {
       {ask.line && <p className={k.sub}>{ask.line}</p>}
       {ask.practice && <p className="o-drill-line">{ask.practice}</p>}
       {may ? ask.rows.map(r => <YesNo key={r.id} ask={r.ask} a={r.a} skin={skin} busy={busy} onSay={a => sayAnswer(ask.id, r.id, a)} />)
-        : <p className="o-drill-line">Answer on a device that may approve.</p>}
+        : <p className="o-drill-line">{ANSWER_ELSEWHERE}</p>}
       {ask.soFar && <p className="o-drill-result" role="status">{ask.soFar}</p>}
       <p className={k.sub}>{ask.settles}</p>
       {tail && may && ask.tail && (
@@ -110,7 +110,7 @@ export function FireDrill({ now }) {
         </>
       )}
       {going && <div className="o-drill-box"><DrillNow view={going} id={plan?.id ?? null} may={may} skin="sheet" busy={s.busy} /></div>}
-      {ask && <div className="o-drill-box"><DrillQuestions ask={ask} may={may} skin="sheet" busy={s.busy} /></div>}
+      {ask && <div className="o-drill-box"><DrillQuestions ask={ask} may={mayAnswer(s.status)} skin="sheet" busy={s.busy} /></div>}
       {view && (
         <>
           {view.notReady.length > 0 ? (

@@ -1200,6 +1200,50 @@ test('M1 and L1 at the restart: unfit or moved in the 3 s means no restart, and 
   }
 });
 
+test('a tap that the checkout turns down: the lead hears it at once, once for a commit and a cause', async t => {
+  for (const when of ['at the tap', 'in the 3 s']) {
+    for (const why of ['dirty-tree', 'not-main', 'not-ancestor']) {
+      const env = await setup();
+      t.after(env.done);
+      env.head = H2;
+      await env.loop.pass();
+      const go = async () => {
+        if (when === 'at the tap') env.why = why;
+        const r = await env.loop.approve(env.card().id, RESTART, 'iPhone');
+        assert.equal(r.status, when === 'at the tap' ? 409 : 202);
+        env.why = why;
+        if (when !== 'at the tap') { env.clock.t += KICK_DELAY_MS; await env.runDue(); }
+        await settle();
+      };
+      const at = env.clock.t;
+      await go();
+      assert.deepEqual(env.programs, []);
+      assert.equal(env.told.length, 1, `${why} ${when}`);
+      const { ref, at: saidAt, ...line } = env.told[0];
+      assert.match(ref, /^[0-9a-f]{16}$/);
+      assert.ok(saidAt >= at);
+      assert.deepEqual({ ...line, ranThen: 0 }, { kind: 'off', tappedAt: at, from: START, to: H2, why, once: true, ranThen: 0 });
+      // Fit and then not, for the same commit: he knows.
+      env.why = null; env.clock.t += 61 * 60e3;
+      await env.loop.pass();
+      await go();
+      assert.equal(env.told.length, 1, 'said once');
+    }
+  }
+  // Another landing is no fault of the checkout, and neither is an open card.
+  for (const change of [e => { e.head = H3; }, e => { e.cardOpen = true; }, e => { e.why = 'not-pushed'; }]) {
+    const env = await setup();
+    t.after(env.done);
+    env.head = H2;
+    await env.loop.pass();
+    assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202);
+    change(env);
+    env.clock.t += KICK_DELAY_MS;
+    await env.runDue(); await settle();
+    assert.deepEqual([env.programs, env.told], [[], []]);
+  }
+});
+
 // (A kill switch turned on in the 3 s pushes nothing extra: "the kill switch between the
 // tap and the restart", above. The owner's own switch needs no word back.)
 test('ee8b767a: a not-restarted push that fails is logged, after the ledger line, and runs nothing', async t => {

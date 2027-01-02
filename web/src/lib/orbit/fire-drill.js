@@ -158,6 +158,10 @@ export function drillNow({ phase, plan, now }) {
   return null;
 }
 
+// Who may answer: an approver device that holds a passkey, as the server asks too (drill-routes.mjs).
+export const mayAnswer = status => status?.approver === true && status.passkey === true;
+export const ANSWER_ELSEWHERE = 'Answer on a device that may approve and has Face ID set up here, like the one that started it.';
+
 // The questions afterwards, from the server's `last` (open).
 export function drillAsk(last) {
   if (!last || last.open !== true) return null;
@@ -169,7 +173,7 @@ export function drillAsk(last) {
     id: last.id,
     title: 'JarvisOS is back. What reached you?',
     line: Number.isFinite(last.darkAt) && Number.isFinite(last.backAt) ? `It was dark from ${clockWords(last.darkAt)} to ${clockWords(last.backAt)}.` : null,
-    practice: Array.isArray(last.notReady) && last.notReady.length > 0 ? 'A practice run: something was not ready, so it can\'t count as passed.' : null,
+    practice: last.short === true ? 'It was cut short, so it can\'t count, whatever you answer.' : Array.isArray(last.notReady) && last.notReady.length > 0 ? 'A practice run: something was not ready, so it can\'t count as passed.' : null,
     rows, all,
     soFar: lastLine(last),
     settles: all ? SETTLES : 'Answer what you saw. A question you leave out counts as not answered, never as worked.',
@@ -190,7 +194,7 @@ export function drillBar({ status, fresh, local, now }) {
   if (phase === 'questions') {
     const ask = drillAsk(status.last);
     // Once all three are answered the band has done its work: the section keeps the rest.
-    return ask && !ask.all ? { phase, now: null, id: ask.id, ask, may: status.approver === true } : null;
+    return ask && !ask.all ? { phase, now: null, id: ask.id, ask, may: mayAnswer(status) } : null;
   }
   return null;
 }

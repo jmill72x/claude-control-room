@@ -299,7 +299,7 @@ export async function sendAlert({ topic, title, message, ntfyTitle = null, prior
   if (off) { try { isCovered = (typeof covered === 'function' ? covered({ discord: viaDiscord }) : covered) === true; } catch { isCovered = false; } }
   if (isCovered) log(`push: an alert's device copy was left out (${ntfyTitle ?? 'no title'}): the devices have it already, or it is no news`);
   if (off && !isCovered) {
-    try { viaDevices = typeof devices === 'function' ? await devices({ ntfyTitle, priority }) : NO_LEG; } catch { viaDevices = { ...NO_LEG, push: 'failed' }; }
+    try { viaDevices = typeof devices === 'function' ? await devices({ ntfyTitle, priority, ...(viaDiscord?.skipped === true ? { feed: feedOf(feed) } : {}) }) : NO_LEG; } catch { viaDevices = { ...NO_LEG, push: 'failed' }; }
     if (viaDevices === null || typeof viaDevices !== 'object') viaDevices = NO_LEG;
     if (typeof counter === 'function') { try { counter({ delivered: viaDevices.delivered === true, ntfy: viaNtfy?.sent === true, priority, key: logKey, name: ntfyTitle }); } catch { /* a count never fails an alert */ } }
   }

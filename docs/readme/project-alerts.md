@@ -44,7 +44,7 @@ sends its own ntfy unless `devices.reached` is 1 or more, so every doubt here an
 - **The push:** `<agent's name>: <title>`, then `Details are in the Feed tab in JarvisOS.` or
   `Its details are not all in the Feed. Ask Jarvis for the rest.` Urgent unless `info`, which at
   night makes [no sound](a-quiet-night.md); at any hour, kept 6 hours for a phone that is away. No Topic and a tag of its own, so no alert takes
-  another's place; a tap opens the Feed.
+  another's place; a tap opens the Feed, at [that very post](a-tap-opens-the-post.md) when `feed` is true.
 - **The kill file** is the local alerts': `local-alerts-off` stops both, checked on every post.
 - **Not kept or shown:** no strip, Needs you, ack, re-send or event, and nothing on disk. The
   log has the source, the severity, the word and the counts, never the title or the ref; what

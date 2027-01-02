@@ -1037,7 +1037,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         const ready = await prepareFile(file, kind);
         if (outBox.pairing() === pairing) setFiles(have => (have.length < MAX_FILES ? [...have, ready] : have));
       } catch (err) {
-        outBox.leftOut(`Couldn't read ${file.name}: ${err?.message ?? err}`, pairing);
+        outBox.alsoLeftOut(`Couldn't read ${file.name}: ${err?.message ?? err}`, pairing);
       } finally {
         outBox.adding(-1, pairing);
       }

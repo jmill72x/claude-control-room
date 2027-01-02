@@ -163,6 +163,7 @@ test('dark until the time is up, then the marker goes and the start goes on', as
   const r = holdDark(w.opts());
   assert.deepEqual({ held: r.held, id: r.id, from: r.from, until: r.until, ended: r.ended, removed: r.removed }, { held: true, id: ID, from: T0, until: T0 + DARK_MS, ended: 'time', removed: true });
   assert.equal(r.waited, DARK_MS - 1000, 'it had a second behind it when this process looked');
+  assert.equal(r.dark, DARK_MS, 'dark from the marker on, that second included');
   assert.equal(w.wall, T0 + DARK_MS);
   assert.equal(r.wokeAt, T0 + DARK_MS);
   assert.ok(w.sleeps.every(ms => ms > 0 && ms <= LOOK_MS), 'in looks of a second at most');
@@ -333,6 +334,7 @@ test('the marker removed, or changed for another, ends the dark within a look; o
   let w = world(path).during(30, () => { execFileSync('/bin/rm', [path]); });
   let r = holdDark(w.opts());
   assert.deepEqual([r.held, r.ended, r.waited], [true, 'gone', 30 * 1000]);
+  assert.ok(r.dark >= 30 * 1000 && r.dark < 32 * 1000, 'and that is all the dark there was');
   assert.match(w.logs[1], /is over \(the marker was removed\)/);
   await put(path, marker());
   w = world(path).during(10, () => { execFileSync('/bin/cp', ['/dev/null', path]); });
@@ -445,6 +447,7 @@ test('the drill gets what the first import found, the chat\'s own Face ID and de
   assert.match(server, /launchd: \(\) => process\.ppid === 1 && drillOwnLabel !== null && process\.env\.XPC_SERVICE_NAME === drillOwnLabel,/, 'only launchd\'s own job goes dark: nothing else would start it again');
   assert.match(server, /cards: \(\) => Math\.max\(chatStore\.openPermissions\(\)\.length, approvalWaitsNow\(Date\.now\(\)\)\.length\),/);
   assert.match(server, /sending: \(\) => openWrites\.count\(\),/);
+  assert.match(server, /busy: \(\) => push\.sendingNow\(\) \|\| process\.getActiveResourcesInfo\(\)/, 'nor while a notification is on its way out');
   assert.match(server, /delivered: seq => chatStore\.deliveredSeq >= seq,/);
   assert.equal([...server.matchAll(/\bdrill\.(\w+)\(/g)].map(m => m[1]).sort().join(), 'busy,busy,load,pass,results', 'server.mjs itself only loads it, lets it look, asks whether one is under way (for a timed update, and for a release) and reads the results (for "Discord: what is left")');
   // Ultron's M1: its return must never be the first start of a landed change.

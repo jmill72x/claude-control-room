@@ -29,7 +29,7 @@ When Jarvis's newest Chat message lists choices as (a), (b), (c), they are butto
 **Left**
 
 - **The line in Jarvis's orders** waits for Jeff: that he writes choices as (a), (b), (c), each on its own line, one question to a message. Without it the buttons come up only when he happens to write so. How often he does has not been counted.
-- **Build 51: the line being read can move 5 px** when 30 names come in above it. Its own page check found it in some runs of this build and of build 51 alone, with the same numbers, so it is older than this build. Not looked into.
+- **Build 51: the line being read can move 5 px** when 30 names come in above it. Its own page check found it in some runs of this build and of build 51 alone, with the same numbers, so it is older than this build. Found in the meantime: see [2027-01-01](2027-01-01-small-faults-before-the-drill.md).
 - **No row in Try it once:** the list is full until about 2027-01-23.
 
 **If this has to come out:** the row in Switches, at once and for every device. For good, the version before it; that one hands Jarvis an answer already stored as "About something that can't be told", which approves nothing.

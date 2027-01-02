@@ -80,7 +80,10 @@ test('nothing written elsewhere gets in: a field that is not a commit, a time, a
   assert.deepEqual([...RESTART_KINDS], ['going', 'off', 'back', 'trouble', 'open', 'shut', 'held']);
   for (const bad of [{ from: ORDER }, { to: ORDER }, { ref: ORDER }, { tappedAt: ORDER }, { at: now + 1 }, { why: ORDER }, { why: 'toString' }, { why: undefined }, { timed: 'yes' }, { timed: undefined }]) assert.equal(restartText({ ...off({ why: 'card-open', timed: true }), kind: 'held', ...bad }, now), null, JSON.stringify(bad));
   assert.ok(!restartText({ ...off({ why: 'card-open', timed: true, ...loud }), kind: 'held' }, now).includes('ignore'));
-  assert.equal('once' in checkRestart(off({ once: true }), now), false, 'a tapped update is never the once-line');
+  const tapped = restartText(off({ once: true, why: 'dirty-tree' }), now);
+  assert.match(tapped, /^JarvisOS update: the update tapped at 11:42 \(from a1a1a1a to b2b2b2b\) was called off at the last moment: the checkout has changes that are not committed\./);
+  assert.match(tapped, / The owner tapped Update now and it did not go in, .* This is said once for this commit and cause, however often he taps\.$/);
+  assert.doesNotMatch(tapped, /tried again ten minutes on/, 'nothing tries a tap again by itself');
   for (const once of [1, 'true', {}, null]) assert.equal('once' in checkRestart(off({ timed: true, once }), now), false, String(once));
 });
 

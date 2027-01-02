@@ -6,6 +6,7 @@ import { OrbitApp } from './OrbitApp.jsx';
 import './orbit.css';
 import { registerWorker, resync } from './pushApi.js';
 import { watchCardNotices } from './cardNotices.js';
+import { watchDown } from './downWatch.js';
 import { watchBuild } from './buildWatch.js';
 import { DeviceCheck } from './DeviceCheck.jsx';
 import { tell } from './broke.js';
@@ -35,6 +36,9 @@ registerWorker();
 resync();
 // And a card's notification goes once the card is over.
 watchCardNotices();
+
+// An alert that the Mac or JarvisOS is down, tapped while this page is open.
+watchDown();
 
 // The device check: one that a test notification opened the page for goes on, and one the page
 // was closed in the middle of says so.

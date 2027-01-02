@@ -369,7 +369,7 @@ test('a file: names in its words, headings and tables; one list of numbers for t
   const papers = src('Papers.jsx');
   assert.ok(papers.includes('<Markdown text={text} className="o-md o-paper-md" names="items" all={all} flat={flat} />'));
   assert.ok(papers.includes("const all = useMemo(() => [...new Set(numbersIn(paper.text).map(n => n.short))], [paper]);"));
-  assert.ok(papers.includes('<Inline nodes={withNumbers({ children: [{ type: \'p\', children: parseInline(text) }] }).children[0].children} all={all} flat={flat} />'));
+  assert.ok(papers.includes('<Inline nodes={withNumbers({ children: [{ type: \'p\', children: read(text) }] }).children[0].children} all={all} flat={flat} />') && papers.includes('const { all, flat, read = parseInline } = useContext(Names);'));
   assert.ok(papers.includes('<Named text={r.title} flat files={false} all={NONE} />') && papers.includes('const NONE = [];'));
   assert.ok(papers.includes("<Named text={p?.title ?? 'File'} flat files={false} />"));
   // Over the page there is one sheet at a time, so nothing to tap in a file's own sheet.

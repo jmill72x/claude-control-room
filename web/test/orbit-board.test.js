@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  firstSentence, cardTitle, cardDetail, joinTitleDetail, editFields, applyEdit, editDraft, mergeEdit, savedDraft, settleClash, toSave, leftOver, newItem, withPriority, withDue,
+  firstSentence, cardTitle, cardDetail, joinTitleDetail, editFields, applyEdit, editDraft, mergeEdit, savedDraft, afterFailed, editLine, settleClash, toSave, leftOver, newItem, withPriority, withDue,
   areaOptions, ownerOf, agentOf, boardTotals, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
   IDEAS_SHOWN, DONE_SHOWN, isMarked, withoutMarker, MARKED_NOTE
 } from '../src/lib/orbit/board.js';
@@ -188,6 +188,78 @@ test('Edit text: a title the item got meanwhile is not written twice', () => {
   assert.equal(mergeEdit(named, { ...typed, detail: 'Start low.' }).item.text, 'Prune the vine. Start low.');
 });
 
+test('Edit text: a title of his own on an item that got another one meanwhile loses no sentence', () => {
+  const bare = { id: 8, text: 'Prune the vine. It is long.', tag: '', lane: 'idea' };
+  const named = { ...bare, title: 'Prune the vine' };
+  const his = { ...editDraft(bare), title: 'Garden work' };
+  const mine = (draft, item = named) => mergeEdit(item, settleClash({ ...draft, clash: mergeEdit(item, draft).clash }, 'title', 'mine')).item;
+  assert.deepEqual(mergeEdit(named, his).clash.map(c => c.field), ['title']);
+  assert.deepEqual(mine(his), { ...named, title: 'Garden work', text: 'Garden work. Prune the vine. It is long.' });
+  assert.equal(mine({ ...his, detail: 'Prune the vine. It is long. Start low.' }).text, 'Garden work. Prune the vine. It is long. Start low.');
+  // Notes added meanwhile come along too, where he left the detail alone.
+  assert.equal(mine(his, { ...named, text: `${named.text} Bring gloves.` }).text, 'Garden work. Prune the vine. It is long. Bring gloves.');
+  // The same title as theirs, or theirs taken: once, as before.
+  assert.equal(mergeEdit(named, { ...his, title: 'Prune the vine' }).item, null);
+  const theirs = settleClash({ ...his, detail: 'Prune the vine. Start low.', clash: mergeEdit(named, his).clash }, 'title', 'theirs');
+  assert.equal(mergeEdit(named, theirs).item.text, 'Prune the vine. Start low.');
+});
+
+test('Edit text: Cancel and Edit text again while a save is on its way: a save that fails leaves his words to save', () => {
+  const item = { id: 6, title: 'Mend the gate', text: 'Mend the gate. The hinge is loose.', tag: 'Garden', lane: 'idea' };
+  const sent = { ...editDraft(item), detail: 'New hinge.' };
+  const onPage = mergeEdit(item, sent).item; // the page shows the save before its answer
+  const again = editDraft(onPage);
+  assert.equal(mergeEdit(item, again).item, null, 'the form alone takes them for the board\'s');
+  const put = afterFailed(again, sent);
+  assert.deepEqual([put.detail, put.start.detail, put.unsaved, toSave(put)], ['New hinge.', 'The hinge is loose.', true, true]);
+  assert.deepEqual(mergeEdit(item, put).item, { ...item, text: 'Mend the gate. New hinge.' });
+  // What he typed in the new form stays, and a form opened on the board's own words is left alone.
+  assert.equal(mergeEdit(item, afterFailed({ ...again, detail: 'New hinge. Today.' }, sent)).item.text, 'Mend the gate. New hinge. Today.');
+  const fresh = editDraft(item);
+  assert.equal(afterFailed(fresh, sent), fresh);
+  assert.equal(afterFailed(null, sent), null, 'closed, it stays closed');
+  // After a good save an old question about a clash is gone.
+  const asked = { ...sent, title: 'Mend both', clash: [{ field: 'tag', now: 'x', added: null }] };
+  assert.deepEqual(savedDraft(asked, sent, onPage).clash, []);
+});
+
+test('Edit text after a save with no answer that was taken: his own words are not offered to him as added', () => {
+  const item = { id: 6, title: 'Mend the gate', text: 'Mend the gate. The hinge is loose.', tag: 'Garden', lane: 'idea' };
+  const typed = { ...editDraft(item), detail: 'The hinge is loose. I have a new one.' };
+  const landed = mergeEdit(item, typed).item;
+  assert.deepEqual(mergeEdit(landed, typed), { item: null, clash: [] }, 'nothing came after it: Save closes the form');
+  const noted = { ...landed, text: `${landed.text} Oil is in the shed.` };
+  const both = (draft, t) => { const { clash } = mergeEdit(t, draft); return [clash[0].added, mergeEdit(t, settleClash({ ...draft, clash }, 'detail', 'both'))]; };
+  assert.deepEqual(both(typed, noted), [' Oil is in the shed.', { item: null, clash: [] }], 'and his words stand there once');
+  assert.equal(both({ ...typed, detail: `${typed.detail}\n` }, noted)[0], ' Oil is in the shed.');
+  // Words that don't begin as the old ones did.
+  const anew = { ...typed, detail: 'New hinge.' };
+  assert.equal(both(anew, { ...item, text: 'Mend the gate. New hinge. Oil is in the shed.' })[0], ' Oil is in the shed.');
+  // Shortened by him, and not taken: what he took out is not put back as if it were new.
+  const less = { ...typed, detail: 'The hinge' };
+  const [added, put] = both(less, { ...item, text: `${item.text} Oil is in the shed.` });
+  assert.deepEqual([added, put.item.text], [' Oil is in the shed.', 'Mend the gate. The hinge Oil is in the shed.']);
+  // An empty one begins every text, and says nothing.
+  assert.equal(mergeEdit({ ...item, text: 'Mend the gate. All of it is new.' }, { ...typed, detail: '' }).clash[0].added, null);
+});
+
+test('Edit text: the line under Save says what is known', () => {
+  const item = { id: 6, title: 'Mend the gate', text: 'Mend the gate. Soon.', tag: 'Garden', lane: 'idea' };
+  const typed = { ...editDraft(item), detail: 'Now.' }, failed = { ...typed, unsaved: true }, unsure = { ...failed, unsure: true };
+  assert.equal(editLine(typed), null);
+  assert.equal(editLine(failed), 'Not saved yet: tap Save.');
+  assert.equal(editLine(unsure), 'It isn\'t known whether this was saved. Tap Save: it is not written twice.');
+  for (const d of [failed, unsure]) assert.equal(editLine({ ...d, saving: {} }), null, 'not while a save is on its way');
+  const clash = [{ field: 'tag', now: 'Shed', added: null }];
+  assert.match(editLine({ ...failed, clash }), /^Not saved yet: this changed on the board/);
+  assert.match(editLine({ ...unsure, clash }), /^It isn't known whether your words were saved, and this changed on the board/);
+  // A form opened anew meanwhile says the same, and a good save ends it.
+  const again = editDraft(mergeEdit(item, typed).item);
+  assert.equal(editLine(afterFailed(again, typed, true)), editLine(unsure));
+  assert.equal(editLine(afterFailed(again, typed)), editLine(failed));
+  assert.equal(savedDraft({ ...unsure, detail: 'Now. Today.' }, unsure, item).unsure, false);
+});
+
 test('Edit text: his words for an item that has left the board are not dropped, an untouched form is', () => {
   const item = { id: 6, title: 'Mend the gate', text: 'Mend the gate. Soon.', tag: 'Garden', lane: 'idea' };
   const drafts = new Map([['6', { ...editDraft(item), detail: 'Now.' }], ['7', editDraft({ ...item, id: 7 })]]);
@@ -195,7 +267,9 @@ test('Edit text: his words for an item that has left the board are not dropped, 
   assert.deepEqual(leftOver(drafts, [item]), []);
   const form = readFileSync(new URL('../src/orbit/EditText.jsx', import.meta.url), 'utf8');
   assert.match(form, /update\(item\.id, t => \{ got = mergeEdit\(t, draft\); return got\.item; \}\)/);
-  assert.match(form, /d\?\.saving !== saving \? d : ok \? savedDraft\(d, draft, got\.item\)/);
+  assert.match(form, /d\?\.saving !== saving \? \(ok \? d : afterFailed\(d, draft, ok === null\)\) : ok \? savedDraft\(d, draft, got\.item\)/);
+  assert.ok(form.includes('unsure: d.unsure || ok === null') && form.includes('const line = editLine(draft);'));
+  assert.equal((form.match(/\{line\}/g) ?? []).length, 2, 'one line, in both places');
   assert.match(form, /disabled=\{draft\.saving !== null\}/);
   assert.ok(!form.includes('useState'), 'whether a save is on its way is the draft\'s: two cards can show one item');
   assert.match(form, /d\.tag !== d\.start\.tag && .*Area: /);

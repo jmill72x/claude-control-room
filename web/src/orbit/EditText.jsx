@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { TITLE_MAX, areaOptions, mergeEdit, savedDraft, settleClash, toSave } from '../lib/orbit/board.js';
+import { TITLE_MAX, afterFailed, areaOptions, editLine, mergeEdit, savedDraft, settleClash } from '../lib/orbit/board.js';
 import { useSettled } from './useSettled.js';
 
 // Edit text on a board card (lib/orbit/board.js, editDraft and mergeEdit, has the rules). The words
@@ -36,10 +36,11 @@ function Clash({ draft, setDraft, save }) {
     if (n === 0 && had.current > 0) save.current?.focus({ preventScroll: true });
     had.current = n;
   }, [n, save]);
-  if (n === 0) return draft.unsaved && toSave(draft) ? <p className="o-note" role="status">Not saved yet: tap Save.</p> : null;
+  const line = editLine(draft);
+  if (n === 0) return line && <p className="o-note" role="status">{line}</p>;
   return (
     <div className="o-edit-clash" role="alert" ref={box} tabIndex={-1}>
-      <p className="o-note">Not saved yet: this changed on the board while you were editing. Your words are still above.</p>
+      <p className="o-note">{line}</p>
       {draft.clash.map(c => <ClashOne key={c.field} c={c} setDraft={setDraft} />)}
     </div>
   );
@@ -57,7 +58,8 @@ export function EditText({ item, items, draft, setDraft, update, dom, placeholde
     let got = now;
     const ok = await update(item.id, t => { got = mergeEdit(t, draft); return got.item; });
     // Not saved, for whatever reason: the form stays open, so nothing typed is lost. Nor is what he typed meanwhile.
-    setDraft(d => (d?.saving !== saving ? d : ok ? savedDraft(d, draft, got.item) : { ...d, saving: null, unsaved: true, clash: got.clash }));
+    // `null`: no answer came, and it isn't known whether it was.
+    setDraft(d => (d?.saving !== saving ? (ok ? d : afterFailed(d, draft, ok === null)) : ok ? savedDraft(d, draft, got.item) : { ...d, saving: null, unsaved: true, unsure: d.unsure || ok === null, clash: got.clash }));
   };
   return (
     <div className="o-edit" onKeyDown={e => { if (e.key === 'Escape') setDraft(null); }}>

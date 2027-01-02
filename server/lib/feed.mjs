@@ -243,9 +243,17 @@ export function createFeedReader({ dir, agents = [], lead = null, perAgent = PER
     return out;
   }
 
-  // A read already on its way is shared, so a burst of requests costs one read.
+  // A read already on its way is shared, so a burst of requests costs one read. `fresh`: the files
+  // are read after this call, whatever is kept or on its way (lib/feed-post.mjs: a post written just now).
   let pending = null;
-  function read() {
+  async function read({ fresh = false } = {}) {
+    if (fresh) {
+      if (pending) await pending.catch(() => {});
+      last = null;
+    }
+    return shared();
+  }
+  function shared() {
     const at = now();
     if (last && at - last.at < minReadMs) return Promise.resolve(last.value);
     if (pending) return pending;

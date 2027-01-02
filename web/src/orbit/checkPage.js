@@ -281,13 +281,16 @@ async function worker() {
 // The three files the worker keeps for when no server is there (public/sw.js).
 export const KEPT_CACHES = 'jos-unreachable-';
 export const KEPT_FILES = Object.freeze(['/offline.html', '/offline.js', '/offline.css']);
-async function offline() {
-  if (!('caches' in window) || !('serviceWorker' in navigator)) return skip('cannot');
+export async function screenKept() {
   const name = (await caches.keys()).find(k => k.startsWith(KEPT_CACHES));
-  if (name === undefined) return bad();
+  if (name === undefined) return false;
   const kept = await caches.open(name);
   const files = await Promise.all(KEPT_FILES.map(f => kept.match(f)));
-  return none(files.every(Boolean) ? 0 : 1);
+  return files.every(Boolean);
+}
+async function offline() {
+  if (!('caches' in window) || !('serviceWorker' in navigator)) return skip('cannot');
+  return none(await screenKept() ? 0 : 1);
 }
 // This browser's own error for a request that gets no answer, put through the words a failed
 // message shows. The server answers with a redirect, and `redirect: 'error'` makes the browser

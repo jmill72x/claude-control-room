@@ -114,7 +114,7 @@ test('M5: with the switch off and the post on Discord, there is no device leg an
 test('M5: a post the poster kept in the feed goes to the devices, after Discord; it counts as sent only when the leg delivered it', async () => {
   const kept = await alertWith({ discord: KEPT });
   assert.deepEqual(kept.order, ['ntfy', 'discord', 'devices'], 'the switch need not be read: the poster said so');
-  assert.deepEqual(kept.legCalls, [{ ntfyTitle: NTFY.jobs, priority: 'high' }], 'the leg gets the fixed title and the priority, never the message');
+  assert.deepEqual(kept.legCalls, [{ ntfyTitle: NTFY.jobs, priority: 'high', feed: 'pepper' }], 'the leg gets the fixed title, the priority and whose Feed has it, never the message');
   assert.deepEqual(kept.result, { sent: true, ntfy: { sent: false, reason: 'no topic configured' }, discord: KEPT, devices: DELIVERED });
   // Kept and not delivered, with ntfy down too: not sent. A kept post is never a sent one.
   for (const answer of [NOT, { delivered: false, push: 'pending', tried: 0, reached: 0 }, { delivered: false, push: 'off', tried: 0, reached: 0 }, { delivered: 'yes' }, { delivered: 1 }, null, 'delivered']) {
@@ -193,7 +193,7 @@ const code = s => s.replace(/^\s*\/\/.*$/gm, '');
 test('server.mjs reads the real switch, sets the leg once, and points it at the push service\'s alertCopy once the chat\'s push is made', async () => {
   const src = code(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'));
   const switchLine = 'const discordFeedsOff = discordSwitch(DISCORD_SWITCH_PATH);';
-  const setLine = 'setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush }), switchedOff: discordFeedsOff });';
+  const setLine = 'setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush, findPost }), switchedOff: discordFeedsOff });';
   const pushLine = '\n  alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);\n';
   for (const l of [switchLine, setLine, pushLine, 'let alertCopyPush = null;']) assert.equal(src.split(l).length, 2, `once: ${l}`);
   assert.ok(src.indexOf('let alertCopyPush = null;') < src.indexOf(setLine));

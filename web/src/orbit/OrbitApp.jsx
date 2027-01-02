@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDashboard } from '../hooks/useDashboard.js';
 import { useClock } from '../hooks/useTick.js';
 import { useBoard } from './useBoard.js';
-import { parseRoute, routeHash, freshness, headerDate, cardDomId } from '../lib/orbit/page.js';
+import { parseRoute, routeHash, freshness, headerDate, cardDomId, isDownHash } from '../lib/orbit/page.js';
 import { boardTotals } from '../lib/orbit/board.js';
 import { defaultDeviceName, permissionView } from '../lib/orbit/chat.js';
 import { cardsBehind } from '../lib/orbit/name-sheet.js';
@@ -81,7 +81,8 @@ const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   useEffect(() => {
-    const onChange = () => setRoute(parseRoute(window.location.hash));
+    // An alert that the Mac is down changes no tab (downWatch.js): what is being written here stays.
+    const onChange = () => { if (!isDownHash(window.location.hash)) setRoute(parseRoute(window.location.hash)); };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
@@ -101,7 +102,13 @@ function useRoute() {
     if (window.location.hash.startsWith('#reminder/')) window.history.replaceState(null, '', '#overview');
     setRoute(was => (was.remind ? parseRoute('#overview') : was));
   }, []);
-  return [route, go, atMessage, atReminder];
+  // And for a post's, once the Feed is at it: the next tap on an alert is then always a new address, for
+  // the same post too, and goes there again.
+  const atPost = useCallback(() => {
+    if (window.location.hash.startsWith('#feed/post/')) window.history.replaceState(null, '', '#feed');
+    setRoute(was => (was.post ? parseRoute('#feed') : was));
+  }, []);
+  return [route, go, atMessage, atReminder, atPost];
 }
 
 // The tabs stay in reach: once their place in the header scrolls away, the same
@@ -138,7 +145,7 @@ export function OrbitApp() {
   const board = useBoard();
   useNamesOf(board);
   const filters = useBoardFilters();
-  const [route, go, atMessage, atReminder] = useRoute();
+  const [route, go, atMessage, atReminder, atPost] = useRoute();
   // Every second for the countdown on the Overview; on the Board, every 10 s is
   // enough for "Updated", and typing stays smooth (the design pauses it there);
   // the Feed's ages are by the minute, so 10 s there too.
@@ -476,7 +483,7 @@ export function OrbitApp() {
 
       <TabNet key={place} kind={place} reset={desk.at} cards={spare} broken={isOverview && needs === null}>
       {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} words={tried('words', () => wordsWaiting({ ...board, since, now }), null)} onWords={goWords} />}
-      {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
+      {isFeed && <FeedTab feed={feed} at={route.post ?? null} onAt={atPost} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} answers={onItem} now={now} />}

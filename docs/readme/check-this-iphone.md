@@ -36,8 +36,9 @@ finished"; on an iPad or a Mac, which may have keys of their own, it is "not ask
 works while Jarvis is still being told, so no card stays under the cover. A new button takes no tap
 for its first 0.7 seconds. One run at a time in a browser, held by the browser's own lock
 (`check-claim.js`): another tab can't start one, or end this one, and a notification that opens
-there is passed on to the tab that waits. A cover that can't be drawn takes the check with it, and
-the page can send again.
+there is passed on to the tab that waits, also when that other tab was open before the check began.
+A cover that can't be drawn takes the check with it, and the page can send again. After its third
+failure no check starts on that page until it is loaded again, and the section says so.
 
 **What leaves the page:** the ids of the checks, whole numbers, keys from fixed lists, the kind of
 device, whether it is the Home Screen app, and its size. The server takes that shape and nothing

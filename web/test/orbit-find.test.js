@@ -235,11 +235,11 @@ test("the page's own part: the note above the card, the jump given up before it 
   assert.match(await src('useChat.js'), /if \(!aliveRef\.current \|\| givenUp\(\)\) return 'error';/);
   // In the hook that has setRoute, and handed out from there.
   const app = await src('OrbitApp.jsx');
-  const hook = app.slice(app.indexOf('function useRoute()'), app.indexOf('return [route, go, atMessage, atReminder];'));
-  assert.ok(app.includes('return [route, go, atMessage, atReminder];') && hook.length < 4000, 'the hook, and not the file from there on');
+  const hook = app.slice(app.indexOf('function useRoute()'), app.indexOf('return [route, go, atMessage, atReminder, atPost];'));
+  assert.ok(app.includes('return [route, go, atMessage, atReminder, atPost];') && hook.length < 4000, 'the hook, and not the file from there on');
   assert.match(hook, /const atReminder = useCallback\(/);
   assert.match(hook, /const atMessage = useCallback\([\s\S]*setRoute\(was => \(was\.at \? parseRoute\('#chat'\) : was\)\)/);
-  assert.match(app, /const \[route, go, atMessage, atReminder\] = useRoute\(\);/);
+  assert.match(app, /const \[route, go, atMessage, atReminder, atPost\] = useRoute\(\);/);
 });
 
 test("Find's classes are its own: no other component or stylesheet has one, and find.css touches no other", async () => {

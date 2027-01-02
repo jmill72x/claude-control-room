@@ -19,7 +19,15 @@ questions, each **Yes** or **No**. The result is one sentence, and it counts onl
 | three Yes, something was not ready | "Practice run on 12-27: 3 of 3 worked. It does not count as passed: …" |
 | a No | "Not passed on 12-27: 2 of 3 worked. Did not work: …" |
 | no No, and one left out | "Not finished on 12-27: 2 of 3 answered, and both worked. Not answered: … It does not count as passed." |
+| any, but the server was gone for less than 7 minutes | "Cut short on 12-27: JarvisOS was dark for only 2 minutes, and a drill takes 7 to count. It is neither passed nor failed." |
 | nothing | "No result for 12-27: the drill ran, and none of the 3 questions was answered." |
+
+How long it was gone is measured by the clock that only runs forward, from the marker on (`darkFor`; `COUNTS_MS` in
+`drill-text.mjs`). The marker removed by hand, a clock set ahead or a restart of the Mac cut a drill short. A time that is not
+known counts as short. The day's one drill is used up all the same.
+
+Only a device with Face ID set up here may answer, like the one that started the drill; on any other the band says so
+(`mayAnswer`), and the server refuses it.
 
 An answer can be changed until the result closes: two minutes after the last of the three, or an hour after the return
 with what there is. A closed result stays in the section, goes to the Feed as one line, and to the lead as one event that
@@ -55,7 +63,7 @@ Mac's clock that only runs forward (time since it started).
 | The server is killed, or crashes over and over, while dark | Each new process finds the same marker and the same end. After the end none waits |
 | A restart from the page, or a new build landing, while dark | No card can be tapped then; a start is refused while a restart is under way. A new build's process reads the same marker; a marker of a version it does not know is no drill |
 | The disk is full | The note, the ledger and the marker are each written before the exit: one that fails means nothing goes dark ("the Mac mini could not save the drill") |
-| A server change had landed and waited for its restart, so the return would be its first start, with none of the update card's checks (Ultron's review, 2026-12-23) | No start while one waits, by a fresh look at the checkout against the commit this process runs, and the drill is called off if one lands in the minute before. "An update is waiting. Put it in first." When it can't be told (git-read fails, a checkout with changes or off main), no start either |
+| A server change had landed and waited for its restart, so the return would be its first start, with none of the update card's checks (Ultron's review, 2026-12-23) | No start while one waits, by a fresh look at the checkout against the commit this process runs, and the drill is called off if one lands in the minute before. "An update is waiting. Put it in first." When it can't be told (git-read fails, a checkout with changes or off main), no start either. One that lands while it is dark can't be stopped: the server comes back on the files it read when it went dark, yet names the new commit as the one it runs. So the lead's line tells him that before it begins |
 | launchd does not start it again | A start is refused unless launchd started this process as its own job (its parent is launchd and `XPC_SERVICE_NAME` is the label of config's heal `self` target). A server run by hand says "fire drills are off here" at its start |
 | Anything in the look itself fails | `holdDark` catches it, removes the marker and starts |
 
@@ -71,7 +79,7 @@ at most; three starts an hour.
 
 **It loses nothing.** A start is refused while an approval card or a prompt waits, while a restart is under way or a landed change waits for one, while the
 lead's channel is not connected, and in the server's first two minutes. At the dark moment the same is asked again, and
-also whether his channel took the notice and whether the page still has a write open (waited for, up to five seconds). A
+also whether his channel took the notice and whether the page still has a write open or a notification is on its way out (both waited for, two seconds at most: a write that is still open then calls the drill off, a notification does not). A
 card that opens in the minute calls the drill off: nothing stops, the lead is told why, and the day's drill is not used.
 A server that stops in that minute for another reason leaves the note, and the next process tells the lead it never went
 dark.

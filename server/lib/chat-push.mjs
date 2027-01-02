@@ -131,7 +131,8 @@
 //   in the fixed words ntfy gets (lib/ntfy-note.mjs, ntfyNote: its known title, then
 //   "details are in JarvisOS."), never the alert's own text, titled "JarvisOS". Urgent
 //   unless its ntfy priority is low or min. No Topic, kept ALERT_TTL_S, like a local
-//   alert. A tap opens the Feed tab, where the poster kept the whole text.
+//   alert. A tap opens the Feed tab, where the poster kept the whole text: at that post when it
+//   is known which (`post`, its id alone: lib/feed-post.mjs), as a project's alert does.
 //
 // `notice`s (the channel's restart line), verdicts, edits and the owner's own
 // messages never push. A subscription the push service calls gone (404 or 410) is
@@ -162,6 +163,8 @@ import { createCardHold } from './front.mjs';
 import { COMING_WORDS } from './coming.mjs';
 import { lowWords } from './ready.mjs';
 import { goesQuiet, silenced } from './quiet-night.mjs';
+import { PI_MESSAGES, PI_TAG } from './pi-words.mjs';
+import { feedAt } from './feed-post.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -336,9 +339,9 @@ export function payloadFor(kind, origin, body = null, tag = null) {
   if (kind === 'token-changed') return { web_push: 8030, notification: { title: 'JarvisOS', body: BOARD_CHANGED_WORDS, navigate: `${site}/#overview` } };
   // An alert's device copy: ntfy's fixed words for its title (an unknown one gets the
   // fallback's), whatever else `body` holds.
-  if (kind === 'alert-copy') return { web_push: 8030, notification: { title: NTFY_HEADER_TITLE, body: ntfyNote(body?.ntfyTitle), navigate: `${site}/#feed` } };
+  if (kind === 'alert-copy') return { web_push: 8030, notification: { title: NTFY_HEADER_TITLE, body: ntfyNote(body?.ntfyTitle), navigate: `${site}/${feedAt(body?.post)}` } };
   // A project's alert: its checked title, a fixed body, and its own tag.
-  if (kind === 'project') return { web_push: 8030, notification: { title: String(body?.title ?? ''), body: body?.feed === true ? PROJECT_BODIES.feed : PROJECT_BODIES.partial, navigate: `${site}/#feed`, ...(PROJECT_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
+  if (kind === 'project') return { web_push: 8030, notification: { title: String(body?.title ?? ''), body: body?.feed === true ? PROJECT_BODIES.feed : PROJECT_BODIES.partial, navigate: `${site}/${feedAt(body?.post)}`, ...(PROJECT_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
   // A reminder of the owner's: fixed words, and when a late one was due.
   if (kind === 'remind') {
     const ref = REMIND_TAG.exec(body?.tag)?.[1];
@@ -356,6 +359,12 @@ export function payloadFor(kind, origin, body = null, tag = null) {
   if (kind === 'check') {
     const ref = CHECK_TAG.exec(body?.tag)?.[1];
     return { web_push: 8030, notification: { title: 'JarvisOS', body: CHECK_BODY, navigate: `${site}/#${ref ? `check/${ref}` : 'chat'}`, ...(ref ? { tag: body.tag } : {}) } };
+  }
+  // One of the five the Pi sends by itself (lib/pi-pack.mjs; never sent from here): `body` is its name, and a name
+  // that is none of them is the test's.
+  if (kind === 'pi') {
+    const m = PI_MESSAGES[Object.hasOwn(PI_MESSAGES, body) ? body : 'test'];
+    return { web_push: 8030, notification: { title: m.title, body: m.body, navigate: `${site}/${m.at}`, tag: PI_TAG } };
   }
   // A card that is about to come: fixed words, whatever `body` holds.
   if (kind === 'coming') return { web_push: 8030, notification: { title: 'JarvisOS', body: COMING_WORDS, navigate: `${site}/#overview`, ...(BELL_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
@@ -548,7 +557,7 @@ export function createPushService({
   }
 
   // A project's alert (lib/project-alerts.mjs) to every paired device: `{ title, feed,
-  // severity, tag }`, made there. Resolves to `{ tried, reached, took }`, or `{ off: true }`
+  // severity, tag, post }`, made there. Resolves to `{ tried, reached, took }`, or `{ off: true }`
   // with zeros while push is off. The first two count the counted devices alone: the caller
   // sends its own ntfy unless one of them took it. `took` is how many of every kind did, for
   // the limits: a push that rang a phone nobody listed was still a push.
@@ -576,10 +585,10 @@ export function createPushService({
   // Resolves to `{ tried, reached }`, or `{ off: true }` with zeros while push is off.
   // `reached` counts the devices whose push service took it (a 2xx): a 429 or any other
   // refusal, a send the queue dropped and one still going are not reached.
-  async function alertCopy(ntfyTitle, { priority = 'default' } = {}) {
+  async function alertCopy(ntfyTitle, { priority = 'default', post = null } = {}) {
     if (!vapid) return { tried: 0, reached: 0, off: true };
     const targets = devices.pushTargets();
-    const body = { ntfyTitle, urgent: priority !== 'low' && priority !== 'min' };
+    const body = { ntfyTitle, urgent: priority !== 'low' && priority !== 'min', post };
     const results = await Promise.all(targets.map(target => enqueue(target, 'alert-copy', body) ?? { outcome: 'dropped' }));
     const reached = results.filter(r => r?.outcome === 'sent').length;
     log(`push: an alert's device copy went to ${reached} of ${targets.length} device${targets.length === 1 ? '' : 's'}`);
@@ -876,6 +885,8 @@ export function createPushService({
     isShort: p => isShort(cardId(p)),
     resend,
     sendOwed,
+    // Whether a notification is on its way now: a fire drill lets it go out before it goes dark.
+    sendingNow: () => sending.size > 0,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
     stop: () => { unsubscribe(); hold?.stop(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); for (const t of heldForText.values()) clearTimer(t); heldForText.clear(); }
   };

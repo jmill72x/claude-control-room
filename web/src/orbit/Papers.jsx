@@ -27,11 +27,12 @@ export function FeedSwitch({ files, papers }) {
 }
 
 // The open file's numbers, all of them once, so that the server is asked about the first few of a file and
-// not of each paragraph (id-names.js, LOOKS_MAX); and whether its names have nothing to tap.
-const Names = createContext({ all: [], flat: false });
+// not of each paragraph (id-names.js, LOOKS_MAX); and whether its names have nothing to tap. `read` is how a
+// cell is read, where it isn't as any line (Feed.jsx).
+export const Names = createContext({ all: [], flat: false });
 function Words({ text }) {
-  const { all, flat } = useContext(Names);
-  return <Inline nodes={withNumbers({ children: [{ type: 'p', children: parseInline(text) }] }).children[0].children} all={all} flat={flat} />;
+  const { all, flat, read = parseInline } = useContext(Names);
+  return <Inline nodes={withNumbers({ children: [{ type: 'p', children: read(text) }] }).children[0].children} all={all} flat={flat} />;
 }
 function Prose({ text }) {
   const { all, flat } = useContext(Names);
@@ -40,7 +41,7 @@ function Prose({ text }) {
 
 // On a phone a wide table's rows become cards (orbit.css), each cell with its column's name.
 // The roles are said again because a table that is not displayed as one loses them.
-function Table({ part }) {
+export function Table({ part }) {
   const { head, rows, sides, wide } = part;
   return (
     <div className="o-tblbox" tabIndex={0} role="group" aria-label="Table">

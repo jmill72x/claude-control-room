@@ -50,13 +50,29 @@ function later(ms) {
   timer = document.visibilityState === 'hidden' ? null : setTimeout(check, ms);
 }
 
+// Said just before a page loads again while the server is known to answer: the worker then gives that load
+// its time, where it would else show its kept screen after eight seconds (public/sw.js, PATIENT).
+// It answers with a receipt, since the word and the load come to it by different ways.
+const TOLD_MS = 1_000;
+const serverAnswered = () => new Promise(ok => {
+  const worker = window.navigator.serviceWorker?.controller;
+  if (!worker) { ok(); return; }
+  setTimeout(ok, TOLD_MS);
+  try {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => ok();
+    worker.postMessage({ type: 'server-answered' }, [port2]);
+  } catch { ok(); } // the word is a help, and never stands in a new build's way
+});
+const isBusy = () => holds.size > 0 || isTyping(document.activeElement);
+
 async function check() {
   const id = await served();
-  const busy = holds.size > 0 || isTyping(document.activeElement);
-  const what = reloadDecision({ mine: MINE, served: id, reloadedFor: remembered(), busy });
-  if (what === 'reload' && remember(id)) {
-    window.location.reload();
-    return;
+  const what = reloadDecision({ mine: MINE, served: id, reloadedFor: remembered(), busy: isBusy() });
+  if (what === 'reload') {
+    await serverAnswered();
+    if (isBusy()) { later(WAIT_MS); return; } // he began to write in that moment
+    if (remember(id)) { window.location.reload(); return; }
   }
   later(what === 'wait' ? WAIT_MS : EVERY_MS);
 }

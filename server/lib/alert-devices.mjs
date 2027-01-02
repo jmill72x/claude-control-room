@@ -12,15 +12,18 @@
 // that lands later may then reach the phone twice; that is the price of never counting a
 // push nobody saw.
 //
-// `push()` answers the push service's `alertCopy(ntfyTitle, { priority })`, or null while
+// `feed` is the agent whose Feed the poster kept the alert in, when it did: a tap then opens that
+// very post where it can be told (`findPost`, lib/feed-post.mjs).
+//
+// `push()` answers the push service's `alertCopy(ntfyTitle, { priority, post })`, or null while
 // the chat or push is off; it is asked at each alert, because the chat starts after the
 // alerts can. Answers `{ delivered, push, tried, reached }`, `push` one of 'on' (it
 // answered: see `reached`), 'pending', 'off' or 'failed'.
 export const DEVICE_LEG_WAIT_MS = 15e3;
 
-export function createAlertDeviceLeg({ push = () => null, waitMs = DEVICE_LEG_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error } = {}) {
+export function createAlertDeviceLeg({ push = () => null, findPost = async () => null, waitMs = DEVICE_LEG_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout, log = console.error } = {}) {
   const none = how => ({ delivered: false, push: how, tried: 0, reached: 0 });
-  return async ({ ntfyTitle = null, priority = 'default' } = {}) => {
+  return async ({ ntfyTitle = null, priority = 'default', feed = null } = {}) => {
     let send;
     try { send = push(); } catch { send = null; }
     if (typeof send !== 'function') return none('off');
@@ -29,9 +32,12 @@ export function createAlertDeviceLeg({ push = () => null, waitMs = DEVICE_LEG_WA
       timer = setTimer(() => resolve('late'), waitMs);
       timer?.unref?.();
     });
+    const go = async () => {
+      const post = feed === null ? null : await findPost(feed).catch(() => null);
+      return send(ntfyTitle, { priority, ...(post ? { post } : {}) });
+    };
     try {
-      // A send that throws before its promise is caught below like one that rejects.
-      const r = await Promise.race([send(ntfyTitle, { priority }), late]);
+      const r = await Promise.race([go(), late]);
       if (r === 'late') return none('pending');
       if (r?.off === true) return none('off');
       const tried = Number.isInteger(r?.tried) && r.tried > 0 ? r.tried : 0;

@@ -1110,7 +1110,8 @@ tailscale serve --http=80 off
 
 Opening the page while the server restarts, or with Tailscale off, shows one plain screen
 in place of a blank page or the browser's error: "JarvisOS isn't answering. It may be
-updating. Trying again." It opens by itself, at the address and tab that were being opened. After a
+updating, or the connection is slow. Trying again." Under it stands what may still work: the Claude app, and Termius with Tailscale on, if the Mac
+is on and logged in. JarvisOS opens by itself, at the address and tab that were being opened. After a
 minute it adds "Check that Tailscale is on." and **Bring Jarvis Back**, a claude.ai page that
 needs the internet but not this server. The screen can't tell an update from Tailscale being off, so it says "may".
 
@@ -1123,7 +1124,7 @@ During a fire drill it also says what to do meanwhile, from two times the page k
 **What the worker answers, and what it never does**
 
 - **Only page openings, and only when no server answered.** Every opening goes to the server
-  first. The screen comes when the network fails, when nothing answers for a minute (below), or on the bare 502 that Tailscale Serve
+  first. The screen comes when the network fails, when nothing answers for eight seconds (below), or on the bare 502 that Tailscale Serve
   sends for a server that is down: a 502 without the policy header that every answer
   of this server's own carries (`setBaseHeaders`). An error from the server itself passes through.
 - **Never the app, its assets or `/api`:** those requests are left to the browser. A page that is
@@ -1140,7 +1141,7 @@ During a fire drill it also says what to do meanwhile, from two times the page k
   again at the next opening. The page is the new one all the same. A device with no whole screen gets the new worker at once, and so does every device with the way back below.
 - After changing one of the three files, put its new hash in `SCREEN_FILES`; the test prints it.
 
-**The screen** asks for `/build.json` every 5 s in the first minute and every 15 s after it, only while in
+**The screen** asks for `/build.json` at once, every 5 s in the first minute and every 15 s after it, only while in
 view, and at once when it comes back into view or the network returns. Once the server itself answers, whatever it answers, it loads the
 address again. A 404 is a page build being written, so it waits for the next try.
 
@@ -1162,12 +1163,24 @@ resort for one iPhone: delete the home-screen app and add it again, then pair it
 **A device with an older worker** sees what it saw before, until it has opened JarvisOS once.
 Its pushes are the same under either worker: same registration, subscription and permission.
 
-**A server that never answers** (since 2026-12-31): a Mac that is asleep neither answers nor refuses, so no request fails until the browser gives up.
-The screen then comes after **60 seconds**. Before that the page stays blank. At 45 s without the first line of the page the worker asks for `/build.json` beside it. If
-neither has brought an answer of the server's own 15 s later, the screen comes, and goes on trying as ever. If the small file is answered, whatever the
-answer, the server is only slow, and the page is waited for as long as the browser will. Once the first line of the page is there nothing limits the rest. Only page openings
-are counted, never a file, an upload, the event stream, `/api` or a push. Why 60: after 70 s WebKit stops waiting for the worker and opens the page without it, which ends in the browser's own error (read
-in its source, not tried), and that time also holds the worker's start and up to 3 s for the kept copy.
+**A server that never answers:** a Mac that is off or asleep neither answers nor refuses, so no request fails until the browser gives up.
+The screen then comes after **8 seconds** (60 until 2027-01-01). Before that the page stays blank. At 3 s without the first line of the page the worker asks for
+`/build.json` beside it. If neither has brought an answer of the server's own 5 s later, the screen comes. If the small file is answered, whatever the answer, the
+server is only slow, and the page is waited for as long as the browser will. Once the first line of the page is there nothing limits the rest. Only page openings
+are counted, never a file, an upload, the event stream, `/api` or a push. Why not sooner: the first word of a phone that is waking may be lost on the way,
+and Tailscale's WireGuard says it again after 5 to 5.33 s.
+
+**A slow line gets the screen for a moment, and JarvisOS after it.** Three things see to that:
+
+- **Each of the screen's questions is open for 30 s, and the next goes out beside it,** so an answer that takes longer than the pause still counts.
+- **The opening right after an answer is waited for 60 seconds.** The page tells the worker before it loads again (`server-answered`; `buildWatch.js` does too, for a new
+  build) and loads once the worker has noted it, or after a second; the screen stays in view until the page's first line is there. Why not longer: after 70 s WebKit stops waiting for the worker and opens the page without it,
+  which ends in the browser's own error (read in its source, not tried).
+- **If the worker has forgotten that,** the screen comes once more and starts JarvisOS where it is, as above.
+
+**An alert that says what is wrong** opens an address of its own, and the worker answers that from the kept screen at once:
+[docs/readme/when-jarvisos-is-down.md](docs/readme/when-jarvisos-is-down.md). The Pi sends them, from a pack this server makes for it, once `piPack` is on:
+[docs/readme/a-pack-for-the-pi.md](docs/readme/a-pack-for-the-pi.md).
 
 Tests: `web/test/orbit-unreachable.test.js`.
 
@@ -1246,6 +1259,7 @@ and that must not reach every device on the tailnet.
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 23:00 to 07:00 too. The rules' numbers are constants, not config. |
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
+| `piPack` | object, optional | A pack of finished alerts for the Pi, which sends them to the owner's iPhone while this Mac is off (see [A pack for the Pi](docs/readme/a-pack-for-the-pi.md)): `{ "enabled": true }` makes it, on a Unix socket of its own. Without `"enabled": true` there is no socket; a value that is no object, or an `enabled` that isn't true or false, also gives a `config:` line; another key is a `config:` line and ignored. Only with the chat on. Read at start; the log says `pi pack: on, socket at …` or `pi pack: off`. |
 | `reviewQueue` | object, optional | Post drafts in Needs you (see "Post drafts in Needs you"): `{ "dir", "reviewUrl", "owner" }`. `dir` is the absolute path of the drafts folder, the one that holds `pending/` and `held/`; `reviewUrl` the review page's `https` address, with no user, password, query or fragment; `owner`, optional, the roster key whose avatar the cards show. Absent is off. A bad `dir` or `reviewUrl` is a `config:` line (which quotes neither) and off; a bad `owner` costs only the owner. Read at start, and the address reaches only a paired device. The start logs `review queue: on …` or `review queue: off`. |
 | `papers` | object, optional | The Files in the Feed tab (see "Files in the Feed tab"): `{ "folders": [{ "name", "dir" }] }`, at most 8. Only the folders named here are read, `.md` files at their top level only, for a paired device only. Absent is off. A bad entry is a `config:` line (which quotes nothing) and left out. Read at start. |
 | `storyQuestion` | object, optional | The question of the day (see "Question of the day"): `{ "queue": "/absolute/path/questions.json" }`, the list of questions, which is only read. Only with the chat on. Absent is off. Anything else is a `config:` line (which quotes nothing) and off. With it set, the Switches' "Question of the day" row pauses it and turns it on again with no restart (see "Switches"). Read at start. |
@@ -1658,7 +1672,8 @@ code anyone but the service's own user (or root, for the folders above) could ch
 
 What it listens on besides this port: the ingest's Unix socket, the chat's sockets when the
 chat is on, and, only with `otel.enabled`, the OpenTelemetry receiver on `127.0.0.1` at
-`otel.port` (metrics only; see "Usage by agent from OpenTelemetry").
+`otel.port` (metrics only; see "Usage by agent from OpenTelemetry"). Only with `piPack.enabled`, one more Unix
+socket: [A pack for the Pi](docs/readme/a-pack-for-the-pi.md).
 
 What it reads besides the transcripts: `~/.claude.json` (the cached usage response and the plan's name),
 the LaunchAgent plists, the avatar folder, the NAS watch's state file (a token) and the

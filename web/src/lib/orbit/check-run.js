@@ -90,7 +90,8 @@ export function createCheckRun({ page, api, keep, now = () => Date.now(), newId,
   async function start() {
     if (running() || state.phase === 'telling') return;
     const refused = page.blocked();
-    if (refused !== null) { put({ ...IDLE, refused }); return; }
+    // (The last result may still be on its way to Jarvis: a new build waits for that.)
+    if (refused !== null) { put({ ...IDLE, refused, reporting: state.reporting }); return; }
     mine += 1;
     const id = mine;
     const over = () => id !== mine;

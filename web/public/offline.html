@@ -15,12 +15,43 @@
   <body>
     <main>
       <p class="name">JarvisOS</p>
-      <h1>JarvisOS isn't answering.</h1>
-      <p>It may be updating. Trying again.</p>
-      <p class="quiet">It opens by itself when it's back.</p>
+      <div id="words">
+        <h1>JarvisOS isn't answering.</h1>
+        <p>It may be updating, or the connection is slow. Trying again.</p>
+        <p class="quiet">If the Mac mini is on and logged in, Jarvis should still answer in the Claude app. Termius works too, if Tailscale is on.</p>
+      </div>
+      <p class="quiet">JarvisOS opens by itself when it's back.</p>
       <div id="drill" role="status"></div>
       <div id="help" role="status"></div>
     </main>
+    <template id="down-off">
+      <h1>The Mac mini is off or has no network.</h1>
+      <p>Check its power and the Wi-Fi.</p>
+      <p class="quiet">Until it is back, nothing reaches Jarvis: not the Claude app, not Termius.</p>
+      <p class="quiet">That is what the alert said. If the Mac looks fine, check that Tailscale is on.</p>
+    </template>
+    <template id="down-unlock">
+      <h1>The Mac mini is waiting for your password.</h1>
+      <p>It has restarted. Type the password at its keyboard.</p>
+      <p class="quiet">Until then, nothing reaches Jarvis: not the Claude app, not Termius.</p>
+      <p class="quiet">That is what the alert said. If the Mac looks fine, check that Tailscale is on.</p>
+    </template>
+    <template id="down-login">
+      <h1>The Mac mini is waiting for you to log in.</h1>
+      <p>Log in at its keyboard. Jarvis starts after that.</p>
+      <p class="quiet">Until then, nothing reaches Jarvis: not the Claude app, not Termius.</p>
+      <p class="quiet">That is what the alert said. If the Mac looks fine, check that Tailscale is on.</p>
+    </template>
+    <template id="down-page">
+      <h1>JarvisOS isn't answering, but the Mac mini is on.</h1>
+      <p>Open the Claude app and tell Jarvis.</p>
+      <p class="quiet">Jarvis should still answer there. Termius works too, if Tailscale is on.</p>
+    </template>
+    <template id="down-other">
+      <h1>Something is wrong with the Mac mini or JarvisOS.</h1>
+      <p>Check that the Mac mini is on and logged in.</p>
+      <p class="quiet">If it is, Jarvis should still answer in the Claude app. Termius works too, if Tailscale is on.</p>
+    </template>
     <template id="help-words">
       <p>Check that Tailscale is on.</p>
       <a href="https://claude.ai/artifact/NSRZHmezuvqUUQmhfwmARm" target="_blank" rel="noopener noreferrer" aria-label="Bring Jarvis Back, the run sheet (opens in a new tab)">Bring Jarvis Back<span aria-hidden="true"> ↗</span></a>

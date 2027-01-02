@@ -118,6 +118,7 @@ test('the drill\'s row is its record: the day, the result, and the backup alert 
   assert.equal(say('drill', { state: 'open', why: 'old', at: at(1) }).line, 'The last one passed on Sun 06-01, more than 14 days ago. The backup alert arrived.');
   assert.equal(say('drill', { state: 'open', why: 'practice', alert: 'yes' }).line, 'A practice run on Sun 06-15, which does not count as passed. The backup alert arrived.');
   assert.equal(say('drill', { state: 'open', why: 'unfinished', at: NOW, alert: null }).line, 'One ran today, and not all of its questions were answered.');
+  assert.equal(say('drill', { state: 'open', why: 'short', at: NOW, alert: 'yes' }).line, 'One ran today, but it was cut short, so it does not count.');
   assert.equal(say('drill', { state: 'open', why: 'none' }).line, 'None has run yet.');
   const wait = view({ drill: { state: 'open', why: 'answers', at: NOW } });
   assert.match(wait.line, /Next: your answers to the fire drill\.$/);

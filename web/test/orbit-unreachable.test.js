@@ -7,7 +7,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { reminderHash } from '../src/lib/orbit/page.js';
+import { bellHash, checkHash, downHash, messageHash, reminderHash } from '../src/lib/orbit/page.js';
 import { RUNBOOK_URL, RUNBOOK_LABEL } from '../src/lib/orbit/runbook.js';
 import { DRILL_KEY, STEPS, MAX_DARK_MS, localText } from '../src/lib/orbit/fire-drill.js';
 import { CONTENT_SECURITY_POLICY, createStaticHandler } from '../../server/lib/static.mjs';
@@ -353,7 +353,7 @@ test('Cache Storage that never answers holds up nothing: the page opens, a new w
     const slow = world({ caches, pace: 0.01, waits });
     slow.state = 'proxy';
     await slow.open('/');
-    assert.deepEqual(waits.splice(0).slice(0, 2), [45_000, 3_000]);
+    assert.deepEqual(waits.splice(0).slice(0, 2), [3_000, 3_000]);
     await slow.load('/offline.js');
     assert.deepEqual(waits, [15_000]);
     const off = await started({ src: SW.replace('const SCREEN_ON = true;', 'const SCREEN_ON = false;'), caches, pace: 0.01 });
@@ -361,22 +361,30 @@ test('Cache Storage that never answers holds up nothing: the page opens, a new w
   }
 });
 
-// ---- a server that neither answers nor refuses: the Mac asleep ----
+// ---- a server that neither answers nor refuses: the Mac off or asleep ----
 
-// The worker's timers go by a clock turned by hand; `page` and `small` say what each request meets.
-async function hung({ page, small = () => new Promise(() => {}), spoil = () => {} }) {
+// The worker's timers go by a clock turned by hand; `page` and `small` say what each request meets. `answered`:
+// how long before the opening a page said that the server had answered. `at`: the address that is opened.
+async function hung({ page, small = () => new Promise(() => {}), spoil = () => {}, answered = null, at = '/' }) {
   const clock = { now: 0, timers: new Map(), n: 0 };
   const caches = fakeCaches();
   await started({ caches });
   spoil(caches);
   const listeners = {}, asked = [];
   const later = (fn, ms) => { clock.timers.set(++clock.n, { at: clock.now + ms, fn }); return clock.n; };
-  const self = { location: { origin: ORIGIN }, crypto: webcrypto, addEventListener: (type, fn) => { listeners[type] = fn; } };
+  // The browser's own hash comes from another thread, and the clock turned by hand could run past it.
+  const subtle = { digest: async (_, body) => new Uint8Array(createHash('sha256').update(new Uint8Array(body)).digest()).buffer };
+  const self = { location: { origin: ORIGIN }, crypto: { subtle }, addEventListener: (type, fn) => { listeners[type] = fn; } };
   const fetch = (what, opts) => { const path = new URL(what.url ?? what, ORIGIN).pathname; asked.push([path, clock.now, opts]); return path === '/build.json' ? small(clock, later, opts) : page(clock, later); };
   const signals = { timeout: ms => { const c = new AbortController(); later(() => c.abort(), ms); return c.signal; } };
-  vm.runInNewContext(SW, { self, caches, fetch, URL, Response, AbortSignal: signals, Uint8Array, Array, Promise, String, Number, JSON, Object, Error, setTimeout: later, clearTimeout: t => clock.timers.delete(t) });
+  class ClockDate extends Date { static now() { return 1e12 + clock.now; } }
+  vm.runInNewContext(SW, { self, caches, fetch, URL, Response, AbortSignal: signals, Uint8Array, Array, Promise, String, Number, JSON, Object, Error, Date: ClockDate, setTimeout: later, clearTimeout: t => clock.timers.delete(t) });
   const out = { asked, clock, res: undefined, at: null };
-  listeners.fetch({ request: { method: 'GET', mode: 'navigate', url: `${ORIGIN}/` }, waitUntil: () => {}, respondWith: p => p.then(r => r, e => e).then(r => { out.res = r; out.at = clock.now; }) });
+  out.noted = 0;
+  out.tell = (data, ports = [{ postMessage: m => { assert.equal(m, 'noted'); out.noted++; } }]) => listeners.message({ data, ports });
+  out.open = where => { out.res = undefined; listeners.fetch({ request: { method: 'GET', mode: 'navigate', url: `${ORIGIN}${where}` }, waitUntil: () => {}, respondWith: p => p.then(r => r, e => e).then(r => { out.res = r; out.at = clock.now; }) }); };
+  if (answered !== null) { out.tell({ type: 'server-answered' }); clock.now = answered; }
+  out.open(at);
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
   out.until = async ms => {
     for (;;) {
@@ -394,35 +402,101 @@ const SERVED = body => new Response(body, { headers: { 'Content-Security-Policy'
 const never = () => new Promise(() => {});
 const after = (ms, give) => (clock, later) => new Promise((ok, no) => later(() => { try { ok(give()); } catch (e) { no(e); } }, ms));
 
-test('a Mac that never answers: the screen comes well inside WebKit\'s 70 s, the kept copy\'s wait counted', async () => {
+test('a Mac that never answers: the screen comes after eight seconds, the kept copy\'s wait beside it', async () => {
   const h = await hung({ page: never });
-  await h.until(59_999);
+  await h.until(7_999);
   assert.equal(h.res, undefined, 'not before');
-  await h.until(70_000);
+  await h.until(11_000);
   await isScreen(h.res);
-  assert.ok(h.at >= 60_000 && h.at + 3_000 <= 65_000, `${h.at}`);
-  assert.deepEqual(h.asked.map(a => a.slice(0, 2)), [['/', 0], ['/build.json', 45_000]]);
+  assert.ok(h.at >= 8_000 && h.at <= 9_000, `${h.at}`); // the last second only where the small file's end is late, as in this fake
+  assert.deepEqual(h.asked.map(a => a.slice(0, 2)), [['/', 0], ['/build.json', 3_000]]);
   const { cache, credentials } = h.asked[1][2];
   assert.deepEqual([cache, credentials], ['no-store', 'omit']);
 });
 
+test('the opening right after the server answered is waited for a minute, well inside WebKit\'s 70 s: a slow line never goes from the screen to the screen', async () => {
+  for (const answered of [0, 9_999]) {
+    const h = await hung({ page: never, answered });
+    await h.until(answered + 59_999);
+    assert.equal(h.res, undefined, 'not before');
+    await h.until(answered + 70_000);
+    await isScreen(h.res);
+    assert.ok(h.at - answered >= 60_000 && h.at - answered + 3_000 <= 65_000, `${h.at}`);
+    // For that one opening only.
+    h.open('/');
+    await h.until(answered + 79_000);
+    await isScreen(h.res);
+  }
+  // The page hears that it was noted, and waits for that before it loads.
+  const told = await hung({ page: never, answered: 0 });
+  assert.equal(told.noted, 1);
+  assert.doesNotThrow(() => told.tell({ type: 'server-answered' }, []));
+  // The one opening uses it up, also when it is over at once.
+  let n = 0;
+  const two = await hung({ page: (clock, later) => (n++ === 0 ? Promise.resolve(SERVED(APP)) : never(clock, later)), answered: 0 });
+  await two.until(0);
+  assert.equal(await two.res.text(), APP);
+  two.open('/');
+  await two.until(9_000);
+  await isScreen(two.res);
+  // A slow page comes whole, after far longer than eight seconds.
+  const slow = await hung({ page: after(40_000, () => SERVED(APP)), answered: 0 });
+  await slow.until(40_000);
+  assert.equal(await slow.res.text(), APP);
+  // Long ago, or something else said: an opening like any other.
+  const old = await hung({ page: never, answered: 10_000 });
+  await old.until(19_000);
+  await isScreen(old.res);
+  for (const data of [null, undefined, 'server-answered', {}, { type: 'other' }]) {
+    const h = await hung({ page: never, at: '/api' });
+    h.tell(data);
+    assert.equal(h.noted, 0);
+    h.open('/');
+    await h.until(9_000);
+    await isScreen(h.res);
+  }
+});
+
 test('a slow page is waited for: whenever the server answers anything of its own, or the page comes meanwhile', async () => {
   // The small file came, and the page only long after.
-  for (const small of [() => Promise.resolve(SERVED('{}')), after(14_000, () => SERVED('{}')), () => Promise.resolve(new Response('no', { status: 404, headers: { 'Content-Security-Policy': POLICY } }))]) {
+  for (const small of [() => Promise.resolve(SERVED('{}')), after(4_900, () => SERVED('{}')), () => Promise.resolve(new Response('no', { status: 404, headers: { 'Content-Security-Policy': POLICY } }))]) {
     const h = await hung({ page: after(200_000, () => SERVED(APP)), small });
     await h.until(199_000);
     assert.equal(h.res, undefined, 'still waited for');
     await h.until(201_000);
     assert.equal(await h.res.text(), APP);
   }
-  // The page came first, before the small file was asked for or beside it.
-  for (const [ms, asks] of [[44_000, 1], [59_000, 2]]) {
+  // The page came first, before the small file was asked for or beside it: also on a phone whose first word to the
+  // Mac was lost, which WireGuard says again after 5 to 5.33 s.
+  for (const [ms, asks] of [[2_900, 1], [5_400, 2], [7_900, 2]]) {
     const h = await hung({ page: after(ms, () => SERVED(APP)) });
     await h.until(ms);
     assert.equal(await h.res.text(), APP);
     await h.until(300_000);
     assert.equal(h.asked.length, asks);
   }
+});
+
+test('an alert\'s address gets the screen at once, with the server up, down or hanging, and asks for nothing', async () => {
+  for (const at of ['/#down/off', '/#down/page', '/#down/zzz', '/#down/', '/#down/%3Cb%3E']) {
+    const h = await hung({ page: never, at });
+    await h.until(0);
+    await isScreen(h.res);
+    assert.deepEqual([h.at, h.asked], [0, []], at);
+  }
+  const w = await started();
+  await isScreen(await w.open('/#down/login'));
+  // Any other address is an opening like any other, and so is this one where no whole screen is kept.
+  for (const at of ['/#downtown', '/#chat', '/?x=1', '/down/off', '/x/#down/off']) assert.equal(await (await w.open(at)).text(), APP, at);
+  const bare = await hung({ page: () => Promise.resolve(SERVED(APP)), at: '/#down/off', spoil: c => { for (const m of c.all.values()) m.delete('/offline.js'); } });
+  await bare.until(0);
+  assert.equal(await bare.res.text(), APP);
+  // It uses up nothing of what the page said: the opening after it is still waited for.
+  const then = await hung({ page: never, answered: 0, at: '/#down/off' });
+  await then.until(0);
+  then.open('/');
+  await then.until(50_000);
+  assert.equal(then.res, undefined);
 });
 
 test('once its first line is there a page has no limit: a body that takes minutes comes whole', async () => {
@@ -437,14 +511,14 @@ test('once its first line is there a page has no limit: a body that takes minute
 test('a small file that fails, or the proxy\'s bare 502 for it, is no answer of the server\'s', async () => {
   for (const small of [() => Promise.reject(new TypeError('Load failed')), () => Promise.resolve(new Response(null, { status: 502 }))]) {
     const h = await hung({ page: never, small });
-    await h.until(65_000);
+    await h.until(8_000);
     await isScreen(h.res);
   }
 });
 
 test('a page that fails while it is waited for gets the screen at once, and one that comes after the screen is let go', async () => {
-  const h = await hung({ page: after(50_000, () => { throw new TypeError('Load failed'); }) });
-  await h.until(50_000);
+  const h = await hung({ page: after(4_000, () => { throw new TypeError('Load failed'); }) });
+  await h.until(4_000);
   await isScreen(h.res);
   let let_go = 0;
   const l = await hung({ page: after(90_000, () => SERVED(new ReadableStream({ cancel: () => { let_go++; } }))) });
@@ -481,9 +555,9 @@ const HTML = FILES['/offline.html'];
 
 test('the screen\'s words, the run sheet\'s one address, and nothing about where this runs', () => {
   assert.match(HTML, /<html lang="en">/);
-  assert.match(HTML, /<h1>JarvisOS isn't answering\.<\/h1>\s*<p>It may be updating\. Trying again\.<\/p>/);
+  assert.match(HTML, /<h1>JarvisOS isn't answering\.<\/h1>\s*<p>It may be updating, or the connection is slow\. Trying again\.<\/p>/);
   const [before, later] = HTML.split('<template id="help-words">');
-  assert.doesNotMatch(before, /Tailscale|claude\.ai/, 'only after a minute');
+  assert.doesNotMatch(before, /Check that Tailscale|claude\.ai/, 'only after a minute');
   assert.match(before, /<div id="help" role="status"><\/div>/, 'there from the start, so VoiceOver says what is put in it');
   assert.match(later, /<p>Check that Tailscale is on\.<\/p>/);
   const link = later.match(/<a href="([^"]+)" target="_blank" rel="noopener noreferrer" aria-label="([^"]+)">([^<]+)</);
@@ -517,8 +591,8 @@ test('light and dark: every pair of colours reads (4.5 to 1 or more)', () => {
 // what becomes of each style or script it adds: 'load', 'error', or null for nothing yet.
 // `kept`: what the device's storage holds under the fire drill's key (undefined: a browser
 // with no storage at all); `s.drill` is what stands in the drill's place, `s.until` its time.
-function screen({ path = '/', hidden = false, reloaded = false, part = () => 'load', answer = () => { throw new TypeError('Load failed'); }, kept } = {}) {
-  const s = { now: 1e12, tries: [], timers: new Map(), went: [], help: 0, answer, part, on: {}, body: ['main', 'template'], head: ['/offline.css'], added: [], drill: [], until: null, classes: new Set(), read: [] };
+function screen({ path = '/', hash = '#chat', hidden = false, reloaded = false, part = () => 'load', answer = () => { throw new TypeError('Load failed'); }, kept, notes = true } = {}) {
+  const s = { now: 1e12, tries: [], timers: new Map(), went: [], help: 0, answer, part, on: {}, body: ['main', 'template'], head: ['/offline.css'], added: [], drill: [], until: null, classes: new Set(), read: [], hash, says: null, told: [] };
   let id = 0;
   // Just enough of a page: an element is what it was made from, and where it sits.
   const node = (tag, attrs) => ({ tag, ...attrs, heard: {}, addEventListener(type, fn) { this.heard[type] = fn; }, getAttribute(n) { return this[n]; }, remove() { for (const at of [s.head, s.body]) { const i = at.indexOf(this); if (i >= 0) at.splice(i, 1); } } });
@@ -550,18 +624,22 @@ function screen({ path = '/', hidden = false, reloaded = false, part = () => 'lo
     },
     querySelector: q => { assert.equal(q, 'main'); return s.body.includes('main') ? { classList: { add: c => s.classes.add(c), remove: c => s.classes.delete(c) } } : null; },
     getElementById: name => (name === 'help' ? { get childElementCount() { return s.help; }, append: () => { s.help++; } }
+      : name === 'words' ? (s.body.includes('main') ? { replaceChildren: what => { s.says = what; } } : null)
+      : name.startsWith('down-') ? (HTML.includes(`<template id="${name}">`) ? { content: { cloneNode: deep => { assert.equal(deep, true); return name; } } } : null)
       : name === 'drill' ? (s.body.includes('main') ? { append: el => { s.drill.push(el); }, replaceChildren: () => { s.drill.length = 0; } } : null)
         : name === 'drill-words' ? { content: { cloneNode: deep => { assert.equal(deep, true); return { querySelector: q => { assert.equal(q, '.until'); s.until = { textContent: '' }; return s.until; } }; } } }
           : { content: { cloneNode: () => ({}) } })
   };
-  const window = { location: { pathname: path, href: `${ORIGIN}${path}?x=1#chat`, reload: () => s.went.push('reload'), replace: to => s.went.push(to) }, addEventListener: on('window') };
+  const location = { pathname: path, get hash() { return s.hash; }, get href() { return `${ORIGIN}${path}?x=1${s.hash}`; }, reload: () => s.went.push('reload'), replace: to => { s.went.push(to); if (to.startsWith('#')) { s.hash = to; for (const fn of s.on['window:hashchange'] ?? []) fn({}); } } };
+  const window = { location, addEventListener: on('window') };
   if (kept !== undefined) window.localStorage = { getItem: key => { s.read.push(key); return typeof kept === 'function' ? kept() : kept; } };
   class FakeDate extends Date { static now() { return s.now; } }
   const signals = { timeout: ms => { const c = new AbortController(); s.timers.set(++id, { at: s.now + ms, fn: () => c.abort() }); return c.signal; } };
-  const fetch = (url, opts) => { s.tries.push([url, opts.cache, s.now]); return new Promise((ok, no) => { opts.signal.addEventListener('abort', () => no(new Error('aborted'))); Promise.resolve().then(() => s.answer(url)).then(r => { if (r) ok(r); }, no); }); };
+  const fetch = (url, opts) => { s.tries.push([url, opts.cache, s.now, opts.signal]); return new Promise((ok, no) => { opts.signal.addEventListener('abort', () => no(new Error('aborted'))); Promise.resolve().then(() => s.answer(url)).then(r => { if (r) ok(r); }, no); }); };
   vm.runInNewContext(FILES['/offline.js'], {
     document, window, fetch, performance, DOMParser, AbortController, AbortSignal: signals, Date: FakeDate, Promise,
-    navigator: { serviceWorker: { addEventListener: on('worker') } },
+    navigator: { serviceWorker: { addEventListener: on('worker'), controller: notes === null ? null : { postMessage: (m, [port]) => { s.told.push([m.type, s.went.length]); if (notes === 'throws') throw new Error('DataCloneError'); if (notes) Promise.resolve().then(() => port.other.onmessage?.({ data: 'noted' })); } } } },
+    MessageChannel: class { constructor() { this.port1 = {}; this.port2 = { other: this.port1 }; } },
     setTimeout: (fn, ms) => { s.timers.set(++id, { at: s.now + ms, fn }); return id; },
     clearTimeout: i => { s.timers.delete(i); }
   });
@@ -577,21 +655,22 @@ function screen({ path = '/', hidden = false, reloaded = false, part = () => 'lo
     s.now = end;
   };
   s.say = async (where, type, e = {}) => { for (const fn of s.on[`${where}:${type}`] ?? []) fn(e); await settle(); };
+  s.view = to => { document.visibilityState = to; }; // without a word of it
   s.show = async yes => { document.visibilityState = yes ? 'visible' : 'hidden'; await s.say('document', 'visibilitychange'); };
   return s;
 }
 const ours = (status = 200) => new Response('{}', { status, headers: { 'Content-Security-Policy': POLICY } });
 
-test('it tries every five seconds, and every fifteen after a minute, when the help comes, once', async () => {
+test('it tries at once and every five seconds, and every fifteen after a minute, when the help comes, once', async () => {
   const s = screen();
   await s.pass(59_000);
-  assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
+  assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
   assert.deepEqual(s.tries[0].slice(0, 2), ['/build.json', 'no-store']);
   assert.equal(s.help, 0);
   await s.pass(1_000);
   assert.equal(s.help, 1, 'at a minute');
   await s.pass(60_000);
-  assert.deepEqual(s.tries.slice(12).map(t => (t[2] - 1e12) / 1000), [75, 90, 105, 120]);
+  assert.deepEqual(s.tries.slice(12).map(t => (t[2] - 1e12) / 1000), [60, 75, 90, 105, 120]);
   assert.equal(s.help, 1);
   assert.deepEqual(s.went, []);
 });
@@ -601,11 +680,12 @@ test('once the server itself answers, the same address opens, once; the proxy\'s
     const s = screen({ answer: () => ours(status) });
     await s.pass(120_000);
     assert.deepEqual([s.went, s.tries.length], [['reload'], 1], String(status));
+    assert.deepEqual(s.told, [['server-answered', 0]], 'the worker is told first, so it waits for that load');
   }
   for (const answer of [() => new Response(null, { status: 502 }), () => new Response('', { status: 503 }), () => ours(404)]) {
     const s = screen({ answer });
-    await s.pass(30_000);
-    assert.deepEqual([s.went, s.tries.length], [[], 6]);
+    await s.pass(29_000);
+    assert.deepEqual([s.went, s.tries.length, s.told], [[], 6, []]);
     s.answer = () => ours();
     await s.pass(5_000);
     assert.deepEqual(s.went, ['reload']);
@@ -636,20 +716,184 @@ test('out of view it asks nothing; back in view, or online again, it tries at on
   assert.equal(s.tries.length, n + 3);
 });
 
-test('a server that never answers: a try ends after ten seconds, one at a time, and an old try can\'t speak for a new one', async () => {
+test('a server that never answers: each question has thirty seconds, the next goes out beside it, and out of view none is left', async () => {
   const s = screen({ answer: () => null });
-  await s.pass(59_000);
+  await s.pass(29_000);
+  assert.equal(s.tries.length, 6);
+  const under = () => s.tries.filter(t => !t[3].aborted).length;
+  assert.equal(under(), 6);
+  await s.pass(30_000);
+  assert.deepEqual([s.tries.length, under()], [12, 6], 'never more than six at a time');
   assert.equal(s.help, 0);
-  await s.pass(16_000);
-  assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [5, 20, 35, 50, 75], 'the fourth ends at a minute, so the next waits fifteen');
+  await s.pass(1_000);
   assert.equal(s.help, 1);
-  // Hidden mid-try, and shown again: the one that was cut off sets no timer of its own.
+  await s.pass(60_000);
+  assert.equal(under(), 2);
+  // Hidden meanwhile, and shown again: what was under way is over, and asked anew.
   await s.show(false);
-  assert.equal(s.timers.size, 0, 'nothing left running out of view');
+  assert.deepEqual([under(), s.timers.size], [0, 1], 'nothing asked out of view, and the time still runs');
   await s.show(true);
   await s.show(true);
-  assert.equal(s.timers.size, 1, 'one try\'s limit');
+  assert.deepEqual([under(), s.timers.size], [1, 2], 'one question\'s limit, and the next one');
   assert.deepEqual(s.went, []);
+});
+
+test('the browser never says that the screen is back in view: the next question goes out by itself all the same', async () => {
+  for (const reloaded of [false, 'entry']) {
+    const s = screen({ reloaded });
+    await s.pass(1_000);
+    await s.show(false);
+    const n = s.tries.length;
+    await s.pass(30_000);
+    assert.equal(s.tries.length, n, 'out of view nothing is asked');
+    s.view('visible');
+    s.answer = serving;
+    await s.pass(5_000);
+    assert.equal(s.tries.length > n, true);
+    if (reloaded) isRunning(s); else assert.deepEqual(s.went, ['reload']);
+  }
+  // Nor when it went out of view while JarvisOS was starting here, and that failed.
+  let give;
+  const s = screen({ reloaded: 'entry', answer: url => (url === '/build.json' ? ours() : new Promise(ok => { give = ok; })) });
+  await s.pass(1_000);
+  await s.show(false);
+  give(page('', 500));
+  await s.pass(20_000);
+  s.view('visible');
+  s.answer = serving;
+  await s.pass(5_000);
+  isRunning(s);
+});
+
+test('a line so slow that an answer takes 28 s: the first question\'s answer opens JarvisOS, and the others are ended', async () => {
+  let give = null;
+  const s = screen({ answer: () => (give === null ? new Promise(ok => { give = ok; }) : null) });
+  await s.pass(28_000);
+  assert.equal(s.tries.length, 6);
+  give(ours());
+  await s.pass(0);
+  assert.deepEqual(s.went, ['reload']);
+  assert.equal(s.tries.slice(1).every(t => t[3].aborted), true);
+  await s.pass(300_000);
+  assert.deepEqual([s.went, s.tries.length, s.timers.size], [['reload'], 6, 0], 'and nothing starts that load over');
+  // Two answers in one moment are one.
+  const both = [];
+  const t = screen({ answer: () => new Promise(ok => { both.push(ok); }) });
+  await t.pass(5_000);
+  for (const ok of both) ok(ours());
+  await t.pass(60_000);
+  assert.deepEqual(t.went, ['reload']);
+});
+
+test('it loads once the worker has noted that the server answered, or after a second without a word, and nothing starts again meanwhile', async () => {
+  const s = screen({ answer: () => ours(), notes: false });
+  await s.pass(999);
+  assert.deepEqual([s.went, s.told.length], [[], 1]);
+  await s.show(false); await s.show(true); await s.say('window', 'online');
+  assert.equal(s.tries.length, 1, 'no second question beside it');
+  await s.pass(1);
+  assert.deepEqual([s.went, s.timers.size], [['reload'], 0]);
+  // With its receipt, at once; and where no worker is this page's, too.
+  // And where the word can't be given at all.
+  for (const notes of [true, null, 'throws']) {
+    const t = screen({ answer: () => ours(), notes });
+    await t.pass(0);
+    assert.deepEqual([t.went, t.timers.size], [['reload'], 0], String(notes));
+  }
+  // That load came to nothing, and he comes back to the screen: it asks again.
+  await s.show(false); await s.show(true);
+  assert.equal(s.tries.length, 2);
+});
+
+// ---- what an alert said is wrong (docs/readme/when-jarvisos-is-down.md) ----
+
+// The mini may be back long since, and the phone's own Tailscale be off.
+const SAID = 'That is what the alert said. If the Mac looks fine, check that Tailscale is on.';
+const DOWN = {
+  off: ['The Mac mini is off or has no network.', 'Check its power and the Wi-Fi.', 'Until it is back, nothing reaches Jarvis: not the Claude app, not Termius.', SAID],
+  unlock: ['The Mac mini is waiting for your password.', 'It has restarted. Type the password at its keyboard.', 'Until then, nothing reaches Jarvis: not the Claude app, not Termius.', SAID],
+  login: ['The Mac mini is waiting for you to log in.', 'Log in at its keyboard. Jarvis starts after that.', 'Until then, nothing reaches Jarvis: not the Claude app, not Termius.', SAID],
+  page: ["JarvisOS isn't answering, but the Mac mini is on.", 'Open the Claude app and tell Jarvis.', 'Jarvis should still answer there. Termius works too, if Tailscale is on.'],
+  other: ['Something is wrong with the Mac mini or JarvisOS.', 'Check that the Mac mini is on and logged in.', 'If it is, Jarvis should still answer in the Claude app. Termius works too, if Tailscale is on.']
+};
+
+test('each kind of alert has its lines, word for word, and only where Jarvis can be reached do they say so', () => {
+  const found = Object.fromEntries([...HTML.matchAll(/<template id="down-([a-z]+)">\s*<h1>([^<]+)<\/h1>\s*<p>([^<]+)<\/p>\s*<p class="quiet">([^<]+)<\/p>\s*(?:<p class="quiet">([^<]+)<\/p>\s*)?<\/template>/g)].map(m => [m[1], m.slice(2).filter(Boolean)]));
+  assert.deepEqual(found, DOWN);
+  assert.equal(HTML.match(/<template id="down-/g).length, 5);
+  // Written down for who sends the alerts, in the same words.
+  const doc = readFileSync(new URL('../../docs/readme/when-jarvisos-is-down.md', import.meta.url), 'utf8');
+  for (const [kind, lines] of Object.entries(DOWN)) {
+    if (kind !== 'other') assert.ok(doc.includes(`\`/#down/${kind}\``), kind);
+    for (const line of lines) assert.ok(doc.includes(line), line);
+  }
+  assert.match(HTML, /<\/div>\s*<p class="quiet">JarvisOS opens by itself when it's back\.<\/p>\s*<div id="drill"/, 'under each of them');
+});
+
+test('the address picks the words from a fixed list; any other word gets the general ones, and nothing of it is shown', async () => {
+  for (const kind of ['off', 'unlock', 'login', 'page']) assert.equal(screen({ hash: `#down/${kind}` }).says, `down-${kind}`);
+  for (const bad of ['', 'zzz', 'other', 'off/', 'off?x', 'OFF', 'off%20', 'toString', 'constructor', '<b>x</b>', '../help-words']) assert.equal(screen({ hash: `#down/${bad}` }).says, 'down-other', bad);
+  for (const plain of ['', '#chat', '#down', '#downoff', '#overview']) assert.equal(screen({ hash: plain }).says, null, plain);
+  assert.doesNotMatch(FILES['/offline.js'], /textContent = (?!new Date)/, 'the one text it sets is a time');
+});
+
+test('from an alert\'s address JarvisOS opens at its own, as soon as the server answers', async () => {
+  for (const reloaded of [false, 'entry']) {
+    const s = screen({ hash: '#down/off', reloaded, answer: () => ours() });
+    await s.pass(0);
+    assert.deepEqual([s.went, s.told, s.tries.length], [['/'], [['server-answered', 0]], 1]);
+    await s.pass(60_000);
+    assert.deepEqual(s.went, ['/']);
+  }
+  const s = screen({ hash: '#down/page' });
+  await s.pass(20_000);
+  assert.deepEqual(s.went, []);
+  s.answer = () => ours();
+  await s.pass(5_000);
+  assert.deepEqual(s.went, ['/']);
+});
+
+test('every other notification tapped while the screen is open goes to the address the page itself would take', async () => {
+  const mark = '0123456789abcdef';
+  const ats = ['#overview', '#board/abcd1234', '#board/0a1b2c3d-4e5f', '#chat/12/m_abc123def', '#down/off', '#chat', '#board', '#board/short', '#board/ABCD1234', '#overview\n', '#chat/12/m_abc', '#chat/x/m_abc123def', 'https://other.example/#overview', '/#overview', '', undefined, null, 7];
+  const kinds = [['open-bell', 'at', bellHash, ats], ['open-message', 'at', messageHash, ats], ['open-down', 'at', downHash, ats],
+    ['open-check', 'ref', checkHash, [mark, '0123456789ABCDEF', `${mark}0`, '../x', undefined, null]], ['open-reminder', 'ref', reminderHash, [mark, `${mark}0`, undefined]]];
+  for (const [type, key, own, values] of kinds) {
+    let taken = 0;
+    for (const v of values) {
+      const s = screen();
+      await s.say('worker', 'message', { data: { type, [key]: v } });
+      assert.deepEqual(s.went, own(v) === null ? [] : [own(v)], `${type} ${v}`);
+      taken += s.went.length;
+    }
+    assert.ok(taken > 0, type);
+  }
+  // Each type the page knows is one the screen knows.
+  const typesIn = text => [...new Set([...text.matchAll(/'(open-[a-z]+)'/g)].map(m => m[1]))].sort();
+  assert.deepEqual(typesIn(FILES['/offline.js']), typesIn(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8')));
+});
+
+test('an alert tapped while the screen is open says its words there; another tap leaves them, and is where JarvisOS opens', async () => {
+  const s = screen();
+  assert.equal(s.says, null);
+  await s.say('worker', 'message', { data: { type: 'open-down', at: '#down/off' } });
+  assert.equal(s.says, 'down-off');
+  await s.say('worker', 'message', { data: { type: 'open-down', at: '#down/unlock' } });
+  assert.equal(s.says, 'down-unlock');
+  for (const at of ['#chat', '/x', '#down/', '#down/a b', '#down/OFF', 'https://other.example/#down/off', undefined]) await s.say('worker', 'message', { data: { type: 'open-down', at } });
+  assert.deepEqual(s.went, ['#down/off', '#down/unlock']);
+  await s.say('worker', 'message', { data: { type: 'open-chat' } });
+  assert.equal(s.says, 'down-unlock');
+  s.answer = () => ours();
+  await s.pass(5_000);
+  assert.deepEqual(s.went.slice(2), ['#chat', 'reload']);
+  // Once JarvisOS runs in this page, such an address is its own business.
+  const t = screen({ reloaded: 'entry', answer: serving });
+  await t.pass(0);
+  isRunning(t);
+  t.hash = '#down/off';
+  await t.say('window', 'hashchange');
+  assert.equal(t.says, null);
 });
 
 test('a notification tapped while the screen is open: its tab opens once JarvisOS is back, as on the page', async () => {
@@ -663,6 +907,10 @@ test('a notification tapped while the screen is open: its tab opens once JarvisO
   for (const ref of ['0123456789abcdef', '../x', '0123456789ABCDEF', '0123456789abcdef0', undefined]) await s.say('worker', 'message', { data: { type: 'open-reminder', ref } });
   await s.say('worker', 'message', { data: { type: 'open-question' } });
   assert.deepEqual(s.went.slice(2), [reminderHash('0123456789abcdef'), '#question']);
+  // An alert's goes to its post, or to the Feed for any other shape of address.
+  const post = '#feed/post/0123456789abcdef';
+  for (const at of [post, `${post}-2`, `${post}-0`, `${post}x`, `https://evil.example/${post}`, '#chat', undefined]) await s.say('worker', 'message', { data: { type: 'open-feed', at } });
+  assert.deepEqual(s.went.slice(4), [post, `${post}-2`, '#feed', '#feed', '#feed', '#feed', '#feed']);
   const map = /\{ 'open-chat': '#chat', 'open-feed': '#feed' \}\[e\.data\?\.type\]/;
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), map);
   assert.match(FILES['/offline.js'], map);
@@ -738,7 +986,7 @@ test('the server drops again while it starts: the screen stays, tries on, and th
     await s.pass(59_000);
     isWaiting(s);
     assert.equal(s.help, 0, String(i));
-    assert.equal(s.tries.filter(t => t[0] === '/build.json').length, 11, `${i}: every five seconds`);
+    assert.equal(s.tries.filter(t => t[0] === '/build.json').length, 12, `${i}: every five seconds`);
     await s.pass(60_000);
     isWaiting(s);
     assert.equal(s.help, 1, `${i}: the help`);
@@ -746,10 +994,10 @@ test('the server drops again while it starts: the screen stays, tries on, and th
     await s.pass(15_000);
     isRunning(s);
   }
-  // A page that never comes is given up after ten seconds.
+  // A page that never comes is given up after thirty seconds.
   const s = screen({ reloaded: 'entry', answer: url => (url === '/build.json' ? ours() : null) });
-  await s.pass(21_000);
-  assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [5, 5, 20, 20]);
+  await s.pass(36_000);
+  assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [0, 0, 35, 35]);
   isWaiting(s);
 });
 
@@ -759,7 +1007,7 @@ test('a page of a shape it can\'t start: the screen and the help as ever, and af
     await s.pass(119_000);
     isWaiting(s);
     assert.equal(s.help, 1);
-    await s.pass(16_000);
+    await s.pass(46_000);
     assert.deepEqual([s.went, s.timers.size], [['reload'], 0], 'once: the page it brings has a clock of its own');
   }
   // Only for that: a server that sends no page at all is waited for where he is.
@@ -773,7 +1021,7 @@ test('a page of a shape it can\'t start: the screen and the help as ever, and af
 test('a style or a script that never comes: a real reload after two minutes, only while the server answers, and never over JarvisOS', async () => {
   for (const hangs of ['link', 'script']) {
     const s = screen({ reloaded: 'entry', answer: serving, part: el => (el.tag === hangs ? null : 'load') });
-    await s.pass(5_000 + 119_000);
+    await s.pass(119_000);
     assert.deepEqual([s.went, s.help], [[], 1], hangs);
     // The Mac asleep: nothing to load, so the screen stays and asks on.
     s.answer = () => { throw new TypeError('Load failed'); };
@@ -786,7 +1034,7 @@ test('a style or a script that never comes: a real reload after two minutes, onl
   }
   // It comes in the very moment the server is asked: JarvisOS runs, and nothing reloads it.
   const s = screen({ reloaded: 'entry', answer: serving, part: el => (el.tag === 'script' ? null : 'load') });
-  await s.pass(5_000 + 119_000);
+  await s.pass(119_000);
   s.answer = () => null;
   await s.pass(1_000);
   s.head.at(-1).heard.load();
@@ -839,7 +1087,7 @@ test('a fire drill under way: the screen says what to do until its time, and the
   assert.deepEqual([...s.classes], ['drill']);
   // The retries go on as ever, and "check Tailscale" does not come up over a drill.
   await s.pass(120_000);
-  assert.deepEqual(s.tries.slice(0, 3).map(t => (t[2] - AT) / 1000), [5, 10, 15]);
+  assert.deepEqual(s.tries.slice(0, 3).map(t => (t[2] - AT) / 1000), [0, 5, 10]);
   assert.equal(s.help, 0);
   assert.deepEqual(s.read, [DRILL_KEY]);
   // A minute after its end the words go, whether JarvisOS is back or not, and the help comes.
@@ -878,7 +1126,7 @@ test('nothing kept, something else kept, a drill that is over, too long or not y
     assert.deepEqual([s.drill.length, [...s.classes], s.until], [0, [], null], name);
     // And the screen is whole: it tries, and the help comes at a minute.
     await s.pass(60_000);
-    assert.equal(s.tries.length, 12, name);
+    assert.equal(s.tries.length, 13, name);
     assert.equal(s.help, 1, name);
   }
   // In the minute before it goes dark (the page reloaded just then) the words are up already.
@@ -898,6 +1146,6 @@ test('the drill\'s words on the kept screen are the page\'s own three steps, and
   assert.match(words, /<p class="drill-head">This is your fire drill\. JarvisOS is dark until <span class="until"><\/span> and comes back by itself\.<\/p>/);
   assert.match(words, /<p class="quiet">When it is back, JarvisOS asks what reached you\.<\/p>/);
   assert.doesNotMatch(words, /https?:|claude\.ai|<a\b/);
-  assert.match(FILES['/offline.css'], /main\.drill h1 \+ p \{ display: none; \}/, '"It may be restarting" is not said over a drill');
+  assert.match(FILES['/offline.css'], /main\.drill #words p \{ display: none; \}/, '"It may be updating" is not said over a drill');
   assert.match(FILES['/offline.js'], /if \(drilling\) return;/);
 });

@@ -5,9 +5,9 @@ storage (`web/src/lib/orbit/left-out.js`) until he closes it (a new ×), picks a
 
 - **Kept, not held.** Holding the build back until he has seen the line would leave an old page open for as long as he stays out of Chat.
 - **The tab's storage, not the device's.** The line holds a file's name, and it goes with the tab. So if iOS ends the app, the line is gone as before.
-- Left: with several files that fail, only the last one is named (the review of 12-23, L2).
+- With several files that fail, each is named since [2027-01-01](2027-01-01-small-faults-before-the-drill.md).
 
-**B. The blank page.** How it works: README, "When JarvisOS can't be reached", "A server that never answers".
+**B. The blank page.** (The minute became eight seconds on 2027-01-01: [the kept screen comes sooner](2027-01-01-the-kept-screen-comes-sooner.md).) How it works: README, "When JarvisOS can't be reached", "A server that never answers".
 
 - **Why there is a limit now, when there was none on purpose.** The reason against one was that slow would be called "isn't answering". So time alone never decides: the server must also leave a small file without an answer, asked for at 45 s
   and given 15 s of its own. That also covers a phone that slept half-way, whose timers are all due at once when it wakes.

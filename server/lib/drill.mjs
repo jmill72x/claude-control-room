@@ -38,7 +38,7 @@
 // newest stays on the page whatever its age.
 import { randomBytes } from 'node:crypto';
 import { DARK_MS, MAX_DARK_MS, VERSION as MARKER_VERSION, writeMarker, monoNow } from './drill-gate.mjs';
-import { QUESTIONS, READY_ITEMS, OFF_WHY, drillResult, localDay, dayOf, feedStart, feedOff, feedResult } from './drill-text.mjs';
+import { QUESTIONS, READY_ITEMS, OFF_WHY, drillResult, isShort, localDay, dayOf, feedStart, feedOff, feedResult } from './drill-text.mjs';
 
 export const VERSION = 1;
 export const FILE_MAX_BYTES = 32 * 1024;
@@ -109,6 +109,7 @@ function recordOf(d) {
     runs: Number.isSafeInteger(d.runs) && d.runs >= 0 ? d.runs : null,
     backAt: d.state === 'back' ? d.backAt : null,
     gate: typeof d.gate === 'string' ? d.gate.slice(0, 40) : null,
+    darkFor: d.state !== 'back' ? null : Number.isFinite(d.darkFor) && d.darkFor >= 0 ? d.darkFor : d.backAt - d.darkAt,
     answers: Object.fromEntries(QUESTIONS.map(q => [q, isAnswer(d.answers?.[q]) ? d.answers[q] : null])),
     answeredAt: time(d.answeredAt), tail,
     closedAt: time(d.closedAt), fedAt: time(d.fedAt), toldAt: time(d.toldAt)
@@ -130,7 +131,8 @@ function recordOf(d) {
 //                anything else for "can't tell", as `lookUpdate()` last found it (async; asked
 //                for the page, at the start and at the dark time)
 //   launchd()    whether launchd started this process, so that it starts it again
-//   busy()       whether a file write of this process is in flight, as far as Node says
+//   busy()       whether a file write of this process is in flight, as far as Node says, or a
+//                notification on its way to the push service
 // `tell(fields)` makes the lead's event ({ status, seq }); `feed(line)` puts a line in the Feed;
 // `push(deviceId)` sends the test notification ({ outcome }); `exit(code)` ends the process.
 export function createDrill({
@@ -298,7 +300,7 @@ export function createDrill({
     }
     if (d.toldAt === null && at - d.closedAt < TELL_FOR_MS) {
       let t = null;
-      try { t = await tell({ kind: 'result', id: d.id, at: d.closedAt, darkAt: d.darkAt, until: d.until, backAt: d.backAt, notReady: d.notReady, answers: d.answers, tail: d.tail?.a ?? null }); } catch { t = null; }
+      try { t = await tell({ kind: 'result', id: d.id, at: d.closedAt, darkAt: d.darkAt, until: d.until, backAt: d.backAt, darkFor: d.darkFor, notReady: d.notReady, answers: d.answers, tail: d.tail?.a ?? null }); } catch { t = null; }
       if (t?.status === 'made' || t?.status === 'refused') {
         d.toldAt = at;
         await saveQuietly();
@@ -306,7 +308,7 @@ export function createDrill({
       }
     }
   }
-  const viewOfResult = d => ({ darkAt: d.darkAt, answers: d.answers, notReady: d.notReady, tail: d.tail?.a ?? null });
+  const viewOfResult = d => ({ darkAt: d.darkAt, darkFor: d.darkFor, answers: d.answers, notReady: d.notReady, tail: d.tail?.a ?? null });
 
   return {
     // Reads the ledger; a drill left dark is back now, with what the gate saw of it.
@@ -322,6 +324,9 @@ export function createDrill({
           d.backAt = Math.max(startedAt, d.darkAt);
           d.gate = mine && gate.held === true ? String(gate.ended) : mine ? `spent:${gate.why}` : 'unseen';
           if (mine && Number.isFinite(gate.from) && Number.isFinite(gate.until) && gate.until > gate.from && gate.until - gate.from <= MAX_DARK_MS) { d.darkAt = gate.from; d.until = gate.until; d.backAt = Math.max(startedAt, d.darkAt); }
+          // How long it was gone, which the result asks: by the clock that only runs forward, from the
+          // marker on, where the gate measured it; else from the drill's line to this process's start.
+          d.darkFor = mine && Number.isFinite(gate.dark) && gate.dark >= 0 ? gate.dark : d.backAt - d.darkAt;
           closed++;
           log(`drill: fire drill ${d.id} is over: dark from ${new Date(d.darkAt).toISOString()}, back now (${d.gate}); the page asks what reached him`);
         }
@@ -357,7 +362,7 @@ export function createDrill({
         off,
         last: d === null || d.state !== 'back' ? null : {
           id: d.id, day: dayOf(d.darkAt), darkAt: d.darkAt, until: d.until, backAt: d.backAt, gate: d.gate,
-          notReady: d.notReady, answers: { ...d.answers },
+          notReady: d.notReady, short: isShort(d.darkFor), answers: { ...d.answers },
           tail: d.tail === null ? null : { askedAt: d.tail.askedAt, sent: d.tail.sent, a: d.tail.a },
           open: d.closedAt === null, told: d.toldAt !== null,
           result: drillResult(viewOfResult(d))

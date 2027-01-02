@@ -9,7 +9,8 @@
 //
 // A request names an agent on the roster, a title in plain letters, a severity, `ref` (a
 // hash of the alert's exact words) and whether the Feed has all of it (`feed`). The push says
-// "<agent's name>: <title>" and one of two fixed lines (lib/chat-push.mjs, projectAlert).
+// "<agent's name>: <title>" and one of two fixed lines (lib/chat-push.mjs, projectAlert), and
+// a tap on it opens that very post where it can be told (`findPost`, lib/feed-post.mjs).
 //
 // The same alert twice within PROJECT_DEDUPE_MS is pushed once. But an `info` one makes no sound at night
 // (lib/quiet-night.mjs), so it never stands for a louder one with the same words: that one is pushed.
@@ -74,7 +75,7 @@ const devicesOf = r => {
 // the routes are made. `killed()` is the local alerts' kill switch, asked at each post too: a
 // throw reads as on, since then the caller's ntfy goes. `mono()` is a monotonic clock in ms,
 // for every window here, so a change of the wall clock moves none of them.
-export function createProjectAlerts({ push = () => null, killed = () => false, mono = () => performance.now(), log = console.log, waitMs = PROJECT_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createProjectAlerts({ push = () => null, killed = () => false, findPost = async () => null, mono = () => performance.now(), log = console.log, waitMs = PROJECT_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   // One for each push of the last day that is still going (`devices` null) or that any device
   // took: { m, id, source, info, critical, push, devices }. One that no device took is removed as it
   // answers: it counts against no limit, so an outage the caller retries through uses nothing
@@ -127,11 +128,15 @@ export function createProjectAlerts({ push = () => null, killed = () => false, m
       if (!(took > 0) && at !== -1) started.splice(at, 1);
     };
     const sending = Promise.resolve()
-      .then(() => send({
-        title: `${alert.name}: ${alert.title}`, feed: alert.feed, severity: alert.severity,
-        // One tag for each source and ref, so no alert takes another's place on the screen.
-        tag: `jos-project-${createHash('sha256').update(id).digest('hex').slice(0, 16)}`
-      }))
+      .then(async () => {
+        const post = alert.feed ? await findPost(alert.source).catch(() => null) : null;
+        return send({
+          title: `${alert.name}: ${alert.title}`, feed: alert.feed, severity: alert.severity,
+          // One tag for each source and ref, so no alert takes another's place on the screen.
+          tag: `jos-project-${createHash('sha256').update(id).digest('hex').slice(0, 16)}`,
+          ...(post ? { post } : {})
+        });
+      })
       .then(r => (r?.off === true ? settle('off', NO_DEVICES) : settle('on', devicesOf(r), r?.took)), () => settle('failed', NO_DEVICES));
     let timer = null;
     const late = new Promise(resolve => {

@@ -14,18 +14,21 @@ export function useFeed({ active, glance = false }) {
   const [feed, setFeed] = useState(null);
   const [problem, setProblem] = useState(null);
   const [loadedAt, setLoadedAt] = useState(null);
+  const [askedAt, setAskedAt] = useState(null); // when the read that is shown was begun
   const busy = useRef(false);
   const readAt = useRef(null); // when the server last answered, a refusal too
 
   const load = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
+    const begun = Date.now();
     try {
       const body = await getFeed();
       setFeed(body);
       setPhase('ok');
       setProblem(null);
       setLoadedAt(Date.now());
+      setAskedAt(begun);
       readAt.current = Date.now();
     } catch (err) {
       const status = Number.isInteger(err?.status) ? err.status : 0;
@@ -55,5 +58,5 @@ export function useFeed({ active, glance = false }) {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
   }, [active, glance, load]);
 
-  return { phase, feed, problem, loadedAt, reload: load };
+  return { phase, feed, problem, loadedAt, askedAt, reload: load };
 }

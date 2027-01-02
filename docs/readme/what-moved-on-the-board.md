@@ -32,6 +32,9 @@ Many hands write the board between two looks at it. The first thing on the Board
   an open card's answer box has its own hold besides (`usePlace.js`).
 - **The switch:** `MOVED_ON` in `web/src/lib/orbit/board-moved.js`. False, and the Board is as it was.
 
+**A save that is never answered ends after 90 seconds** (`SAVE_MS` in `useBoard.js`; on a weak line it may take that long, as the whole board goes out and comes back), and a read whose answer has not begun after 30 (`ANSWER_MS`). Saves go one at a time, so before this one that hung held every later one back,
+and Save stayed grey until the page was loaded again. The Mac may have taken it all the same: the page says that it isn't known, and reads the board again to show what is there. An open Edit text form says the same under Save. Tapped again, nothing is written twice, and words of his that are on the board already are not offered to him as added.
+
 **Edit text never writes over what others put on the item** while the form was open. Save writes only the fields the owner changed, over the item as it is by then. When both changed the same one, nothing is
 saved: the form stays with his words, and under Save stands what was added (or what the field says now) with **Put it after mine**, **Use only mine** and **Drop mine, use this**. What comes after that choice
 asks again, and "Not saved yet: tap Save" stands there until it is. What he types while a save is on its way stays in the form; only the fields that save wrote count as his known words from then on, so notes he has

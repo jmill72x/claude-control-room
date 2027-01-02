@@ -125,7 +125,7 @@ export function feedsRow(r, since = null) {
 
 // `list` is lib/drill.mjs's results(), oldest first: { darkAt, state, alert, closed }. The newest
 // closed one that says something decides: a drill not passed ends what an older pass showed; one
-// left unanswered, or a practice run, neither gives a pass nor takes one away. What he has not
+// left unanswered, one cut short, or a practice run, neither gives a pass nor takes one away. What he has not
 // finished answering is no result yet.
 export function drillRow(list, now) {
   if (!Array.isArray(list) || !list.every(d => past(d?.darkAt, now) && typeof d.state === 'string')) return unknown('drill');
@@ -135,7 +135,7 @@ export function drillRow(list, now) {
   if (said?.state === 'passed') return now - said.darkAt <= DRILL_FOR_MS ? done('drill', facts(said)) : open('drill', 'old', facts(said));
   if (last.closed !== true) return open('drill', 'answers', facts(last));
   if (said !== null) return open('drill', 'failed', facts(said));
-  return open('drill', last.state === 'practice' ? 'practice' : 'unfinished', facts(last));
+  return open('drill', last.state === 'practice' || last.state === 'short' ? last.state : 'unfinished', facts(last));
 }
 
 // `r` is the feeds' switch's { on, why }, and `p` the count's proof since then (lib/reached.mjs), or null

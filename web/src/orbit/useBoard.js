@@ -19,16 +19,35 @@ import { RETRY_MS } from '../lib/orbit/awake.js';
 const REFRESH_MS = 60 * 1000;
 export const STALE_MESSAGE = 'The board changed elsewhere, so that change was not saved. This is the current board; make it again.';
 
+// No answer in this long is none: saves go one at a time, so one that never ended would hold every later
+// one back, and the re-read with them, until the page was loaded again. A read's answer has to begin in
+// ANSWER_MS. Whatever carries the whole board, a save both ways, has SAVE_MS: on a weak mobile line it is slow.
+export const ANSWER_MS = 30 * 1000;
+export const SAVE_MS = 90 * 1000;
+const late = e => e?.name === 'TimeoutError' || e?.name === 'AbortError';
+const wordsOf = e => (late(e) ? 'JarvisOS did not answer in time.' : e.message);
+// The Mac may have taken it all the same, so this never says that it was not saved.
+export const LATE_MESSAGE = 'JarvisOS did not answer in time, so it isn\'t known whether that change was saved.';
+export const LOOK = ' This is the board as it is now: look, and make the change again if it is not there.';
+export const NO_LOOK = ' The board could not be read either, and is shown as it was before.';
+
 async function fetchBoard() {
   const at = Date.now();
-  const res = await fetch('/api/todos', { cache: 'no-store' });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.error ?? `HTTP ${res.status}`);
-  }
-  const body = await res.json();
-  if (!Array.isArray(body)) throw new Error('the server did not return a list');
-  return { list: body, etag: res.headers.get('ETag'), at };
+  const stop = new AbortController();
+  const endIn = ms => setTimeout(() => stop.abort(new DOMException('no answer in time', 'TimeoutError')), ms);
+  let timer = endIn(ANSWER_MS);
+  try {
+    const res = await fetch('/api/todos', { cache: 'no-store', signal: stop.signal });
+    clearTimeout(timer);
+    timer = endIn(SAVE_MS);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error ?? `HTTP ${res.status}`);
+    }
+    const body = await res.json();
+    if (!Array.isArray(body)) throw new Error('the server did not return a list');
+    return { list: body, etag: res.headers.get('ETag'), at };
+  } finally { clearTimeout(timer); }
 }
 
 // The done-lane archive (board 17924110): a page of it, { days, total, items }, newest
@@ -105,7 +124,7 @@ export function useBoard() {
         const board = await fetchBoard();
         if (!cancelled) { adopt(board); setError(null); }
       } catch (e) {
-        if (!cancelled) setError(`Could not load the board: ${e.message}`);
+        if (!cancelled) setError(`Could not load the board: ${wordsOf(e)}`);
       }
     })();
     const onShow = () => { if (document.visibilityState === 'visible') refreshRef.current(); };
@@ -137,14 +156,15 @@ export function useBoard() {
       const res = await fetch('/api/todos', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'If-Match': etag.current ?? '*' },
-        body: JSON.stringify(next)
+        body: JSON.stringify(next),
+        signal: AbortSignal.timeout(SAVE_MS)
       });
       if (res.status === 409 || res.status === 428) {
         try { adopt(await fetchBoard()); } catch { show(previous); }
         setError(STALE_MESSAGE);
         return false;
       }
-      const body = await res.json().catch(() => null);
+      const body = await res.json().catch(e => { if (late(e)) throw e; return null; });
       if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
       etag.current = res.headers.get('ETag') ?? etag.current;
       if (inFlight.current === 1 && Array.isArray(body)) show(body);
@@ -154,14 +174,15 @@ export function useBoard() {
     } catch (e) {
       // Ask the server what is true rather than rewinding: only when it can't
       // be reached at all did no write land, and the list before is right.
-      try { adopt(await fetchBoard()); } catch { show(previous); }
-      setError(`Not saved: ${e.message}`);
-      return false;
+      let read = true;
+      try { adopt(await fetchBoard()); } catch { read = false; show(previous); }
+      setError(late(e) ? `${LATE_MESSAGE}${read ? LOOK : NO_LOOK}` : `Not saved: ${e.message}`);
+      return late(e) ? null : false;
     }
   };
 
   // `change` takes the current list and returns the next one (or null for no
-  // change). Resolves true when the server took it.
+  // change). Resolves true when the server took it, null when that isn't known.
   const save = useCallback(change => {
     const previous = latest.current;
     const next = change(previous);
@@ -186,15 +207,20 @@ export function useBoard() {
         const res = await fetch('/api/todos/archive/restore', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids })
+          body: JSON.stringify({ ids }),
+          signal: AbortSignal.timeout(SAVE_MS)
         });
-        const body = await res.json().catch(() => null);
+        const body = await res.json().catch(e => { if (late(e)) throw e; return null; });
         if (!res.ok || !Array.isArray(body)) throw new Error(body?.error ?? `HTTP ${res.status}`);
         adopt({ list: body, etag: res.headers.get('ETag'), at });
         setError(null);
         return true;
       } catch (e) {
-        setError(`Not brought back: ${e.message}`);
+        if (late(e)) {
+          let read = true;
+          try { adopt(await fetchBoard()); } catch { read = false; }
+          setError(`${LATE_MESSAGE}${read ? LOOK : NO_LOOK}`);
+        } else setError(`Not brought back: ${e.message}`);
         return false;
       }
     });

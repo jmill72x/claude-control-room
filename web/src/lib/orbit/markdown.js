@@ -59,7 +59,7 @@ export const safeHref = raw => linkTarget(raw)?.href ?? null;
 // to the server's set at every code point; the browser's tables are its own engine's,
 // so a character newer than one side's tables may differ (the server decides a tag).
 export const HIDDEN_CHAR = new RegExp('[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}\\p{Default_Ignorable_Code_Point}]', 'u');
-const dropInvisible = str => {
+export const dropInvisible = str => {
   let out = '';
   for (const ch of str) if (!HIDDEN_CHAR.test(ch)) out += ch;
   return out;

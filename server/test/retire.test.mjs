@@ -73,9 +73,9 @@ test('the fire drill: the newest one that says something, and only for 14 days',
   assert.equal(drillRow([drilled(1, 'failed', { alert: 'no' })], NOW).alert, 'no');
   states(drillRow([drilled(5, 'failed'), drilled(1, 'passed')], NOW), 'done');
   // Neither gives a pass nor takes one away.
-  for (const s of ['practice', 'unfinished', 'none']) {
+  for (const s of ['practice', 'unfinished', 'short', 'none']) {
     states(drillRow([drilled(5, 'passed'), drilled(1, s)], NOW), 'done');
-    states(drillRow([drilled(1, s)], NOW), 'open', s === 'practice' ? 'practice' : 'unfinished');
+    states(drillRow([drilled(1, s)], NOW), 'open', s === 'practice' || s === 'short' ? s : 'unfinished');
   }
   // No result before his answers are final, whatever they say so far.
   states(drillRow([drilled(0, 'passed', { closed: false })], NOW), 'open', 'answers');
@@ -235,7 +235,7 @@ test('an empty ledger is no drill, and one that can\'t be read is not', async t 
 test('the drill hands out what is over, with his answer on the backup alert and whether it is final', async () => {
   const id = c => c.repeat(16), T = NOW - 5 * DAY_MS;
   const kept = (c, o) => ({ id: id(c), state: 'back', askedAt: T, darkAt: T, until: T + 480e3, backAt: T + 480e3, notReady: [], answers: { alert: 'yes', jarvis: 'yes', prompt: 'yes' }, closedAt: T + 9e5, fedAt: T, toldAt: T, ...o });
-  const store = { read: async () => ({ v: 1, drills: [kept('a', { answers: { alert: 'no', jarvis: 'yes', prompt: 'yes' } }), kept('b', { darkAt: T + 9e5, until: T + 10e5, backAt: T + 10e5, closedAt: null })] }), write: async () => {} };
+  const store = { read: async () => ({ v: 1, drills: [kept('a', { answers: { alert: 'no', jarvis: 'yes', prompt: 'yes' } }), kept('b', { darkAt: T + 9e5, until: T + 9e5 + 480e3, backAt: T + 9e5 + 480e3, closedAt: null })] }), write: async () => {} };
   const drill = createDrill({ store, markerPath: '/nowhere', startedAt: NOW, now: () => NOW, log: () => {} });
   await drill.load();
   assert.deepEqual(drill.results(), [{ darkAt: T, state: 'failed', alert: 'no', closed: true }, { darkAt: T + 9e5, state: 'passed', alert: 'yes', closed: false }]);

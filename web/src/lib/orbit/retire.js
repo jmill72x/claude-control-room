@@ -112,6 +112,7 @@ const ROWS = {
       old: (r, now) => `The last one passed${on(r.at, now)}, more than 14 days ago.${DRILL_ALERT[r.alert] ?? ''}`,
       failed: (r, now) => `Not passed${on(r.at, now)}.${DRILL_ALERT[r.alert] ?? ''}`,
       practice: (r, now) => `A practice run${on(r.at, now)}, which does not count as passed.${DRILL_ALERT[r.alert] ?? ''}`,
+      short: (r, now) => `One ran${on(r.at, now)}, but it was cut short, so it does not count.`,
       unfinished: (r, now) => `One ran${on(r.at, now)}, and not all of its questions were answered.${DRILL_ALERT[r.alert] ?? ''}`,
       answers: (r, now) => `One ran${on(r.at, now)}. Its result is not final yet.`
     },

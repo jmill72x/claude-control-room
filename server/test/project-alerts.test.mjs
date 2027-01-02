@@ -231,6 +231,8 @@ test('a slot is taken before the push starts and held while it goes; a push nobo
   const m = make({ push: () => new Promise(r => lands.push(r)) });
   const going = [1, 2, 3, 4, 5].map(i => m.post({ ref: ref(i) }));
   assert.equal((await going[4]).push, 'capped', 'all five at once: four slots');
+  await new Promise(r => setImmediate(r)); // each has asked which post it is about, and its push has begun
+  assert.equal(lands.length, 4);
   for (const land of lands) land({ tried: 2, reached: 0, took: 0 });
   await Promise.all(going);
   const again = make({ push: async () => ({ tried: 2, reached: 0, took: 0 }) });
@@ -316,7 +318,7 @@ test('server.mjs: the ingest socket\'s handler alone takes project alerts, behin
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonProjectAlert, projectAgents: roster\.agents \}\)/);
   assert.equal(src.match(/\bonProjectAlert\b/g).length, 2, 'the definition and the socket\'s handler');
-  assert.match(src, /\nconst projectAlerts = createProjectAlerts\(\{ push: \(\) => projectAlertPush, killed: localAlertsKilled \}\);\n/);
+  assert.match(src, /\nconst projectAlerts = createProjectAlerts\(\{ push: \(\) => projectAlertPush, killed: localAlertsKilled, findPost \}\);\n/);
   assert.match(src, /\nconst onProjectAlert = value => reached\.project\(value, \(\) => projectAlerts\.post\(value\)\);\n/);
   assert.match(src, /\n {2}projectAlertPush = alert => push\.projectAlert\(alert\);\n/);
   assert.match(src, /const counted = readCountedDevices\(config\);\n {2}for \(const problem of counted\.problems\) console\.error\(`config: \$\{problem\}`\);/);

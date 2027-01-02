@@ -103,7 +103,7 @@ const isHis = (draft, f) => !sameWords(draft[f], draft.start[f]);
 // left words of his unsaved. All of it is the draft's and not a form's: two cards can show one item.
 export function editDraft(item) {
   const { title, detail, tag, repeat } = editFields(item);
-  return { start: { title, detail, tag }, title, detail, tag, repeat, clash: [], saving: null, unsaved: false };
+  return { start: { title, detail, tag }, title, detail, tag, repeat, clash: [], saving: null, unsaved: false, unsure: false };
 }
 export const toSave = draft => EDITED.some(f => isHis(draft, f));
 // The item's words as the form has them. A text that opens with its title only since the form was opened
@@ -119,7 +119,23 @@ export function savedDraft(draft, sent, item) {
   if (EDITED.every(f => draft[f] === sent[f])) return null;
   const now = wordsNow(item, sent);
   const start = Object.fromEntries(EDITED.map(f => [f, isHis(sent, f) ? now[f] : draft.start[f]]));
-  return { ...draft, start, saving: null, unsaved: true };
+  return { ...draft, start, saving: null, unsaved: true, unsure: false, clash: [] };
+}
+// A save of `sent` that failed, while another form is open on that item: he tapped Cancel and Edit text
+// meanwhile, and it opened with the words of that save. They are not on the board, so they are his still.
+// `unsure`: no answer came, so they may be on it (useBoard.js).
+export function afterFailed(draft, sent, unsure = false) {
+  if (draft === null) return null;
+  const lost = EDITED.filter(f => isHis(sent, f) && sameWords(draft.start[f], sent[f]));
+  if (lost.length === 0) return draft;
+  return { ...draft, start: { ...draft.start, ...Object.fromEntries(lost.map(f => [f, sent.start[f]])) }, unsaved: true, unsure: draft.unsure || unsure };
+}
+// The line under Save, or null. Nothing is written twice: where his words are on the board by then, Save finds
+// nothing to do and closes the form.
+export function editLine(draft) {
+  if (draft.clash.length > 0) return `${draft.unsure ? 'It isn\'t known whether your words were saved, and this' : 'Not saved yet: this'} changed on the board while you were editing. Your words are still above.`;
+  if (!draft.unsaved || draft.saving !== null || !toSave(draft)) return null;
+  return draft.unsure ? 'It isn\'t known whether this was saved. Tap Save: it is not written twice.' : 'Not saved yet: tap Save.';
 }
 // The forms (a Map by id) with words of his whose item has left the board: they have no card to stand in.
 export function leftOver(drafts, items) {
@@ -128,16 +144,28 @@ export function leftOver(drafts, items) {
 }
 // What was put behind the words he had, with the space before it, or null when it is no such addition.
 const addedTo = (had, now) => (now.startsWith(had) && (had === '' || /^\s/.test(now.slice(had.length))) ? now.slice(had.length) : null);
+// His own words may stand there already, from a save whose answer never came: then only what follows them was
+// added. Where both his words and the ones he began with open the text, the longer have the shorter rest.
+function addedMeanwhile(draft, now) {
+  const his = draft.detail.trim();
+  const rest = [addedTo(draft.start.detail, now), his === '' ? null : addedTo(his, now)].filter(r => r !== null);
+  return rest.length === 0 ? null : rest.reduce((a, b) => (b.length < a.length ? b : a));
+}
 // `item`: the item to save, or null for nothing to save; `clash`: the fields both changed, each with what it says `now`
 // and, for a detail that only grew, the part that was `added`.
 export function mergeEdit(item, draft) {
   const own = editFields(item), now = wordsNow(item, draft);
   const clash = EDITED.filter(f => isHis(draft, f) && !sameWords(now[f], draft.start[f]) && !sameWords(now[f], draft[f]))
-    .map(field => ({ field, now: now[field], added: field === 'detail' ? addedTo(draft.start.detail, now.detail) : null }));
+    .map(field => ({ field, now: now[field], added: field === 'detail' ? addedMeanwhile(draft, now.detail) : null }));
   if (clash.length > 0) return { item: null, clash };
   const fields = Object.fromEntries(EDITED.map(f => [f, isHis(draft, f) ? draft[f] : own[f]]));
-  // (The title goes back in front of the detail: not twice, where his still has it.)
-  if (isHis(draft, 'detail') && own.repeat && !draft.repeat) fields.detail = cardDetail({ title: own.title, text: draft.detail });
+  // Someone gave it a title that its text opens with: his form still has those words in the detail, and the
+  // title goes back in front of it. So they come off only where that title stays, and are no sentence lost
+  // when he has a title of his own.
+  if (own.repeat && !draft.repeat) {
+    fields.detail = isHis(draft, 'detail') ? draft.detail : now.detail;
+    if (sameWords(fields.title, own.title)) fields.detail = cardDetail({ title: own.title, text: fields.detail });
+  }
   return { item: applyEdit(item, fields), clash };
 }
 // His say on one of them: 'both' puts what was added behind his words, 'mine' keeps his alone, 'theirs'

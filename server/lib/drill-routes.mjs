@@ -18,8 +18,10 @@
 // page that skips Face ID starts nothing; and nothing else in this server calls `start`: no
 // event, no socket, no timer.
 //
-// The answers afterwards take the approver mark and no Face ID: they are his word on what he
-// saw, and the result says so.
+// The answers afterwards take the approver mark and a device that holds a passkey, and no Face ID
+// tap: they are his word on what he saw, and the result says so. A pass decides whether the old
+// way in may go, so a cookie by itself (the Mac mini's own browser) gives none. The same device
+// is asked for the test notification; calling a drill off takes the mark alone, the safe way.
 import { json, readBody, guardWrite, HttpError } from '../routes.mjs';
 import { verdictOriginProblem } from './approvals.mjs';
 import { oneLine } from './chat-events.mjs';
@@ -35,6 +37,7 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export const DRILL_ROUTE_WORDS = Object.freeze({
   approver: 'Only an approver device can start a fire drill or answer for one.',
+  passkey: 'Answer on a device with Face ID set up here, like the one that started the drill.',
   body: 'That is not a request this server knows. The page may be newer than the server.'
 });
 
@@ -116,6 +119,7 @@ export function createDrillRoutes({ drill, stepUp, devices, log = console.log })
       log(oneLine(`drill: ${device.name} called the fire drill off`));
       return json(res, 200, await view(device), NO_STORE);
     }
+    if (stepUp.has(device.id) !== true) throw new HttpError(403, DRILL_ROUTE_WORDS.passkey);
     if (path === `${BASE}/answer`) {
       if (!(QUESTIONS.includes(body.q) || body.q === 'tail') || !(body.a === 'yes' || body.a === 'no' || body.a === null)) throw new HttpError(400, DRILL_WORDS.answer);
       const r = await drill.answer({ id: body.id, q: body.q, a: body.a });

@@ -836,8 +836,8 @@ drops a verdict for a request that is no longer open.
   handler that always calls `showNotification` inside `waitUntil` (for iOS before 18.4,
   which ignores the declarative form; an unreadable payload still shows "Jarvis") and sets
   the badge, and a `notificationclick` that brings an open page forward and switches it to
-  `#chat`, or opens `/#chat` (`#feed` for a project's alert, known by the exact shape of its tag;
-  no other address in a payload is followed). It keeps no page, asset or API answer, so no stale
+  `#chat`, or opens `/#chat` (`#feed` for a project's alert, known by the exact shape of its tag, or
+  [the alert's post there](a-tap-opens-the-post.md); addresses in a payload are followed only in the few exact shapes `sw.js` lists). It keeps no page, asset or API answer, so no stale
   page can ever be served (the old board-tab bug); the one thing it does keep is the fixed screen of "When
   JarvisOS can't be reached". The page registers it on every load
   (`/sw.js`, scope `/`; `default-src 'self'` covers a same-origin worker, so the policy is

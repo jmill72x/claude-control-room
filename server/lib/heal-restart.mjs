@@ -131,6 +131,8 @@ export const TIMED_AGAIN_MS = 10 * MIN;
 // A restart by a yes that is called off for one of these was fit a moment before: the checkout
 // changed under it. The lead gets one line, once for a commit and a cause (Ultron's M1 of 12-25).
 export const CHECKOUT_OFF = Object.freeze(['dirty-tree', 'not-main', 'not-ancestor', 'moved']);
+// The same for a tap on Update now: the owner is told on his page or by a push, but only the lead can put
+// the checkout right. Not `moved`: a landing, and the card comes back with it.
 // An update that is due while a yes counts and has not gone in: the lead is told once after this
 // long, and by the day's yes the owner once after that long, outside the quiet hours.
 export const HELD_LEAD_MS = 15 * MIN;
@@ -441,11 +443,11 @@ export function createRestartLoop({
   // A restart by a yes that was called off: what the update waits for in the ten minutes until the
   // next try. And the lead's one line when the checkout changed under it (CHECKOUT_OFF), unless he
   // was told that it was going, for then closeRestart says that it is not. `r`: { yes, day, from,
-  // expected, at }.
+  // expected, at }, `yes` null for a tap, which has no next try of its own.
   function calledOff(r, why, { said = false } = {}) {
-    lastOff = { head: r.expected, why };
-    const key = `${r.yes}:${why}:${r.expected}`;
-    if (said || !CHECKOUT_OFF.includes(why) || offSaid.has(key)) return;
+    if (r.yes) lastOff = { head: r.expected, why };
+    const key = `${r.yes ?? 'tap'}:${why}:${r.expected}`;
+    if (said || !CHECKOUT_OFF.includes(why) || (!r.yes && why === 'moved') || offSaid.has(key)) return;
     offSaid.add(key);
     // His events keep the ref, so a later process says it no second time either.
     const ref = createHash('sha256').update(key).digest('hex').slice(0, 16);
@@ -900,7 +902,9 @@ export function createRestartLoop({
     // The tap was answered "restarting": say that it didn't, at default priority. By the timed
     // yes nobody was told that it was happening but the lead, so he alone is told that it isn't.
     const sayNot = async why => {
-      if (r.yes) { timedAfter = now() + TIMED_AGAIN_MS; calledOff(r, why, { said: r.told === true }); return; }
+      if (r.yes) timedAfter = now() + TIMED_AGAIN_MS;
+      calledOff(r, why, { said: r.told === true });
+      if (r.yes) return;
       try { await notify(notRestartedPush(why), { priority: 'default', ntfyTitle: NTFY.restartNot }); } catch (err) { log(`heal: the not-restarted push failed (${err?.code ?? err?.name ?? 'error'})`); }
     };
     // on() holds the self check too; runSelfRestart checks the label at use.
@@ -1042,6 +1046,7 @@ export function createRestartLoop({
     Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { moved: true, updates: [], putInAt: at } : {}) });
     // `why`, for a yes alone: what the checkout was a moment after the look that found it fit.
     const offWhy = why => (timed === null ? {} : { why });
+    if (co.why && timed === null) calledOff({ yes: null, from: startCommit, expected: head, at }, co.why);
     if (co.why) { back(); return { status: 409, error: `not updated: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME, ...offWhy(co.why) }; }
     if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME, ...offWhy('moved') }; }
     if (pid !== self.pid) { back(); return { status: 409, error: `not updated: ${whyWords('not-own-pid')}`, name: NAME }; }

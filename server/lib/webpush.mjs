@@ -50,13 +50,16 @@ export function newVapidKeys() {
 
 // ---- RFC 8292: the VAPID JWT ----
 
+// An ES256 signature (64 raw bytes, r and s, base64url) over a text. Two kinds of text are signed with the push key:
+// a pass, below, and the pack for the Pi (lib/pi-pack.mjs), whose text begins with a line a pass can't hold.
+export const es256 = (text, privateKey) => b64u(sign('sha256', Buffer.from(text), { key: privateKey, dsaEncoding: 'ieee-p1363' }));
+
 export function vapidJwt({ audience, subject, privateKey, now = Date.now(), ttlS = JWT_TTL_S }) {
   if (!(ttlS > 0 && ttlS <= JWT_MAX_TTL_S)) throw new Error('the JWT must expire within 24 hours');
   const header = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
   const claims = b64u(JSON.stringify({ aud: audience, exp: Math.floor(now / 1000) + ttlS, sub: subject }));
   const input = `${header}.${claims}`;
-  const sig = sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' });
-  return `${input}.${b64u(sig)}`;
+  return `${input}.${es256(input, privateKey)}`;
 }
 
 // A JWT checked against a public key (base64url, uncompressed): the claims, or null.

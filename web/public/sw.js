@@ -55,6 +55,18 @@ function bellAt(address) {
 // Something that has waited a day (chat-push.mjs, waited): one tag, so a later one takes its place.
 // A tap opens the Overview, as a bell's does.
 const WAITED_TAG = 'jos-waited';
+// Something is wrong with the Mac or JarvisOS itself, told by a machine beside it
+// (docs/readme/when-jarvisos-is-down.md). A tap opens an address that says which: one short word after
+// #down/, and offline.js has the words for the ones it knows.
+const DOWN_TAG = 'jos-down';
+const DOWN_AT = /^#down\/[a-z]{1,12}$/;
+function downAt(address) {
+  try {
+    const { hash } = new URL(String(address), self.location.origin);
+    if (DOWN_AT.test(hash)) return hash;
+  } catch { /* no address: the Overview */ }
+  return '#overview'; // it is back
+}
 // An alert that comes without a sound at night (server/lib/quiet-night.mjs) and brings no tag has one of its own:
 // a push that takes another's place makes no sound, so a later alert that must be heard never takes this one's.
 const ownTag = n => (n.silent === true ? { 'jos-local': 'jos-local-quiet', 'jos-chat': 'jos-chat-quiet' }[tagFor(n)] ?? tagFor(n) : tagFor(n));
@@ -70,17 +82,29 @@ function messageAt(address) {
   } catch { /* no address: the Chat */ }
   return '#chat';
 }
+// The post of the Feed that an alert is about (server/lib/feed-post.mjs). Nothing but that very shape of
+// address, on this site, goes through: null for anything else.
+const POST_AT = /^#feed\/post\/[0-9a-f]{16}(?:-[1-9]\d{0,3})?$/;
+function postAt(address) {
+  try {
+    const { href, hash } = new URL(String(address), self.location.origin);
+    if (POST_AT.test(hash) && href === `${self.location.origin}/${hash}`) return hash;
+  } catch { /* no address: no post */ }
+  return null;
+}
 function tagFor(n) {
-  if (typeof n.tag === 'string' && (LANDING_TAG.test(n.tag) || BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG || n.tag === WAITED_TAG)) return n.tag;
+  if (typeof n.tag === 'string' && (LANDING_TAG.test(n.tag) || BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG || n.tag === WAITED_TAG || n.tag === DOWN_TAG)) return n.tag;
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
   return title === 'Jarvis' && (body === 'Jarvis needs an approval' || body === RESENT || body.includes(REMINDER_TAIL) || CARD_PUSH.test(body)) ? (typeof n.tag === 'string' && CARD_TAG.test(n.tag) ? n.tag : 'jos-approval') : 'jos-chat';
 }
 
-// Only this site's own #chat, or its #feed for a project's alert, whatever a payload says.
+// Only this site's own #chat, or its #feed for a project's alert, whatever a payload says. An alert that the
+// Feed has (a project's, or the server's own, which has no tag) opens there at its post.
 function urlFor(tag, address) {
   if (tag === WAITED_TAG) return new URL('/#overview', self.location.origin).href;
+  if (tag === DOWN_TAG) return new URL(`/${downAt(address)}`, self.location.origin).href;
   if (BELL_TAG.test(String(tag))) return new URL(`/${bellAt(address)}`, self.location.origin).href;
   if (LANDING_TAG.test(String(tag))) return new URL(`/${messageAt(address)}`, self.location.origin).href;
   const ref = REMIND_TAG.exec(String(tag))?.[1];
@@ -88,6 +112,8 @@ function urlFor(tag, address) {
   const check = CHECK_TAG.exec(String(tag))?.[1];
   if (check) return new URL(`/#check/${check}`, self.location.origin).href;
   if (tag === QUESTION_TAG) return new URL('/#question', self.location.origin).href;
+  const post = PROJECT_TAG.test(String(tag)) || tag === 'jos-chat' || tag === 'jos-chat-quiet' ? postAt(address) : null;
+  if (post) return new URL(`/${post}`, self.location.origin).href;
   return new URL(PROJECT_TAG.test(String(tag)) ? '/#feed' : '/#chat', self.location.origin).href;
 }
 
@@ -109,11 +135,11 @@ self.addEventListener('push', event => {
     // An approval or its reminder that takes an older one's place still sounds (board
     // e7427be1): a second card 18 s after the first must not land silently. So does a
     // project's alert that comes round again after its ten minutes.
-    ...(tag === 'jos-approval' || CARD_TAG.test(tag) || tag === QUESTION_TAG || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
+    ...(tag === 'jos-approval' || CARD_TAG.test(tag) || tag === QUESTION_TAG || tag === DOWN_TAG || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
     data: { url: urlFor(tag, n.navigate) }
   });
-  // The check's test is no news, and a bell's end no message, so they leave the badge as it is.
-  const badge = !CHECK_TAG.test(tag) && !toOverview(tag) && typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
+  // The check's test is no news, and a bell's end or a Mac that is off no message, so they leave the badge as it is.
+  const badge = tag !== DOWN_TAG && !CHECK_TAG.test(tag) && !toOverview(tag) && typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
   event.waitUntil(Promise.all([shown, badge]));
 });
 
@@ -128,7 +154,7 @@ self.addEventListener('notificationclick', event => {
       const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
       const check = CHECK_TAG.exec(String(event.notification.tag))?.[1];
       const { hash } = new URL(url);
-      client.postMessage(MESSAGE_AT.test(hash) ? { type: 'open-message', at: hash } : toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
+      client.postMessage(DOWN_AT.test(hash) ? { type: 'open-down', at: hash } : MESSAGE_AT.test(hash) ? { type: 'open-message', at: hash } : event.notification.tag === DOWN_TAG ? { type: 'open-bell', at: hash } : toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : POST_AT.test(hash) ? { type: 'open-feed', at: hash } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }
@@ -151,9 +177,9 @@ const SCREEN_ON = true;
 // new ones when a file changes). Only these exact bytes are ever kept or shown: the server
 // answers a missing file with the app's own page, which must never end up here.
 const SCREEN_FILES = {
-  '/offline.html': 'ae075301929a01772bcb9467c67316a3aae1def166a42f50b0c23504c022dc32',
-  '/offline.js': '0586590dd24480b0d6aa8502282254aeeee4c63207f2260d8d42abf26439c13e',
-  '/offline.css': '7983fabd174d1958c96ca70d30cb9f70c269a18c778f164230283398e190fc1c'
+  '/offline.html': '05a5fd6a485c36d1edc80bfe1fe4f3939f065286a3b6b4dcbd867a68c16aac37',
+  '/offline.js': '43c1182bbcf574739108ae5aa7415e11c89e576161c5febfa33267957105fb6c',
+  '/offline.css': 'af45abd40387314df36e0287605997a49a9c5ef9254f6700c2bb424812a36d85'
 };
 const SCREEN_CACHES = 'jos-unreachable-';
 const SCREEN_CACHE = SCREEN_CACHES + Object.values(SCREEN_FILES).map(h => h.slice(0, 8)).join('-');
@@ -236,39 +262,66 @@ async function dropOldScreens() {
 // server/lib/static.mjs), so a 502 without one never came from it.
 const fromProxy = res => res.status === 502 && !res.headers.has('Content-Security-Policy');
 
-// A Mac that is asleep takes no call and refuses none: such an opening stays blank until the browser gives
-// up, and WebKit gives up on this worker first, 70 s after the opening began, and ends in its own error. So
-// the screen comes at 60 s, which leaves the rest for the worker's own start and the kept copy (3 s).
-// A slow page is no reason for it: only one of which not even the first line came (the headers; what
-// comes after them has no limit), and then only when a small file, asked for beside it, brought no
-// answer of the server's own either. With such an answer the page is waited for as before.
-const ASK_MS = 45_000;
-const ANSWER_MS = 15_000; // begun only then, so a phone that slept on the way counts nobody out by its clock
+// A Mac that is off or asleep takes no call and refuses none, so such an opening would stay blank until the
+// browser gives up. The screen comes after eight seconds instead. A slow page is no reason for it: only one of
+// which not even the first line came (the headers; what comes after them has no limit), and then only when a
+// small file, asked for beside it, brought no answer of the server's own either. With such an answer the page
+// is waited for. Eight, because a phone that is waking may lose the first word to the Mac, and Tailscale's WireGuard
+// says it again only after 5 to 5.33 s. A line slower than that sees the screen for a moment and loses nothing by
+// it: the screen asks at once and keeps its questions open (offline.js, TRY_MS).
+const SOON = { ask: 3_000, answer: 5_000 }; // the second is begun only after the first, so a phone that slept on the way counts nobody out by its clock
+// An opening right after the server answered: its page is waited for far longer, or a slow line would go
+// from the screen to the screen. WebKit gives up on this worker 70 s after an opening began, and ends in its own
+// error, so 60 s leave the rest for the worker's own start and the kept copy (3 s).
+const PATIENT = { ask: 45_000, answer: 15_000 };
 
-const serverAnswers = () => fetch('/build.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(ANSWER_MS) })
+// The page that is about to load an address again says so just before (offline.js; src/orbit/buildWatch.js),
+// because WebKit doesn't tell a worker which opening is a reload. It counts for one opening, and not for
+// long. A worker that was stopped in between has forgotten it: then the screen comes once more, and
+// starts JarvisOS where it is.
+const ANSWERED_MS = 10_000;
+let answeredAt = null;
+function waitFor() {
+  const fresh = answeredAt !== null && Math.abs(Date.now() - answeredAt) < ANSWERED_MS;
+  answeredAt = null;
+  return fresh ? PATIENT : SOON;
+}
+
+const serverAnswers = ms => fetch('/build.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(ms) })
   .then(res => res.headers.has('Content-Security-Policy'));
 
 // Whether nobody is there to answer `page`, an opening already asked for. It answers no as soon as the page
 // comes, and fails when the page's own request does.
-async function nobodyThere(page) {
+async function nobodyThere(page, { ask, answer }) {
   const waited = ms => within(ms, page).then(() => false, err => { if (err instanceof TooLong) return true; throw err; });
-  if (!await waited(ASK_MS)) return false;
+  if (!await waited(ask)) return false;
   // The page may still come in this time too, and then it is what opens.
-  const answers = serverAnswers().catch(() => false);
-  return await waited(ANSWER_MS) && !await within(1_000, answers).catch(() => false);
+  const answers = serverAnswers(answer).catch(() => false);
+  return await waited(answer) && !await within(1_000, answers).catch(() => false);
 }
 
-async function openPage(request) {
+const keptScreen = () => within(3_000, kept('/offline.html')).catch(() => null);
+
+// An alert's address (DOWN_TAG, above) gets the screen at once, whatever the server does: it says what is
+// wrong, and opens JarvisOS as soon as that answers. Without a whole screen it is an opening like any other.
+const forDown = url => url.pathname === '/' && url.hash.startsWith('#down/');
+
+async function openPage(request, url) {
+  if (forDown(url)) {
+    const screen = await keptScreen();
+    if (screen) return screen;
+  }
+  const wait = waitFor();
   const page = fetch(request);
   let res = null;
   let failed = null;
   let nobody = false;
   try {
-    nobody = await nobodyThere(page);
+    nobody = await nobodyThere(page, wait);
     if (!nobody) res = await page;
   } catch (err) { failed = err; }
   if (res && !fromProxy(res)) return res;
-  const screen = await within(3_000, kept('/offline.html')).catch(() => null);
+  const screen = await keptScreen();
   if (nobody) {
     if (!screen) return page; // no screen: waited for as long as the browser will, as without this
     page.then(late => late.body?.cancel()).catch(() => {}); // nobody reads one that comes after the screen
@@ -283,7 +336,7 @@ function onFetch(event) {
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
-    const opening = openPage(request);
+    const opening = openPage(request, url);
     event.respondWith(opening);
     event.waitUntil(opening.then(() => within(15_000, keepScreen())).catch(() => {}));
   } else if (url.pathname === '/offline.js' || url.pathname === '/offline.css') {
@@ -292,4 +345,12 @@ function onFetch(event) {
     event.respondWith(within(15_000, kept(url.pathname)).catch(() => null).then(res => res ?? fetch(request)));
   }
 }
-if (SCREEN_ON) self.addEventListener('fetch', onFetch);
+if (SCREEN_ON) {
+  self.addEventListener('fetch', onFetch);
+  // The page loads only after this receipt: its word and its load come by different ways, and the load could be first.
+  self.addEventListener('message', event => {
+    if (event.data?.type !== 'server-answered') return;
+    answeredAt = Date.now();
+    event.ports?.[0]?.postMessage('noted');
+  });
+}

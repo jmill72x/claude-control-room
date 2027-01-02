@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { keyBytes, sameKey, pushSupport, pushView } from '../src/lib/orbit/push.js';
-import { bellHash, messageHash, parseRoute } from '../src/lib/orbit/page.js';
+import { bellHash, messageHash, postHash, parseRoute } from '../src/lib/orbit/page.js';
 import { ASK_BODIES } from '../../server/lib/ask-push.mjs';
 import { payloadFor } from '../../server/lib/chat-push.mjs';
 import { landingTag } from '../../server/lib/landing-push.mjs';
@@ -134,6 +134,47 @@ test('sw.js: the list of builds that are ready has its own tag, and a tap opens 
   assert.deepEqual(parseRoute(at), { tab: 'chat', item: null, at: { seq: 12, id: m.id } });
   for (const bad of [undefined, null, '#chat', '#overview', `${at}/x`, `${at}\n`, `https://evil.example/${at}`]) assert.equal(messageHash(bad), null, String(bad));
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-message' \? messageHash\(e\.data\.at\) : null\);/);
+});
+
+test('sw.js: an alert that the Feed has opens there at its post, and no other shape or site of address goes through', async () => {
+  const w = loadWorker();
+  const site = 'https://mini.example.ts.net', tag = `jos-project-${'a'.repeat(16)}`;
+  const push = (navigate, rest = { tag }) => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'Writer: Drafts are ready', body: 'Details.', navigate, ...rest } }) } });
+  const at = `#feed/post/${'0123456789abcdef'}`;
+  // A project's, and the server's own alert, which has no tag; with a sound or without.
+  for (const rest of [{ tag }, {}, { silent: true }, { tag, silent: true }]) for (const a of [at, `${at}-1`]) for (const before of [site, '']) {
+    await push(`${before}/${a}`, rest);
+    assert.equal(w.shown.at(-1).data.url, `${site}/${a}`);
+  }
+  for (const bad of [`https://evil.example/${at}`, `http://mini.example.ts.net/${at}`, `${site}/other${at}`, `${site}/?x=1${at}`, `https://user@mini.example.ts.net/${at}`, `/${at}x`, `/${at}-0`, `/${at}-10000`, `/${at}/`, `/${at.toUpperCase()}`, '/#feed/post/', '/#feed/files/0123456789abcdef', '/#feed', `javascript:${at}`, null]) {
+    await push(bad);
+    assert.equal(w.shown.at(-1).data.url, `${site}/#feed`, String(bad));
+    await push(bad, {});
+    assert.equal(w.shown.at(-1).data.url, `${site}/#chat`, String(bad));
+  }
+  // A card's or a local alert's goes where it always did.
+  await push(`/${at}`, { title: 'Jarvis', body: 'Jarvis needs an approval' });
+  await push(`/${at}`, { title: 'Local alert: x' });
+  assert.deepEqual(w.shown.slice(-2).map(n => n.data.url), [`${site}/#chat`, `${site}/#chat`]);
+  // The same alert again is another post: the tap goes to the one of the notification that is there.
+  const two = '#feed/post/fedcba9876543210';
+  await push(`/${at}`); await push(`/${two}`);
+  const tap = (n = w.shown.at(-1)) => w.fire('notificationclick', { notification: { tag: n.tag, data: n.data, close: () => {} } });
+  await tap();
+  assert.deepEqual(w.opened, [`${site}/${two}`]);
+  const msgs = [];
+  w.clients.push({ url: `${site}/#feed`, postMessage: x => msgs.push(JSON.parse(JSON.stringify(x))), focus: async () => {} });
+  await tap();
+  // The word a page from before this knows, with the address beside it.
+  assert.deepEqual(msgs, [{ type: 'open-feed', at: two }]);
+  assert.equal(postHash(two), two);
+  assert.equal(parseRoute(two).post, 'fedcba9876543210');
+  for (const bad of [undefined, null, '#feed', `${two}-0`, `${two}\n`, `/${two}`, `https://evil.example/${two}`, { toString: () => '#chat' }]) assert.equal(postHash(bad), null, String(bad));
+  const page = readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8');
+  assert.ok(page.includes("const hash = (e.data?.type === 'open-feed' ? postHash(e.data.at) : null) ?? { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type]"));
+  assert.ok(page.includes('if (hash && window.location.hash !== hash) window.location.hash = hash;'));
+  // And once there the address is the Feed's again, so that the same one is new the next time.
+  assert.match(readFileSync(new URL('../src/orbit/OrbitApp.jsx', import.meta.url), 'utf8'), /startsWith\('#feed\/post\/'\)\) window\.history\.replaceState\(null, '', '#feed'\);\s*setRoute\(was => \(was\.post \? parseRoute\('#feed'\) : was\)\);/);
 });
 
 test('sw.js: an alert that is silent at night is shown without a sound, and never where a later one must be heard', async () => {
@@ -275,6 +316,36 @@ test('sw.js: a test notification of the device check has its own tag and address
   await tap();
   assert.deepEqual(msgs, [{ type: 'open-check', ref }]);
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-check' \? checkHash\(e\.data\.ref\)/);
+});
+
+test('sw.js: an alert that the Mac is down has one tag and an address in one shape, sounds again, and leaves the badge alone', async () => {
+  const w = loadWorker();
+  const site = 'https://mini.example.ts.net';
+  const push = (navigate, more = {}) => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'The Mac mini is off', body: 'x', navigate, tag: 'jos-down', app_badge: 3, ...more } }) } });
+  for (const kind of ['off', 'unlock', 'login', 'page', 'later']) {
+    await push(`${site}/#down/${kind}`);
+    assert.deepEqual([w.shown.at(-1).tag, w.shown.at(-1).renotify, w.shown.at(-1).data.url], ['jos-down', true, `${site}/#down/${kind}`]);
+  }
+  await push('https://evil.example/#down/off');
+  assert.equal(w.shown.at(-1).data.url, `${site}/#down/off`, 'this site\'s, whatever the address says');
+  // "It's back", and anything that is not such an address, opens the Overview.
+  for (const other of [`${site}/#overview`, `${site}/#down/`, `${site}/#down/OFF`, `${site}/#down/off/x`, `${site}/#down/abcdefghijklm`, `${site}/down/off`, 'http://[', undefined, 7]) {
+    await push(other);
+    assert.equal(w.shown.at(-1).data.url, `${site}/#overview`, String(other));
+  }
+  assert.deepEqual(w.badges, []);
+  await push(`${site}/#down/off`, { tag: 'jos-downs' });
+  assert.deepEqual([w.shown.at(-1).tag, w.shown.at(-1).data.url, w.badges], ['jos-chat', `${site}/#chat`, [3]], 'under another tag it is a chat message like any other');
+  const tap = hash => w.fire('notificationclick', { notification: { tag: 'jos-down', data: { url: `${site}/${hash}` }, close: () => {} } });
+  await tap('#down/unlock');
+  await tap('#overview');
+  assert.deepEqual(w.opened, [`${site}/#down/unlock`, `${site}/#overview`]);
+  const msgs = [];
+  w.clients.push({ url: `${site}/#chat`, postMessage: m => msgs.push(JSON.parse(JSON.stringify(m))), focus: async () => {} });
+  await tap('#down/unlock');
+  await tap('#overview');
+  assert.deepEqual(msgs, [{ type: 'open-down', at: '#down/unlock' }, { type: 'open-bell', at: '#overview' }], 'an open page is told, and not loaded over');
+  assert.equal(w.opened.length, 2);
 });
 
 test('sw.js: a tap opens /#chat, or brings an open page forward and tells it to switch tabs', async () => {

@@ -6,8 +6,15 @@
 //
 // The result counts only what the owner answered. "Passed" is said of a drill whose three
 // questions were all answered yes, with everything ready before it started; a question left
-// out, a no, or something not ready each make it another sentence, and never a pass.
+// out, a no, or something not ready each make it another sentence, and never a pass. Nor does one
+// that was dark too short to show anything: a pass decides whether the old way in may go.
 import { clockTime } from './chat-socket.mjs';
+import { DARK_MS } from './drill-gate.mjs';
+
+// Dark for less than this, a drill says nothing either way: the backup alert alone takes about five
+// minutes, and he has to write to the lead and allow a prompt as well.
+export const COUNTS_MS = DARK_MS - 60e3;
+export const isShort = darkFor => !(darkFor >= COUNTS_MS);
 
 // What he is asked when JarvisOS is back, in this order (the page's own list is
 // web/src/lib/orbit/fire-drill.js; a test holds the two equal).
@@ -53,8 +60,11 @@ const readyOf = keys => READY_ITEMS.filter(k => Array.isArray(keys) && keys.incl
 //   failed      at least one no
 //   unfinished  no no, and at least one question not answered
 //   none        nothing answered
+//   short       something answered, but it was not dark long enough (COUNTS_MS) for a yes or a no to
+//               mean anything: neither passed nor failed
+// `darkFor` is how long the server was gone, in ms; not known is not long enough.
 // `tail` is the optional fourth (a test notification with Tailscale off), said after it.
-export function drillResult({ darkAt, answers, notReady = [], tail = null }) {
+export function drillResult({ darkAt, darkFor, answers, notReady = [], tail = null }) {
   const a = answersOf(answers);
   const day = dayOf(darkAt);
   const yes = QUESTIONS.filter(q => a[q] === 'yes'), no = QUESTIONS.filter(q => a[q] === 'no'), open = QUESTIONS.filter(q => a[q] === null);
@@ -62,10 +72,15 @@ export function drillResult({ darkAt, answers, notReady = [], tail = null }) {
   const missing = readyOf(notReady);
   const practice = missing.length > 0 ? ` It was a practice run: ${list(missing.map(k => NOT_READY[k]))}.` : '';
   const after = tail === 'yes' ? ' With Tailscale off, the test notification arrived.' : tail === 'no' ? ' With Tailscale off, the test notification did not arrive.' : '';
+  const mins = Math.floor(darkFor / 60e3);
+  const cut = `JarvisOS was dark for ${mins >= 1 ? `only ${mins} minute${mins === 1 ? '' : 's'}` : 'less than a minute'}, and a drill takes ${COUNTS_MS / 60e3} to count`;
   let state, words;
   if (answered === 0) {
     state = 'none';
-    words = `No result for ${day}: the drill ran, and none of the ${QUESTIONS.length} questions was answered.${practice}`;
+    words = `No result for ${day}: the drill ran, and none of the ${QUESTIONS.length} questions was answered.${isShort(darkFor) ? ` It was cut short: ${cut}.` : ''}${practice}`;
+  } else if (isShort(darkFor)) {
+    state = 'short';
+    words = `Cut short on ${day}: ${cut}. It is neither passed nor failed.${practice}`;
   } else if (no.length > 0) {
     state = 'failed';
     words = `Not passed on ${day}: ${yes.length} of ${QUESTIONS.length} worked. Did not work: ${list(no.map(q => THING[q]))}.${open.length > 0 ? ` Not answered: ${list(open.map(q => THING[q]))}.` : ''}${practice}`;
@@ -94,7 +109,7 @@ export function checkDrill(f, now) {
   }
   if (f.kind === 'off') return own(OFF_WHY, f.why) ? { ...base, why: f.why } : null;
   if (!Number.isFinite(f.backAt) || f.backAt < darkAt || f.backAt > now) return null;
-  return { ...base, backAt: f.backAt, answers: answersOf(f.answers), tail: isAnswer(f.tail) ? f.tail : null };
+  return { ...base, backAt: f.backAt, darkFor: Number.isFinite(f.darkFor) ? f.darkFor : f.backAt - darkAt, answers: answersOf(f.answers), tail: isAnswer(f.tail) ? f.tail : null };
 }
 
 const NOT_A_REQUEST = 'This line is a fact about the server: it asks for nothing and approves nothing.';
@@ -108,7 +123,7 @@ export function drillText(c) {
   const practice = c.notReady.length > 0 ? ` Not ready beforehand, so it is a practice run: ${list(c.notReady.map(k => NOT_READY[k]))}.` : '';
   if (c.kind === 'going') {
     const runs = c.runs === null ? 'How many agent runs are live is not known.' : c.runs === 0 ? 'No agent run is live now.' : `${c.runs} agent run${c.runs === 1 ? ' is' : 's are'} live now; they go on, and a prompt of theirs waits in the terminal and the Claude app until JarvisOS is back.`;
-    return `Fire drill: Jeff started one with Face ID at ${clockTime(c.at)}. The JarvisOS server goes dark at ${clockTime(c.darkAt)} for ${minutes(c.until - c.darkAt)} minutes and comes back by itself by ${clockTime(c.until)}: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill's own. A restart of the JarvisOS server does not end it early: it stays dark until the same time. Still down after ${clockTime(c.until + LATE_MS)}, it is a real fault and no longer the drill. ${runs}${practice} ${NOT_A_REQUEST}`;
+    return `Fire drill: Jeff started one with Face ID at ${clockTime(c.at)}. The JarvisOS server goes dark at ${clockTime(c.darkAt)} for ${minutes(c.until - c.darkAt)} minutes and comes back by itself by ${clockTime(c.until)}: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill's own. A restart of the JarvisOS server does not end it early: it stays dark until the same time. A change landed in its repository while it is dark would not run when it is back, though it would name that commit as the one it runs. Still down after ${clockTime(c.until + LATE_MS)}, it is a real fault and no longer the drill. ${runs}${practice} ${NOT_A_REQUEST}`;
   }
   if (c.kind === 'off') return `Fire drill called off at ${clockTime(c.at)}, before the JarvisOS server went dark: ${OFF_WHY[c.why]}. The server did not stop. ${NOT_A_REQUEST}`;
   const late = c.backAt - c.until;

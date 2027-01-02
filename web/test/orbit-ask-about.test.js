@@ -219,7 +219,8 @@ test('each address opens its own thing', () => {
   for (const odd of ['#feed/post/', `#feed/post/${POST}x`, `#feed/post/${POST}-0`, `#feed/post/${POST}/x`, '#feed/post/../files']) assert.equal(parseRoute(odd).post, undefined, odd);
   const feed = src('orbit/Feed.jsx');
   assert.match(feed, /setFilter\(null\); setOpen\(was => new Set\(was\)\.add\(at\)\);/, 'every agent shown, and the post unfolded');
-  assert.match(feed, /feed\.loadedAt >= asked\.current\.when/, 'gone only by a read made since');
+  assert.match(feed, /feed\.askedAt >= asked\.current\.when/, 'gone only by a read begun since');
+  assert.match(src('orbit/useFeed.js'), /const begun = Date\.now\(\);\n    try \{\n      const body = await getFeed\(\);[^}]*setAskedAt\(begun\);/);
   assert.match(POST_GONE, /^That post is not in the Feed any more\./);
 });
 

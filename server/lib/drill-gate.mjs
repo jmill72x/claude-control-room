@@ -130,7 +130,9 @@ const clock = ms => new Date(ms).toISOString();
 // The look, and the wait when there is one. Answers what it did, for lib/drill.mjs:
 //   { held: false, found: 'none' }                      no marker
 //   { held: false, found: 'odd' | 'spent', why, removed, id? }   one that is no drill now
-//   { held: true, id, from, until, heldFrom, wokeAt, waited, ended }  it was dark until now
+//   { held: true, id, from, until, heldFrom, wokeAt, waited, dark, ended }  it was dark until now
+// `dark` (also of a spent one): how long since the marker was written, by the clock that only runs
+// forward, so over every process that waited. Below 0 when the Mac restarted since.
 // `ended`: 'time', 'gone' (the marker went or changed) or 'clock' (the wall clock passed its end).
 export function holdDark({ path, wall = Date.now, mono = monoNow, sleep = sleepFor, fs = undefined, uid = undefined, remove = unlinkSync, log = line => console.log(`${clock(Date.now())} ${line}`) } = {}) {
   const read = () => readMarker(path, { ...(fs ? { fs } : {}), ...(uid === undefined ? {} : { uid }) });
@@ -150,7 +152,7 @@ export function holdDark({ path, wall = Date.now, mono = monoNow, sleep = sleepF
     if (start.why !== null) {
       const removed = drop();
       log(`drill: the marker of drill ${marker.id} holds nothing (${WHY[start.why]}); ${removed ? 'removed' : 'it could not be removed and is ignored at every start'}. Starting now.`);
-      return { held: false, found: 'spent', why: start.why, removed, id: marker.id, from: marker.from, until: marker.until };
+      return { held: false, found: 'spent', why: start.why, removed, id: marker.id, from: marker.from, until: marker.until, dark: mono() - marker.mono };
     }
     const heldFrom = wall();
     const began = mono();
@@ -171,7 +173,7 @@ export function holdDark({ path, wall = Date.now, mono = monoNow, sleep = sleepF
     const removed = drop();
     const wokeAt = wall();
     log(`drill: the dark time of drill ${marker.id} is over (${ended === 'time' ? 'its time is up' : ended === 'gone' ? 'the marker was removed' : 'the clock passed its end'}); ${removed ? 'marker removed' : 'the marker could not be removed, and is ignored from now on'}. Starting now.`);
-    return { held: true, id: marker.id, from: marker.from, until: marker.until, heldFrom, wokeAt, waited: mono() - began, ended, removed };
+    return { held: true, id: marker.id, from: marker.from, until: marker.until, heldFrom, wokeAt, waited: mono() - began, dark: mono() - marker.mono, ended, removed };
   } catch (err) {
     // A look or a wait that failed is no drill: the marker goes, so it holds nothing later either.
     let removed = false;

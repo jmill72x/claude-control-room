@@ -1,7 +1,7 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CANT_SEE, DEVICE_WORDS, SCREENS, badLine, headline, lastLine, reasonLines, totals } from '../lib/orbit/device-check.js';
 import { clock } from '../lib/orbit/page.js';
-import { kind, lastCheck, run, startCheck, useCheck } from './deviceCheck.js';
+import { coverBroke, kind, lastCheck, run, startCheck, useCheck } from './deviceCheck.js';
 import './device-check.css';
 
 // "Check this iPhone" ("single pane" build 30): the row in Chat's settings that starts it, and
@@ -117,6 +117,7 @@ export class DeviceCheck extends Component {
     run.close();
     this.times += 1;
     if (this.times <= 2) this.setState({ broken: false });
+    else coverBroke(); // and no check starts again under it
   }
 
   render() { return this.state.broken ? null : <Cover />; }

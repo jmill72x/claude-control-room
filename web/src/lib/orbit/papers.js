@@ -10,7 +10,7 @@
 // rules and quotes. They are cut out here, line by line, and the rest goes to the chat's
 // parser, which stays as it is. Linear time: each line is looked at a fixed number of times.
 // Checked by web/test/orbit-papers.test.js.
-import { parseInline, MD_MAX_INPUT } from './markdown.js';
+import { dropInvisible, linkTarget, parseInline, MD_MAX_INPUT } from './markdown.js';
 import { ago } from './page.js';
 
 export const PAPERS_POLL_MS = 60_000;
@@ -245,6 +245,65 @@ export function paperParts(text, depth = 0, left = { cells: PAPER_CELLS, names: 
   }
   flush();
   return parts;
+}
+
+// A Feed post's text in parts: its tables (as above), and everything between them as it was written, for
+// the chat's Markdown. A post without one is one part. Nothing in a block of code is a table.
+// The Feed draws all its posts at once, folded ones too, so a post may ask for far less than a paper.
+export const POST_CELLS = 2000;
+export const POST_NAME_CHARS = 20_000;
+export function postParts(text) {
+  const lines = String(text ?? '').split('\n');
+  const left = { cells: POST_CELLS, names: POST_NAME_CHARS };
+  const parts = [];
+  let buf = [], fence = null;
+  const flush = () => { if (buf.some(l => !isBlank(l))) parts.push({ type: 'md', text: buf.join('\n') }); buf = []; };
+  for (let i = 0; i < lines.length;) {
+    const f = FENCE.exec(lines[i]);
+    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === '') fence = null; }
+    else if (f && !(f[1][0] === '`' && f[2].includes('`'))) fence = f[1];
+    const table = fence || f ? null : tableAt(lines, i, left);
+    if (!table) { buf.push(lines[i++]); continue; }
+    flush();
+    if (table.part.type === 'table') {
+      const rows = [table.part.head, ...table.part.rows].map(r => r.map(c => cellNodes(c)));
+      parts.push({ ...table.part, wide: postWide(rows, table.part.head.length) });
+    } else parts.push(table.part);
+    i = table.end;
+  }
+  flush();
+  return parts;
+}
+
+// A cell of a post's table. An address written out in full would be wider than the phone, so it shows its
+// host alone (less a "www."), which is still where it goes. Only where it stands free, with the cell's edge or a plain
+// space on either side: words stuck to a host could make it read as another one. "Name (address)", which is how a
+// masked link reaches the Feed, is the name as the link with the host after it, and no hidden character in the name.
+export function cellNodes(cell) {
+  const nodes = parseInline(cell);
+  const hostOf = n => linkTarget(n.href)?.host.replace(/^www\.(?=[^.]+\.)/, '') ?? null;
+  const [name, link, end] = nodes;
+  if (nodes.length === 3 && name.type === 'text' && name.text.endsWith(' (') && link.type === 'link' && !link.host && end.type === 'text' && end.text === ')') {
+    const words = dropInvisible(name.text.slice(0, -2)).trim(), host = hostOf(link);
+    if (words !== '' && host !== null) return [{ type: 'link', href: link.href, host, children: [{ type: 'text', text: words }] }];
+  }
+  const free = (n, edge) => n === undefined || (n.type === 'text' && n.text.at(edge) === ' ');
+  return nodes.map((n, i) => {
+    const host = n.type === 'link' ? hostOf(n) : null;
+    if (host === null) return n;
+    if (n.host) return { ...n, host };
+    return free(nodes[i - 1], -1) && free(nodes[i + 1], 0) ? { ...n, children: [{ type: 'text', text: host }] } : n;
+  });
+}
+
+// Whether a post's table is too wide for a phone, where its cells may take two lines: by the longest word
+// of each column and not by its longest cell.
+const POST_NARROW = 38;
+const longest = nodes => Math.max(0, ...plain(nodes).split(/\s+/).map(w => w.length), ...nodes.map(n => (n.host ? n.host.length + 2 : 0)));
+function postWide(rows, cols) {
+  let across = 0;
+  for (let c = 0; c < cols; c++) across += Math.max(3, ...rows.map(r => longest(r[c]))) + 2;
+  return across > POST_NARROW;
 }
 
 // An opened paper's parts, without the heading its page already shows as the title. One that is no

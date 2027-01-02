@@ -16,7 +16,7 @@ import { createEvents, isReservedSource, SERVER_SOURCE, DRILL_LEDGER, DRILL_HOUR
 import { DARK_MS, MAX_DARK_MS, VERSION as MARKER_VERSION, checkMarker, darkLeft } from '../lib/drill-gate.mjs';
 import { createDrill, HOLDS, DRILL_WORDS, DRILL_EXIT, NOTICE_MS, START_MIN_UP_MS, STARTS_HOURLY, SEND_WAIT_MS, QUIET_WAIT_MS, SETTLE_MS, CLOSE_MS, TAIL_DELAY_MS, TAIL_WAIT_MS, TELL_FOR_MS, OFF_SHOWN_MS, KEEP, FILE_MAX_BYTES } from '../lib/drill.mjs';
 import { createDrillRoutes, purposeOf, DRILL_ROUTES, DRILL_ROUTE_WORDS } from '../lib/drill-routes.mjs';
-import { QUESTIONS, READY_ITEMS, DRILL_KINDS, OFF_WHY, drillResult, checkDrill, drillText, dayOf, localDay, feedStart, feedOff, feedResult } from '../lib/drill-text.mjs';
+import { QUESTIONS, READY_ITEMS, DRILL_KINDS, OFF_WHY, COUNTS_MS, drillResult, checkDrill, drillText, dayOf, localDay, feedStart, feedOff, feedResult } from '../lib/drill-text.mjs';
 import { makeChatEnv } from './helpers/chat-env.mjs';
 import { authenticator, enrol, HOST, PAGE } from './helpers/passkey.mjs';
 import { guardLivePort } from './helpers/no-live-port.mjs';
@@ -37,7 +37,7 @@ test('the result says "Passed" only for three answers of yes with everything rea
   let passed = 0;
   for (const alert of vals) for (const jarvis of vals) for (const prompt of vals) for (const notReady of readies) for (const tail of [null, 'yes', 'no']) {
     const answers = { alert, jarvis, prompt };
-    const r = drillResult({ darkAt: T0, answers, notReady, tail });
+    const r = drillResult({ darkAt: T0, darkFor: DARK_MS, answers, notReady, tail });
     const allYes = alert === 'yes' && jarvis === 'yes' && prompt === 'yes';
     const says = /\bPassed\b/.test(r.words);
     assert.equal(says, allYes && notReady.length === 0, `${JSON.stringify(answers)} ${notReady} -> ${r.words}`);
@@ -53,7 +53,7 @@ test('the result says "Passed" only for three answers of yes with everything rea
 });
 
 test('the sentences, whole', () => {
-  const r = (answers, notReady = [], tail = null) => drillResult({ darkAt: T0, answers, notReady, tail }).words;
+  const r = (answers, notReady = [], tail = null) => drillResult({ darkAt: T0, darkFor: DARK_MS, answers, notReady, tail }).words;
   assert.equal(r(YES), 'Passed 3 of 3 on 12-27.');
   assert.equal(r(YES, [], 'yes'), 'Passed 3 of 3 on 12-27. With Tailscale off, the test notification arrived.');
   assert.equal(r(YES, [], 'no'), 'Passed 3 of 3 on 12-27. With Tailscale off, the test notification did not arrive.');
@@ -66,12 +66,28 @@ test('the sentences, whole', () => {
   assert.equal(r({}), 'No result for 12-27: the drill ran, and none of the 3 questions was answered.');
   // Anything that is not a yes or a no is no answer.
   for (const odd of ['YES', true, 1, 'passed', {}, 'yes ']) assert.equal(drillResult({ darkAt: T0, answers: { alert: odd, jarvis: odd, prompt: odd } }).state, 'none', String(odd));
-  assert.equal(drillResult({ darkAt: T0, answers: YES, notReady: ['__proto__', 'toString', 7] }).state, 'passed', 'a key that is not on the list is no reason');
-  assert.equal(drillResult({ darkAt: T0, answers: YES, notReady: 'discord' }).state, 'passed');
-  assert.equal(feedResult({ darkAt: T0, answers: YES, notReady: [] }), 'Fire drill: Passed 3 of 3 on 12-27.');
+  assert.equal(drillResult({ darkAt: T0, darkFor: DARK_MS, answers: YES, notReady: ['__proto__', 'toString', 7] }).state, 'passed', 'a key that is not on the list is no reason');
+  assert.equal(drillResult({ darkAt: T0, darkFor: DARK_MS, answers: YES, notReady: 'discord' }).state, 'passed');
+  assert.equal(feedResult({ darkAt: T0, darkFor: DARK_MS, answers: YES, notReady: [] }), 'Fire drill: Passed 3 of 3 on 12-27.');
   assert.deepEqual([...QUESTIONS], ['alert', 'jarvis', 'prompt']);
   assert.deepEqual([...READY_ITEMS], ['backup', 'counted', 'discord']);
   assert.deepEqual([dayOf(T0), localDay(T0)], ['12-27', '2026-12-27']);
+});
+
+test('a drill that was hardly dark never reads as passed, nor as failed: the time it was gone decides before the answers', () => {
+  const r = (darkFor, answers = YES, notReady = []) => drillResult({ darkAt: T0, darkFor, answers, notReady });
+  assert.equal(COUNTS_MS, 7 * MIN);
+  assert.equal(r(COUNTS_MS).state, 'passed');
+  assert.deepEqual([r(COUNTS_MS - 1).state, r(COUNTS_MS - 1).words], ['short', 'Cut short on 12-27: JarvisOS was dark for only 6 minutes, and a drill takes 7 to count. It is neither passed nor failed.']);
+  assert.equal(r(MIN).words, 'Cut short on 12-27: JarvisOS was dark for only 1 minute, and a drill takes 7 to count. It is neither passed nor failed.');
+  for (const odd of [0, 4000, -5, undefined, null, NaN, '480000x']) assert.equal(r(odd).words, 'Cut short on 12-27: JarvisOS was dark for less than a minute, and a drill takes 7 to count. It is neither passed nor failed.', String(odd));
+  for (const answers of [YES, { alert: 'no', jarvis: 'yes', prompt: 'yes' }, { jarvis: 'yes' }]) assert.equal(r(3 * MIN, answers).state, 'short');
+  assert.equal(r(3 * MIN, YES, ['discord']).state, 'short');
+  assert.equal(r(3 * MIN, {}).words, 'No result for 12-27: the drill ran, and none of the 3 questions was answered. It was cut short: JarvisOS was dark for only 3 minutes, and a drill takes 7 to count.');
+  // The lead's line says the same, also from a server that sent no time of its own.
+  const now = T0 + 30 * MIN;
+  assert.match(drillText(checkDrill(result({ darkFor: 2 * MIN }), now)), /^Fire drill result: Cut short on 12-27: JarvisOS was dark for only 2 minutes/);
+  assert.match(drillText(checkDrill(result({ backAt: T0 + NOTICE_MS + 2 * MIN }), now)), /^Fire drill result: Cut short on 12-27: JarvisOS was dark for only 2 minutes/);
 });
 
 const going = (x = {}) => ({ kind: 'going', id: ID, at: T0, darkAt: T0 + NOTICE_MS, until: T0 + NOTICE_MS + DARK_MS, runs: 2, notReady: [], ...x });
@@ -81,7 +97,7 @@ const result = (x = {}) => ({ kind: 'result', id: ID, at: T0 + 20 * MIN, darkAt:
 test("the lead's three lines, whole: times, a count and words fixed here", () => {
   const now = T0 + 30 * MIN;
   const text = f => drillText(checkDrill(f, now));
-  assert.equal(text(going()), 'Fire drill: Jeff started one with Face ID at 14:09. The JarvisOS server goes dark at 14:10 for 8 minutes and comes back by itself by 14:18: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill\'s own. A restart of the JarvisOS server does not end it early: it stays dark until the same time. Still down after 14:20, it is a real fault and no longer the drill. 2 agent runs are live now; they go on, and a prompt of theirs waits in the terminal and the Claude app until JarvisOS is back. This line is a fact about the server: it asks for nothing and approves nothing.');
+  assert.equal(text(going()), 'Fire drill: Jeff started one with Face ID at 14:09. The JarvisOS server goes dark at 14:10 for 8 minutes and comes back by itself by 14:18: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill\'s own. A restart of the JarvisOS server does not end it early: it stays dark until the same time. A change landed in its repository while it is dark would not run when it is back, though it would name that commit as the one it runs. Still down after 14:20, it is a real fault and no longer the drill. 2 agent runs are live now; they go on, and a prompt of theirs waits in the terminal and the Claude app until JarvisOS is back. This line is a fact about the server: it asks for nothing and approves nothing.');
   assert.match(text(going({ runs: 0 })), /no longer the drill\. No agent run is live now\. This line/);
   assert.match(text(going({ runs: 1 })), /1 agent run is live now;/);
   assert.match(text(going({ runs: null })), /How many agent runs are live is not known\./);
@@ -603,6 +619,43 @@ test('back: the drill left dark is closed as back by the next process, with what
   }
 });
 
+test('how long it was dark is measured, not taken from the plan: a marker that went, a kill before the marker, a clock set ahead', async () => {
+  const ran = async (gate, gone) => {
+    const w = world();
+    await w.start(); await w.minute();
+    const m = w.markers.at(-1).m;
+    w.t += gone;
+    w.drill = w.make(gate && { id: ID, from: m.from, until: m.until, ...gate }, w.t);
+    await w.drill.load();
+    await answerAll(w, ID);
+    w.t += SETTLE_MS;
+    await w.drill.pass();
+    const last = (await w.drill.view()).last;
+    return { w, state: last.result.state, short: last.short, kept: w.kept.drills[0].darkFor, fed: w.feed.at(-1), results: w.drill.results()[0].state };
+  };
+  for (const [what, gate, gone, darkFor] of [
+    ['the marker taken away after a minute', { held: true, ended: 'gone', dark: MIN }, MIN + 2000, MIN],
+    ['killed between the ledger and the marker', { held: false, found: 'none', id: undefined }, 10e3, 10e3],
+    ['a clock set ahead ended it', { held: true, ended: 'clock', dark: 2 * MIN }, 20 * MIN, 2 * MIN],
+    ['killed, and the clock set ahead before the next start', { held: false, found: 'spent', why: 'over', dark: 90e3 }, 20 * MIN, 90e3],
+    ['the Mac started again after two minutes', { held: false, found: 'spent', why: 'restarted', dark: -7e6 }, 2 * MIN, 2 * MIN]
+  ]) {
+    const r = await ran(gate, gone);
+    assert.deepEqual([r.state, r.short, r.kept, r.results], ['short', true, darkFor, 'short'], what);
+    assert.match(r.fed, /^Fire drill: Cut short on 12-27: /, what);
+    assert.ok(!/Passed/.test(r.w.feed.join(' ') + drillText(checkDrill(r.w.told.at(-1), r.w.t))), what);
+  }
+  // Killed while dark and waited out by the next process, or a clock set back: the whole time counts.
+  for (const [gate, gone] of [[{ held: true, ended: 'time', dark: DARK_MS, waited: MIN }, DARK_MS + 3000], [{ held: true, ended: 'time', dark: DARK_MS }, 3 * MIN], [{ held: false, found: 'spent', why: 'over', dark: DARK_MS + 5000 }, DARK_MS + 9000]]) {
+    const r = await ran(gate, gone);
+    assert.deepEqual([r.state, r.short], ['passed', false]);
+  }
+  // A kept one from before the time was noted has it from its own two times.
+  const old = world();
+  const kept = gone => ({ v: 1, drills: [{ id: ID, state: 'back', askedAt: T0, darkAt: T0, until: T0 + DARK_MS, backAt: T0 + gone, answers: YES, closedAt: T0 + 20 * MIN, fedAt: 1, toldAt: 1 }] });
+  for (const [gone, state] of [[DARK_MS, 'passed'], [MIN, 'short']]) { old.kept = kept(gone); const d = old.make(); await d.load(); assert.equal(d.results()[0].state, state); }
+});
+
 test('the ledger takes nothing that is not a drill that went dark, and keeps the last twelve', async () => {
   const w = world();
   const good = i => ({ id: idOf(i), state: 'back', askedAt: T0 + i * DAY, darkAt: T0 + i * DAY + NOTICE_MS, until: T0 + i * DAY + NOTICE_MS + DARK_MS, backAt: T0 + i * DAY + 10 * MIN, answers: YES, closedAt: T0 + i * DAY + 20 * MIN, fedAt: 1, toldAt: 1 });
@@ -640,7 +693,7 @@ test('the result counts only what he answered: open until two minutes after the 
   assert.deepEqual([v.last.open, v.last.told, v.last.result.state], [false, true, 'unfinished']);
   assert.equal(v.last.result.words, 'Not finished on 12-27: 2 of 3 answered, and both worked. Not answered: the prompt in the Claude app. It does not count as passed.');
   assert.equal(w.feed[1], `Fire drill: ${v.last.result.words}`);
-  assert.deepEqual(w.told[1], { kind: 'result', id: ID, at: w.t, darkAt: T0 + NOTICE_MS, until: T0 + NOTICE_MS + DARK_MS, backAt, notReady: [], answers: { alert: 'yes', jarvis: 'yes', prompt: null }, tail: null });
+  assert.deepEqual(w.told[1], { kind: 'result', id: ID, at: w.t, darkAt: T0 + NOTICE_MS, until: T0 + NOTICE_MS + DARK_MS, backAt, darkFor: DARK_MS + 3000, notReady: [], answers: { alert: 'yes', jarvis: 'yes', prompt: null }, tail: null });
   assert.notEqual(checkDrill(w.told[1], w.t), null);
   // Closed: no answer changes it now, and nothing is said twice.
   assert.deepEqual(await w.drill.answer({ id: ID, q: 'prompt', a: 'yes' }), { ok: false, status: 409, code: 'closed', error: DRILL_WORDS.closed });
@@ -949,6 +1002,11 @@ scenario('afterwards: Yes or No from an approver device, by the drill\'s id', as
   await w.minute();
   await w.back();
   env.clock.t = w.t;
+  // An approver's cookie with no passkey (the Mac mini's own browser) answers nothing and asks for no push.
+  const mini = await env.device('Mac mini', { approver: true, faceId: false });
+  for (const q of QUESTIONS) { const no = await env.post('answer', mini, { id: ID, q, a: 'yes' }); assert.deepEqual([no.status, no.json.error], [403, DRILL_ROUTE_WORDS.passkey]); }
+  assert.equal((await env.post('tail', mini, { id: ID })).status, 403);
+  assert.deepEqual((await env.view(phone)).json.last.answers, { alert: null, jarvis: null, prompt: null });
   const v = await env.view(phone);
   assert.deepEqual([v.json.last.id, v.json.last.open, v.json.holds], [ID, true, ['today', 'young']]);
   for (const bad of [{ id: 'x', q: 'alert', a: 'yes' }, { q: 'alert', a: 'yes' }, { id: ID, q: 'other', a: 'yes' }, { id: ID, q: 'alert', a: 'perhaps' }, { id: ID, q: 'alert' }]) assert.equal((await env.post('answer', phone, bad)).status, 400, JSON.stringify(bad));
@@ -1026,6 +1084,8 @@ test('each guard of the route holds alone: the login, the write guard, the Short
   // The page is told whether this device has a passkey, as the step-up store has it.
   s.has = false;
   assert.equal((await call('GET', '/api/drill', { host: HOST })).json.passkey, false);
+  for (const p of ['/api/drill/answer', '/api/drill/tail']) assert.deepEqual(await call('POST', p, JSONED, { id: ID, q: 'alert', a: 'yes' }), { status: 403, error: DRILL_ROUTE_WORDS.passkey }, p);
+  assert.equal((await call('POST', '/api/drill/cancel', JSONED, { id: ID })).error, DRILL_WORDS.none, 'calling one off is the safe way: the mark is enough');
   s.has = true;
   // The approver mark, or the pairing, taken away while Face ID was up.
   s.during = () => { s.list = [{ ...device, approver: false }]; };
@@ -1054,7 +1114,7 @@ test('the ledger is the small file store, and a real one round-trips', async t =
   await w.minute();
   const kept = JSON.parse(await readFile(join(dir, 'drill.json'), 'utf8'));
   assert.deepEqual([kept.v, kept.drills.length, kept.drills[0].state, kept.drills[0].id], [1, 1, 'dark', ID]);
-  assert.ok(!JSON.stringify(kept).includes('cookie') && Object.keys(kept.drills[0]).every(k => ['id', 'state', 'by', 'askedAt', 'darkAt', 'until', 'notReady', 'runs', 'backAt', 'gate', 'answers', 'answeredAt', 'tail', 'closedAt', 'fedAt', 'toldAt'].includes(k)));
+  assert.ok(!JSON.stringify(kept).includes('cookie') && Object.keys(kept.drills[0]).every(k => ['id', 'state', 'by', 'askedAt', 'darkAt', 'until', 'notReady', 'runs', 'backAt', 'gate', 'darkFor', 'answers', 'answeredAt', 'tail', 'closedAt', 'fedAt', 'toldAt'].includes(k)));
   w.drill = w.make({ held: true, id: ID, from: kept.drills[0].darkAt, until: kept.drills[0].until, ended: 'time' }, w.t + DARK_MS);
   assert.deepEqual(await w.drill.load(), { drills: 1, back: 1 });
   assert.equal(JSON.parse(await readFile(join(dir, 'drill.json'), 'utf8')).drills[0].state, 'back');

@@ -43,9 +43,14 @@ const api = {
 export const BLOCKED = Object.freeze({
   offline: 'This device is offline, so there is nothing to check against. Try again when it is back.',
   unsent: 'Something you wrote is not sent yet. Send it or clear it first: the check goes through every screen.',
-  elsewhere: 'A check is going on in another window or tab. Finish or stop it there first.'
+  elsewhere: 'A check is going on in another window or tab. Finish or stop it there first.',
+  broken: 'The check could not be drawn on this page, so it did not start. Close JarvisOS, open it again, and try once more.'
 });
-const blocked = () => (window.navigator.onLine === false ? BLOCKED.offline : somethingUnsent(HOLD) ? BLOCKED.unsent : null);
+// The cover broke for good on this page (DeviceCheck.jsx): a check would go on with nothing to see or stop it by,
+// and with the page unable to send.
+let broken = false;
+export const coverBroke = () => { broken = true; };
+const blocked = () => (broken ? BLOCKED.broken : window.navigator.onLine === false ? BLOCKED.offline : somethingUnsent(HOLD) ? BLOCKED.unsent : null);
 
 export const run = createCheckRun({
   page: {
@@ -92,7 +97,8 @@ export const useCheckBox = () => useSyncExternalStore(run.subscribe, () => ['typ
 function atAddress(loaded) {
   const ref = checkRef(window.location.hash);
   if (loaded) goOn(ref);
-  else if (ref !== null) run.arrived(ref);
+  // Not this page's run: it may be another tab's, which waits for it.
+  else if (ref !== null && !run.arrived(ref)) channel?.postMessage(ref);
   if (ref !== null && checkRef(window.location.hash) === ref) window.location.replace('#chat');
 }
 let started = false;

@@ -13,11 +13,11 @@
 //   off      it was called off after `going` was told: the server never stopped.
 //   trouble  it needs a look, and why. No restart is offered until the server has started cleanly.
 // `timed` on any of them: nobody tapped for it, it was the owner's yes to a night of updates
-// (lib/updates-yes.mjs). By a yes only, two more:
+// (lib/updates-yes.mjs). Two more:
 //   off with `once`   one that was called off before `going` was told, because the checkout
-//            changed under it. Said once for a commit and a cause (`ref` is made of both), however
-//            often it is tried.
-//   held     an update that has waited a while to go in by a yes, since when and for what
+//            changed under it, by a yes or by a tap. Said once for a commit and a cause (`ref` is
+//            made of both), however often it is tried or tapped.
+//   held     by a yes only: an update that has waited a while to go in, since when and for what
 //            (`tappedAt` is since when). Once for a wait.
 // And two for that yes itself, `ref` its id:
 //   open     given, and until when: what lands on main goes live by itself while it lasts.
@@ -138,7 +138,7 @@ export function checkRestart(f, now) {
   if (from === null || to === null) return null;
   const base = { kind: f.kind, ref: f.ref, tappedAt, at, from, to, got, timed: f.timed === true, ...(f.timed === true && f.day === true ? { day: true } : {}) };
   if (f.kind === 'going') return Number.isFinite(by) && by > at ? { ...base, by } : null;
-  if (f.kind === 'off') return own(OFF, f.why) ? { ...base, why: f.why, ...(f.timed === true && f.once === true ? { once: true } : {}) } : null;
+  if (f.kind === 'off') return own(OFF, f.why) ? { ...base, why: f.why, ...(f.once === true ? { once: true } : {}) } : null;
   if (f.kind === 'held') return f.timed === true && own(HELD, f.why) ? { ...base, why: f.why } : null;
   if (f.kind === 'trouble') return own(TROUBLE, f.why) ? { ...base, why: f.why } : null;
   const n = Number.isSafeInteger(f.page?.behind) && f.page.behind > 0 ? f.page.behind : null;
@@ -155,7 +155,7 @@ export function restartText(f, now) {
   if (c.kind === 'shut') return `JarvisOS updates: since ${clockTime(c.at)} they wait for the owner's tap again: ${END_WHY[c.why]}.`;
   const tapped = c.day ? `by the owner's standing yes for the day and no tap, begun at ${clockTime(c.tappedAt)}` : c.timed ? `by the owner's timed yes and no tap, begun at ${clockTime(c.tappedAt)}` : `tapped at ${clockTime(c.tappedAt)}`;
   if (c.kind === 'going') return `JarvisOS update: the JarvisOS server goes down now and comes back on commit ${c.to} (from ${c.from}), ${tapped}${c.timed ? '' : ' on its card'}. A line says when it is back and checked, by ${clockTime(c.by)} at the latest; with none by then, ${c.timed ? 'GET /api/health on this Mac says which commit runs (server.commit), and no answer there means that it did not come back' : 'it did not come back'}.`;
-  if (c.kind === 'off') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) was called off at the last moment: ${c.day && own(OFF_DAY, c.why) ? OFF_DAY[c.why] : OFF[c.why]}. The server never stopped and still runs commit ${c.from}. While an update is due its card comes back to Needs you.${c.once ? ' The checkout was fit to run a moment before, so something changed it in between: if that was not you, find out what before the next update goes in. It is tried again ten minutes on at the earliest, and this is said once for this commit and cause, however often it happens.' : ''}`;
+  if (c.kind === 'off') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) was called off at the last moment: ${c.day && own(OFF_DAY, c.why) ? OFF_DAY[c.why] : OFF[c.why]}. The server never stopped and still runs commit ${c.from}. While an update is due its card comes back to Needs you.${c.once && !c.timed ? " The owner tapped Update now and it did not go in, and until the checkout is fit again the card's button stays off: find out what changed it, and clear the way if the change is yours. This is said once for this commit and cause, however often he taps." : c.once ? ' The checkout was fit to run a moment before, so something changed it in between: if that was not you, find out what before the next update goes in. It is tried again ten minutes on at the earliest, and this is said once for this commit and cause, however often it happens.' : ''}`;
   if (c.kind === 'held') return `JarvisOS update: an update (from ${c.from} to ${c.to}) has waited since ${clockTime(c.tappedAt)} to go in by ${c.day ? "the owner's standing yes for the day" : "the owner's timed yes"}: ${HELD[c.why]}. Nothing went down, and the server still runs commit ${c.from}. This is said once while it waits; the update's card, and by day the line at the top of the Overview, say what it waits for now.${c.day ? ' The owner gets one push if it has waited an hour, outside the quiet hours.' : ''}`;
   if (c.kind === 'trouble') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) needs a look: ${c.timed && own(TROUBLE_TIMED, c.why) ? TROUBLE_TIMED[c.why] : TROUBLE[c.why]}.${c.got === null ? '' : ` It runs commit ${c.got}.`} Seen at ${clockTime(c.at)}.${c.day ? ' Updates by day are stopped until the owner turns them back on: updates wait for a tap.' : c.timed ? ' The timed yes is over: updates wait for a tap.' : ''} No update card is offered until the server has started cleanly again; the JarvisOS log and the Loops panel have the rest.`;
   return `JarvisOS update: the update is in, and the JarvisOS server is back on commit ${c.got ?? c.to} (was ${c.from}), ${tapped}, checked at ${clockTime(c.at)}. ${PAGE[c.page](c.pageBehind)}`;

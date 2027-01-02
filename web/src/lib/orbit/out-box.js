@@ -105,6 +105,8 @@ export function createOutBox({ draft, lines = { read: () => null, write: () => {
     pairing: () => pairing,
     adding: (n, of = pairing) => { if (of === pairing) set({ adding: Math.max(0, state.adding + n) }); },
     leftOut: (words, of = pairing) => { if (of === pairing && words !== state.unread) { lines.write(words); set({ unread: words }); } },
+    // One more of the same pick: beside what was said already, so each photo is named and not the last alone.
+    alsoLeftOut(words, of = pairing) { this.leftOut(state.unread === null ? words : `${state.unread.replace(/[.\s]+$/, '')}. ${words}`, of); },
     noting: on => { if (on !== state.noting) set({ noting: on }); },
     // The device is no longer paired: nothing of his stays in the page.
     forget: () => { pairing += 1; lines.write(null); set({ made: null, aside: null, adding: 0, unread: null }); }

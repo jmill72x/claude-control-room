@@ -8,7 +8,9 @@
   const EVERY_MS = 5_000; // in the first minute: a restart takes seconds
   const LATER_MS = 15_000; // after it
   const HELP_MS = 60_000;
-  const LIMIT_MS = 10_000; // one try; the Mac asleep never answers at all
+  // One question; the Mac asleep never answers at all. Longer than the pause between two, so a line on which an
+  // answer takes longer than that still gets one through, and a question lost on the way holds up no later one.
+  const TRY_MS = 30_000;
   // A real reload again, once the help has stood a minute: for a style or a script that never comes,
   // and for a page that can't be started here. Long, so that a slow line gets all of the app in.
   const AFRESH_MS = 120_000;
@@ -18,8 +20,9 @@
   // two ways, the older one too: all of this rests on it.)
   const again = performance.getEntriesByType('navigation')[0]?.type === 'reload' || performance.navigation?.type === 1;
   let timer = null;
-  let trying = null;
+  const open = new Set(); // the questions still under way
   let starting = false; // and stays so once JarvisOS runs here
+  let leaving = false; // the moment before the page loads
   let starts = 0;
   let running = false;
 
@@ -53,7 +56,7 @@
   async function startHere() {
     let page;
     try {
-      const res = await fetch(window.location.href, { cache: 'no-store', signal: AbortSignal.timeout(LIMIT_MS) });
+      const res = await fetch(window.location.href, { cache: 'no-store', signal: AbortSignal.timeout(TRY_MS) });
       if (res.status !== 200 || !res.headers.has('Content-Security-Policy')) return false;
       page = new DOMParser().parseFromString(await res.text(), 'text/html');
     } catch {
@@ -73,7 +76,7 @@
     // JarvisOS. The page is loaded afresh, and only while the server answers.
     let over = false;
     let hung = setTimeout(async function afresh() {
-      const up = await reached(AbortSignal.timeout(LIMIT_MS));
+      const up = await reached(AbortSignal.timeout(TRY_MS));
       if (over) return;
       if (up) window.location.reload();
       else hung = setTimeout(afresh, LATER_MS);
@@ -100,52 +103,101 @@
 
   function rest() {
     clearTimeout(timer);
-    trying?.abort();
-    timer = trying = null;
+    timer = null;
+    for (const one of open) one.abort();
+    open.clear();
   }
 
-  async function look() {
-    if (starting) return;
-    rest();
-    if (document.visibilityState === 'hidden') return;
-    const mine = trying = new AbortController();
-    const limit = setTimeout(() => mine.abort(), LIMIT_MS);
-    const up = await reached(mine.signal);
-    clearTimeout(limit);
-    if (trying !== mine) return; // a newer try, or out of view
-    trying = null;
-    if (up && window.location.pathname === '/offline.html') return window.location.replace('/');
-    if (up && !again) {
-      // The address is still the one that was being opened, its #tab too.
-      // No next try is set: one landing on a slow load would start it over, for good.
-      return window.location.reload();
-    }
-    if (up) {
-      starting = true;
-      const slow = setTimeout(showHelp, HELP_MS - (Date.now() - opened));
-      const started = await startHere();
-      starting = started === true;
-      clearTimeout(slow);
-      if (starting) return;
-      if (started === null && Date.now() - opened >= AFRESH_MS) return window.location.reload();
-    }
+  // The next question goes out on time whether or not this one is answered: the first answer counts.
+  function next() {
     const long = Date.now() - opened >= HELP_MS;
     if (long) showHelp();
     timer = setTimeout(look, long ? LATER_MS : EVERY_MS);
   }
 
-  // Each of these ends the try under way; out of view, `look` then stops there.
-  document.addEventListener('visibilitychange', look);
-  window.addEventListener('pageshow', e => { if (e.persisted) look(); });
-  window.addEventListener('online', look);
+  // The worker is told that the server answered, so that it gives the load its time (sw.js, PATIENT), and the
+  // page loads once it has that: the word and the load come to it by different ways. One that says nothing is not waited for.
+  const TOLD_MS = 1_000;
+  async function load(go) {
+    leaving = true;
+    await new Promise(ok => {
+      const worker = navigator.serviceWorker?.controller;
+      if (!worker) return ok();
+      const limit = setTimeout(ok, TOLD_MS);
+      const done = () => { clearTimeout(limit); ok(); };
+      try {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = done;
+        worker.postMessage({ type: 'server-answered' }, [port2]);
+      } catch { done(); } // the word is a help, and never stands in the load's way
+    });
+    leaving = false;
+    go();
+  }
+
+  async function look() {
+    next();
+    if (document.visibilityState === 'hidden') return;
+    const mine = new AbortController();
+    open.add(mine);
+    const limit = setTimeout(() => mine.abort(), TRY_MS);
+    const up = await reached(mine.signal);
+    clearTimeout(limit);
+    if (!open.delete(mine)) return; // another was answered first, or out of view
+    if (!up) return;
+    rest();
+    // No next question is set where the page loads: one landing on a slow load would start it over, for good.
+    if (window.location.pathname === '/offline.html' || isDown()) return load(() => window.location.replace('/'));
+    // The address is still the one that was being opened, its #tab too.
+    if (!again) return load(() => window.location.reload());
+    starting = true;
+    const slow = setTimeout(showHelp, HELP_MS - (Date.now() - opened));
+    const started = await startHere();
+    starting = started === true;
+    clearTimeout(slow);
+    if (starting) return;
+    if (started === null && Date.now() - opened >= AFRESH_MS) return load(() => window.location.reload());
+    next();
+  }
+
+  // Each of these ends the questions under way, which went out over a line that may be gone, and asks anew. Out of
+  // view nothing is asked, but the time still runs: should the browser not say that the screen is back, the next one asks.
+  function anew() {
+    if (starting || leaving) return;
+    rest();
+    look();
+  }
+  document.addEventListener('visibilitychange', anew);
+  window.addEventListener('pageshow', e => { if (e.persisted) anew(); });
+  window.addEventListener('online', anew);
+
+  // An alert that the Mac or JarvisOS is down opens the address #down/ and one of these words
+  // (docs/readme/when-jarvisos-is-down.md), and the screen then says what is wrong: fixed words, each
+  // in a <template> of offline.html. For any other word it says that something is, and nothing of the address is
+  // ever shown. Another address of the page's own leaves what is said as it is.
+  const KINDS = ['off', 'unlock', 'login', 'page'];
+  const isDown = () => window.location.hash.startsWith('#down/');
+  function say() {
+    const words = document.getElementById('words');
+    if (!words || !isDown()) return; // JarvisOS runs here by now, or an opening like any other
+    const kind = KINDS.find(k => window.location.hash === `#down/${k}`) ?? 'other';
+    words.replaceChildren(document.getElementById(`down-${kind}`).content.cloneNode(true));
+  }
+  window.addEventListener('hashchange', say);
+  say();
   // A notification tapped while this screen is open: go to its place once the page is back. The
-  // same words as the page's own (src/orbit/pushApi.js); a reminder's mark is 16 letters and digits.
-  const markOf = ref => (/^[0-9a-f]{16}$/.test(ref) ? `#reminder/${ref}` : null);
+  // same words as the page's own (src/orbit/pushApi.js), and the same shapes of address (src/lib/orbit/page.js):
+  // a mark is 16 letters and digits.
+  const markOf = (place, ref) => (/^[0-9a-f]{16}$/.test(ref) ? `#${place}/${ref}` : null);
+  const downOf = at => (/^#down\/[a-z]{1,12}$/.test(at) ? at : null);
+  const bellOf = at => (/^#(?:overview|board\/[0-9a-z-]{8,40})$/.test(at) ? at : null);
+  const messageOf = at => (/^#chat\/\d{1,15}\/m_[a-z0-9]{6,24}$/.test(at) ? at : null);
+  const postOf = at => (/^#feed\/post\/[0-9a-f]{16}(?:-[1-9]\d{0,3})?$/.test(at) ? at : null);
   navigator.serviceWorker?.addEventListener('message', e => {
-    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? markOf(e.data.ref) : null);
+    const hash = (e.data?.type === 'open-feed' ? postOf(e.data.at) : null) ?? { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? markOf('reminder', e.data.ref) : e.data?.type === 'open-check' ? markOf('check', e.data.ref) : e.data?.type === 'open-bell' ? bellOf(e.data.at) : e.data?.type === 'open-down' ? downOf(e.data.at) : e.data?.type === 'open-message' ? messageOf(e.data.at) : null);
     if (hash && !running) window.location.replace(hash);
   });
-  timer = setTimeout(look, EVERY_MS);
+  anew();
 
   // A fire drill (src/lib/orbit/fire-drill.js): before JarvisOS goes dark the page keeps the
   // drill's two times on the device, and this screen says from them what to do meanwhile. Read

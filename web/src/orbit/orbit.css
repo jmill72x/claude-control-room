@@ -1200,6 +1200,8 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
    the nested (hollow) style. */
 ul.o-md-list { list-style-type: disc; }
 .o-md-list ul.o-md-list { list-style-type: circle; }
+/* Isolated, here and in a file and a table: a hidden character before a link can't turn its address round. */
+.o-md a, .o-paper a, .o-tbl a { unicode-bidi: isolate; }
 .o-md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .o-md-host { opacity: 0.7; font-size: 0.88em; text-decoration: none; display: inline-block; }
 .o-md-code, .o-md-pre { font-family: var(--mono); font-size: 0.88em; background: rgba(127, 127, 127, 0.18); border-radius: 5px; }
@@ -1418,6 +1420,11 @@ ul.o-md-list { list-style-type: disc; }
 .o-feed-when { margin-left: auto; font-size: 0.75em; color: var(--c-sub); white-space: nowrap; }
 .o-feed-title { margin: 0; font-size: 1em; font-weight: 700; color: var(--c-heading); overflow-wrap: anywhere; }
 .o-feed-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.95em; }
+.o-feed-parts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* A post's table (Papers.jsx, PostText): numbers of one width, so they line up, and room for four short columns on a phone. */
+.o-feed-parts .o-tbl { font-size: 0.88em; font-variant-numeric: tabular-nums; }
+.o-feed-parts .o-tbl:not(.o-tbl-wide) :is(th, td) { padding: 7px 8px; }
+.o-feed-parts .o-tbl a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .o-feed-folded { max-height: 14em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
 .o-feed-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .o-feed-empty { margin: 16px 0; color: var(--c-sub); }

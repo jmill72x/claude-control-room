@@ -89,6 +89,14 @@ export const reminderHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `
 // The address a tapped "Tell me when it's done" notification opens (public/sw.js, bellAt).
 export const bellHash = at => (/^#(?:overview|board\/[0-9a-z-]{8,40})$/.test(String(at ?? '')) ? at : null);
 
+// The address a tapped alert opens that the Mac or JarvisOS is down (public/sw.js, downAt): which one is for
+// the kept screen to say (public/offline.js). On this page it only starts a look (orbit/downWatch.js).
+export const downHash = at => (/^#down\/[a-z]{1,12}$/.test(String(at ?? '')) ? at : null);
+export const isDownHash = hash => String(hash ?? '').startsWith('#down/');
+
+// The address a tapped alert opens that the Feed has (public/sw.js, feedAt): the Feed at that post.
+export const postHash = at => (/^#feed\/post\/[0-9a-f]{16}(?:-[1-9]\d{0,3})?$/.test(String(at ?? '')) ? at : null);
+
 // The address a tapped landing list's notification opens (public/sw.js, messageAt): the Chat at that message.
 export const messageHash = at => (/^#chat\/\d{1,15}\/m_[a-z0-9]{6,24}$/.test(String(at ?? '')) ? at : null);
 
