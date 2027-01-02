@@ -48,8 +48,8 @@ test('the five lines, whole, and nothing else passes for one', () => {
 
 test('the payload: a chat push says one of the five or "New message", and no other kind takes them', () => {
   const site = 'https://mini.example.ts.net';
-  assert.deepEqual(payloadFor('chat', site, ASK_BODIES[1]), { web_push: 8030, notification: { title: 'Jarvis', body: 'Asks you: three choices wait in Chat', navigate: `${site}/#chat`, app_badge: 1 } });
-  for (const b of ['MARKER', 'Asks you: MARKER', '', null, undefined, 3, { text: 'MARKER' }]) assert.deepEqual(payloadFor('chat', site, b), { web_push: 8030, notification: { title: 'Jarvis', body: NEW, navigate: `${site}/#chat`, app_badge: 1 } });
+  assert.deepEqual(payloadFor('chat', site, ASK_BODIES[1]), { web_push: 8030, notification: { title: 'Jarvis', body: 'Asks you: three choices wait in Chat', navigate: `${site}/#chat/new`, app_badge: 1 } });
+  for (const b of ['MARKER', 'Asks you: MARKER', '', null, undefined, 3, { text: 'MARKER' }]) assert.deepEqual(payloadFor('chat', site, b), { web_push: 8030, notification: { title: 'Jarvis', body: NEW, navigate: `${site}/#chat/new`, app_badge: 1 } });
   assert.equal(payloadFor('approval', site, ASK_BODIES[1]).notification.body, BODIES.approval);
   assert.equal(payloadFor('offline', site, ASK_BODIES[1]).notification.body, BODIES.offline);
 });
@@ -78,7 +78,7 @@ test('nothing of the message is in the push: no word, no letter, and the same he
   const phone = await p.device('phone');
   await p.say(asks(3));
   const [{ headers, ...payload }] = phone.opened();
-  assert.deepEqual(payload, { web_push: 8030, notification: { title: 'Jarvis', body: line(3), navigate: '/#chat', app_badge: 1 } });
+  assert.deepEqual(payload, { web_push: 8030, notification: { title: 'Jarvis', body: line(3), navigate: '/#chat/new', app_badge: 1 } });
   assert.deepEqual([headers.Topic, headers.TTL, headers.Urgency], ['jos-chat', '3600', 'normal']);
   assert.ok(!p.logs.join('\n').includes('MARKER'));
 });

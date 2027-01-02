@@ -29,9 +29,6 @@ export function landingPush(m, { on = LANDINGS_ON } = {}) {
   const landings = on && !m.editedAt ? landingsOf(m.text) : 0; // cp_answer.py takes no answer to an edited one
   return landings > 0 ? { landings, seq: m.seq, id: m.id } : null;
 }
-// Where a tap goes: the Chat at that message (web/src/lib/orbit/page.js, parseRoute).
-export const landingAt = b => `#chat/${b.seq}/${b.id}`;
-
 // Which of `asked` (the tags' hashes) are of lists that are over, as a Set: the owner wrote in the Chat after it
 // (a Shortcut's message isn't his answer), a newer list came, its time ran out, or it was edited (the jarvis
 // repo's cp_answer.py takes no answer to it then, whatever it says). A list that Jarvis called back in his own

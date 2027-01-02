@@ -582,7 +582,7 @@ test('a routine\'s message pushes "New message" to a subscribed device, and neve
     assert.equal(sent.length, 1);
     assert.equal(sent[0].url, target.push.endpoint);
     const payload = decrypt({ body: sent[0].init.body, uaPrivate: ua.getPrivateKey(), authSecret: auth });
-    assert.deepEqual(JSON.parse(payload), { web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: 'https://mini.example.ts.net/#chat', app_badge: 1 } });
+    assert.deepEqual(JSON.parse(payload), { web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: 'https://mini.example.ts.net/#chat/new', app_badge: 1 } });
   } finally { svc.stop(); await e.close(); }
 });
 

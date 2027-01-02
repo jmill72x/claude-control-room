@@ -63,7 +63,7 @@ import { cardLines, answerUntilLine } from '../lib/orbit/card-line.js';
 import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, NOT_HERE_LABEL, notHereLine, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
-  MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
+  MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
   isPhotoType, isVideoType, fileLabel, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale, tapErrorLine
 } from '../lib/orbit/chat.js';
@@ -84,6 +84,7 @@ import { findingMark } from '../lib/orbit/findings.js';
 import { unsentLine } from '../lib/orbit/send-files.js';
 import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit/copy.js';
 import { placesStand } from '../lib/orbit/go-there.js';
+import { distanceFromBottom, scroller, useThreadEnd } from './useThreadEnd.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -97,7 +98,7 @@ import { placesStand } from '../lib/orbit/go-there.js';
 // part it names, when it is a heading's id):
 // `onSettingsShown` is told, so the next visit opens on the thread. `tries` and `onTry` are for the
 // line about one new thing (NewHere.jsx), `words` and `onWords` for the one about an open question (StillOpen.jsx).
-export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt = null, settingsFirst = false, onSettingsShown = null, words = null, onWords = null }) {
+export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, newest = false, onAt = null, settingsFirst = false, onSettingsShown = null, words = null, onWords = null }) {
   const [settings, setSettings] = useState(settingsFirst);
   // Asked for with Chat open already (Show me, NewHere.jsx), they open too.
   useEffect(() => { if (settingsFirst) { setSettings(settingsFirst); onSettingsShown?.(); } }, [settingsFirst, onSettingsShown]);
@@ -115,7 +116,7 @@ export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt
   }
   return (
     <>
-      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} onGo={setSettings} tries={tries} onTry={onTry} covered={settings !== false} words={words} onWords={onWords} />
+      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} newest={newest} onAt={onAt} onSettings={() => setSettings(true)} onGo={setSettings} tries={tries} onTry={onTry} covered={settings !== false} words={words} onWords={onWords} />
       {settings && <SettingsSheet chat={chat} now={now} part={settings} onClose={() => setSettings(false)} />}
     </>
   );
@@ -186,10 +187,7 @@ function Pairing({ chat, now }) {
 
 // ---- the thread ----
 
-const scroller = () => document.scrollingElement ?? document.documentElement;
-const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
-
-function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, onTry, covered, words, onWords }) {
+function Thread({ chat, now, lead, nameOf, at, newest, onAt, onSettings, onGo, tries, onTry, covered, words, onWords }) {
   const reduced = useReducedMotion();
   const coarse = useMediaQuery('(pointer: coarse)');
   // What is being written is kept in the page, not here (chatDraft.js), the reply with it.
@@ -217,8 +215,6 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   const { messages, hasOlder, loadingOlder } = chat;
   const topRef = useRef(null);
   const keep = useRef(null);        // scrollHeight before an older page, to hold the view
-  const lastSeqRef = useRef(null);
-  const firstRef = useRef(true);
   const addRef = useRef(null);      // the composer's way in for a dropped file
   const pasteRef = useRef(null);    // and for the result of a command (CodeBlock.jsx)
   const onResult = useCallback((id, command) => pasteRef.current?.(id, command), []);
@@ -247,42 +243,12 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
     keep.current = null;
   }, [messages]);
 
-  // At the end, or on the way there: what grows under the last message (`onGrow`: the words and
-  // buttons of one that failed) is then brought over the message box, which would cover it.
-  const following = useRef(true);
-  const lastTop = useRef(0);
-  useEffect(() => {
-    const onScroll = () => {
-      const top = scroller().scrollTop;
-      following.current = followsEnd(following.current, { distance: distanceFromBottom(), up: top < lastTop.current });
-      lastTop.current = top;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-  const toEnd = useCallback(behavior => {
-    following.current = true;
-    window.scrollTo({ top: scroller().scrollHeight, behavior });
-  }, []);
-  const onGrow = useCallback(() => { if (!firstRef.current && following.current) toEnd(reduced ? 'auto' : 'smooth'); }, [toEnd, reduced]);
+  // Where the thread stands: at its end, or where he reads (useThreadEnd.js).
+  const { wrap, leaveEnd, onGrow, stayAtEnd } = useThreadEnd({
+    messages, caught: chat.caught === true, named: at !== null || target !== null || jump?.busy === true, newest, onNewest: onAt, reduced
+  });
   // The names of the items come in after the messages do, and make them longer (idNames.js).
-  useEffect(() => keepEnd(() => { if (firstRef.current || !following.current) return false; toEnd('auto'); return true; }), [toEnd]);
-
-  // Follow the thread: on first load jump to the end; afterwards only when the
-  // viewer was near the end, or sent the newest message themselves.
-  useEffect(() => {
-    const last = messages[messages.length - 1] ?? null;
-    const key = last ? `${last.seq}:${last.clientId ?? ''}` : null;
-    if (key === lastSeqRef.current) return;
-    const wasFirst = firstRef.current;
-    const mine = last?.from === 'jeff' && !Number.isInteger(last?.seq);
-    lastSeqRef.current = key;
-    if (!last) return;
-    if (wasFirst || mine || distanceFromBottom() < NEAR_END_PX) {
-      firstRef.current = false;
-      toEnd(wasFirst || reduced ? 'auto' : 'smooth');
-    }
-  }, [messages, reduced, toEnd]);
+  useEffect(() => keepEnd(stayAtEnd), [stayAtEnd]);
 
   // Older history when the top comes into view.
   useEffect(() => {
@@ -346,7 +312,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
     const tall = (whole.current === target || el.querySelector('.o-chat-listover') !== null) && el.offsetHeight > foot() - document.querySelector('.o-chat-banner').getBoundingClientRect().bottom;
     // He is reading there now: a message that grows at the end must not take him back to it.
     // (The jump's own scroll says so only when it goes up, and only once it has moved.)
-    following.current = false;
+    leaveEnd();
     el.scrollIntoView({ block: 'center', behavior: reduced || far || tall ? 'auto' : 'smooth' });
     if (tall) window.scrollBy({ top: el.getBoundingClientRect().bottom - foot(), behavior: 'auto' });
     whole.current = null;
@@ -355,7 +321,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
     el.focus({ preventScroll: true });
     setFound(target);
     setTarget(null);
-  }, [target, messages, reduced]);
+  }, [target, messages, reduced, leaveEnd]);
   useEffect(() => {
     if (!found) return undefined;
     const t = setTimeout(() => setFound(null), 2600);
@@ -411,7 +377,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   return (
     <div className={`o-chat o-chat-thread-page${dragging > 0 ? ' o-chat-dropping' : ''}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {dragging > 0 && <div className="o-chat-dropzone" aria-hidden="true"><span>Drop to attach (photos and PDFs)</span></div>}
-      <div className="o-chat-wrap">
+      <div className="o-chat-wrap" ref={wrap}>
         <div className={`o-chat-banner o-chat-banner-${banner.tone}`} role="status">
           <span className="o-chat-banner-dot" aria-hidden="true" />
           <span className="o-chat-banner-text">

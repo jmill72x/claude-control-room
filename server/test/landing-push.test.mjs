@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { LANDINGS_ON, LIST_LIFE_MS, LIST_MAX, answerWords, isLandingPush, landingAt, landingPush, landingTag, landingTitle, landingWords, landingsOf, landingsOver } from '../lib/landing-push.mjs';
+import { LANDINGS_ON, LIST_LIFE_MS, LIST_MAX, answerWords, isLandingPush, landingPush, landingTag, landingTitle, landingWords, landingsOf, landingsOver } from '../lib/landing-push.mjs';
 import { ASK_BODIES, askLine } from '../lib/ask-push.mjs';
 import { payloadFor, BODIES, CHAT_QUIET_MS, CHAT_REPEAT_MS, TOPICS } from '../lib/chat-push.mjs';
 import { listLines } from '../../web/src/lib/orbit/landing-over.js';
@@ -83,7 +83,7 @@ test('the push: the number and fixed words, the Chat at that message, a tag of i
     await p.advance(2 * CHAT_REPEAT_MS);
     const m = await p.say(text);
     const { headers, ...payload } = phone.opened().at(-1);
-    assert.deepEqual(payload, { web_push: 8030, notification: { title: TITLE[n], body: n === 1 ? 'One answer lands it' : 'One answer lands them', navigate: `/#chat/${m.seq}/${m.id}`, app_badge: 1, tag: landingTag(m.id) } });
+    assert.deepEqual(payload, { web_push: 8030, notification: { title: TITLE[n], body: n === 1 ? 'One answer lands it' : 'One answer lands them', navigate: '/#chat/new', app_badge: 1, tag: landingTag(m.id) } });
     assert.deepEqual([headers.Topic, headers.TTL, headers.Urgency], ['jos-landings', '3600', 'normal'], 'as any chat message, under a Topic of its own');
   }
   assert.equal(p.sent.length, Object.keys(LISTS).length);
@@ -93,11 +93,11 @@ test('the push: the number and fixed words, the Chat at that message, a tag of i
 
 test('the payload takes a number, a place and an id in their shape, for a chat push alone; anything else says "New message"', () => {
   const ok = { landings: 3, seq: 12, id: 'm_abc123def' };
-  assert.equal(payloadFor('chat', SITE, ok).notification.navigate, `${SITE}/#chat/12/m_abc123def`);
+  assert.equal(payloadFor('chat', SITE, ok).notification.navigate, `${SITE}/#chat/new`);
   assert.match(landingTag(ok.id), /^jos-landings-[0-9a-f]{16}$/);
   assert.ok(!landingTag(ok.id).includes('abc123'));
   assert.notEqual(landingTag(ok.id), landingTag('m_abc123deg'));
-  const plain = { web_push: 8030, notification: { title: 'Jarvis', body: NEW, navigate: `${SITE}/#chat`, app_badge: 1 } };
+  const plain = { web_push: 8030, notification: { title: 'Jarvis', body: NEW, navigate: `${SITE}/#chat/new`, app_badge: 1 } };
   for (const odd of [{ landings: 0 }, { landings: 10 }, { landings: 2.5 }, { landings: '3' }, { landings: 'MARKER' }, { seq: 0 }, { seq: '12' }, { id: 'MARKER' }, { id: 'm_abc123def/x' }, { id: null }]) {
     assert.equal(isLandingPush({ ...ok, ...odd }), false, JSON.stringify(odd));
     assert.deepEqual(payloadFor('chat', SITE, { ...ok, ...odd }), plain);
@@ -108,7 +108,6 @@ test('the payload takes a number, a place and an id in their shape, for a chat p
   assert.equal(payloadFor('approval', SITE, ok).notification.body, BODIES.approval);
   assert.equal(payloadFor('offline', SITE, ok).notification.body, BODIES.offline);
   assert.deepEqual([landingTitle(1), landingWords(1), landingTitle(3), landingWords(3)], [TITLE[1], 'One answer lands it', TITLE[3], 'One answer lands them']);
-  assert.equal(landingAt(ok), '#chat/12/m_abc123def');
 });
 
 test('"New message" for one that only looks like a list, a routine\'s, one he answered before the push went, and with the switch off', async t => {

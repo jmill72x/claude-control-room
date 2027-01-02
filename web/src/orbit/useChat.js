@@ -69,6 +69,7 @@ export function useChat({ active }) {
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [stream, setStream] = useState('closed'); // closed | open
+  const [caught, setCaught] = useState(false); // this stream's first page is in: the thread has what came meanwhile
   const [problem, setProblem] = useState(null);
   const [pairing, setPairing] = useState(null); // { name, code, expiresAt, state }
   const messagesRef = useRef(messages);
@@ -130,6 +131,7 @@ export function useChat({ active }) {
     reopenRef.current = null;
     if (esRef.current) { esRef.current.close(); esRef.current = null; }
     setStream('closed');
+    setCaught(false);
   }, []);
 
   // A refusal that means "this device is not paired" ends the session here, and
@@ -210,7 +212,8 @@ export function useChat({ active }) {
       api.latestMessages(PAGE).then(page => {
         if (!aliveRef.current || esRef.current !== es) return;
         setMessages(list => mergeFresh(list, page?.messages));
-      }).catch(() => {});
+        setCaught(true);
+      }).catch(() => { if (aliveRef.current && esRef.current === es) setCaught(true); });
     });
     es.addEventListener('status', e => { const s = parse(e); if (s) applyStatus(s); });
     es.addEventListener('message', e => { const m = parse(e); if (m) setMessages(list => mergeMessages(list, m)); });
@@ -597,7 +600,7 @@ export function useChat({ active }) {
   const revokeShortcutKey = useCallback((id, opts) => api.revokeShortcutKey(id, opts), []);
 
   return {
-    phase, problem, device, status, messages, permissions, hasOlder, loadingOlder, stream,
+    phase, problem, device, status, messages, permissions, hasOlder, loadingOlder, stream, caught,
     reload: load, loadOlder, reach, send, retry, withoutRef, addAgain, discard, verdict, dismissPermission,
     pairing, startPairing, cancelPairing, pollPairing, devices, revoke, approve,
     shortcutsOn, shortcutKeys, newShortcutCode, revokeShortcutKey

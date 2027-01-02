@@ -2,11 +2,11 @@
 
 Jarvis can send one numbered list of builds that are ready to land, and one answer lands them (`cp-sheet --issue` in the jarvis repo
 prints it, and he posts it word for word). Its notification reads "3 builds are ready to land" and, under it, "One answer lands them",
-in place of "Jarvis" and "New message". A tap opens the Chat at that message.
+in place of "Jarvis" and "New message". A tap opens the Chat at the newest message (until 2027-01-02: at the list).
 
 - **Only the number is taken from the list:** no build's name, no repo, no word of it (`landingTitle` and `landingWords` in
-  `server/lib/landing-push.mjs`; `payloadFor` in `server/lib/chat-push.mjs` lets nothing else through). The address a tap opens and the
-  notification's tag name the message by its place, its id and a hash. None of them is shown.
+  `server/lib/landing-push.mjs`; `payloadFor` in `server/lib/chat-push.mjs` lets nothing else through). The
+  notification's tag names the message by a hash, which is not shown.
 - **Which message is a list:** one in the exact form the program writes, first letter to last: the head with the list's id, the numbered rows, and the
   last line, which the server works out again from the rows' numbers and compares. A list quoted, in a block of code, or with one more word
   is an ordinary message. The number counts every row, also one he held before.

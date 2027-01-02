@@ -95,7 +95,7 @@ function useRoute() {
   // Back still goes to where he was.
   const atMessage = useCallback(() => {
     if (window.location.hash.startsWith('#chat/')) window.history.replaceState(null, '', '#chat');
-    setRoute(was => (was.at ? parseRoute('#chat') : was));
+    setRoute(was => (was.at || was.newest ? parseRoute('#chat') : was));
   }, []);
   // The same for a reminder's address, once Needs you is at its item.
   const atReminder = useCallback(() => {
@@ -482,7 +482,7 @@ export function OrbitApp() {
       </SheetNet>
 
       <TabNet key={place} kind={place} reset={desk.at} cards={spare} broken={isOverview && needs === null}>
-      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} words={tried('words', () => wordsWaiting({ ...board, since, now }), null)} onWords={goWords} />}
+      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} newest={route.newest === true} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} words={tried('words', () => wordsWaiting({ ...board, since, now }), null)} onWords={goWords} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} onAt={atPost} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}

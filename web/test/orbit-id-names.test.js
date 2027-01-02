@@ -216,7 +216,8 @@ test('on the page: names in Chat, the Feed and the cards; nothing to tap in a bu
   assert.equal(src('idNames.js').match(/fetch\(/g).length, 1);
   assert.ok(src('idNames.js').includes("fetch(`/api/refs/short/${short}`, { cache: 'no-store' })"));
   assert.ok(src('IdName.jsx').includes('if (view === null) return short;'));
-  assert.ok(src('Chat.jsx').includes("keepEnd(() => { if (firstRef.current || !following.current) return false; toEnd('auto'); return true; })"));
+  assert.ok(src('Chat.jsx').includes('useEffect(() => keepEnd(stayAtEnd), [stayAtEnd]);'));
+  assert.ok(src('useThreadEnd.js').includes("stayAtEnd = useCallback(() => { if (first.current || !following.current) return false; toEnd('auto'); return true; }"));
   // The number is the chip's only text; the title and the lane are drawn by the stylesheet.
   assert.equal(src('IdName.jsx').match(/<span className="o-idname-n" aria-hidden="true">\{short\}<\/span>/g).length, 1);
   assert.ok(!/\{view\.(title|lane)\}/.test(src('IdName.jsx').replaceAll('data-name={view.title} data-lane={tagOf(view)}', '')));

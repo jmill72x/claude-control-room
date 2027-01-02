@@ -149,7 +149,7 @@ import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush, cardId } from './approval-wait.mjs';
 import { isCardPush } from './card-line.mjs';
 import { isAskPush } from './ask-push.mjs';
-import { isLandingPush, landingAt, landingTag, landingTitle, landingWords } from './landing-push.mjs';
+import { isLandingPush, landingTag, landingTitle, landingWords } from './landing-push.mjs';
 import { cardTag, CARD_TAG, PLAIN_TAG } from './card-notices.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
@@ -315,6 +315,9 @@ export function alertPayload(site, alert) {
   return payload;
 }
 
+// Where a tap on an alert about a message goes: the Chat at its newest message (web/src/lib/orbit/page.js,
+// parseRoute). Not plain #chat: iOS opens the address by itself, and a page that is at it already hears nothing.
+const CHAT_NEW = '#chat/new';
 // The declarative Web Push message (iOS 18.4+; sw.js shows the same for older
 // iOS): a title, a fixed body, where a tap goes, and the badge. `tag`: which cards an
 // approval, its reminder or its re-send tells of (cardTag); any other kind has none of it.
@@ -327,7 +330,7 @@ export function payloadFor(kind, origin, body = null, tag = null) {
   if (kind === 'repush') {
     const item = Object.hasOwn(REPUSH_BODIES, body?.item) ? body.item : 'chat';
     if (item === 'alert') return { web_push: 8030, notification: { title: ALERT_FALLBACK_TITLE, body: REPUSH_BODIES.alert, navigate: `${site}/#overview` } };
-    return { web_push: 8030, notification: { title: 'Jarvis', body: REPUSH_BODIES[item], navigate: `${site}/#chat`, app_badge: 1, ...(item === 'approval' ? cards : {}) } };
+    return { web_push: 8030, notification: { title: 'Jarvis', body: REPUSH_BODIES[item], navigate: item === 'chat' ? `${site}/${CHAT_NEW}` : `${site}/#chat`, app_badge: 1, ...(item === 'approval' ? cards : {}) } };
   }
   // A limit warning: its own title, the Overview on a tap, and no badge (the badge
   // counts unseen chat messages).
@@ -377,10 +380,10 @@ export function payloadFor(kind, origin, body = null, tag = null) {
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
   // An approval: what the card is, only in the fixed shape (lib/card-line.mjs), else its old line.
   if (kind === 'approval') return { web_push: 8030, notification: { title: 'Jarvis', body: isCardPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
-  // The list of builds that are ready to land: fixed words and their number, and the Chat at that message.
-  if (kind === 'chat' && isLandingPush(body)) return { web_push: 8030, notification: { title: landingTitle(body.landings), body: landingWords(body.landings), navigate: `${site}/${landingAt(body)}`, app_badge: 1, tag: landingTag(body.id) } };
+  // The list of builds that are ready to land: fixed words and their number.
+  if (kind === 'chat' && isLandingPush(body)) return { web_push: 8030, notification: { title: landingTitle(body.landings), body: landingWords(body.landings), navigate: `${site}/${CHAT_NEW}`, app_badge: 1, tag: landingTag(body.id) } };
   // A chat message: that it asks him something, only in the fixed words (lib/ask-push.mjs), else its old line.
-  return { web_push: 8030, notification: { title: 'Jarvis', body: kind === 'chat' && isAskPush(body) ? body : BODIES[kind], navigate, app_badge: 1 } };
+  return { web_push: 8030, notification: { title: 'Jarvis', body: kind === 'chat' && isAskPush(body) ? body : BODIES[kind], navigate: kind === 'chat' ? `${site}/${CHAT_NEW}` : navigate, app_badge: 1 } };
 }
 
 export function createPushService({

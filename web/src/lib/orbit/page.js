@@ -47,6 +47,8 @@ export function parseRoute(hash) {
   const raw = String(hash ?? '').replace(/^#/, '');
   if (raw === 'board') return { tab: 'board', item: null };
   if (raw === 'chat') return { tab: 'chat', item: null };
+  // A tapped alert about a message of Jarvis's (server lib/chat-push.mjs): the Chat at the newest one.
+  if (raw === 'chat/new') return { tab: 'chat', item: null, newest: true };
   const message = /^chat\/(\d{1,15})\/(m_[a-z0-9]{6,24})$/.exec(raw);
   if (message) return { tab: 'chat', item: null, at: { seq: Number(message[1]), id: message[2] } };
   if (raw === 'feed') return { tab: 'feed', item: null };

@@ -1,5 +1,5 @@
 // The thread keeps its end in sight when the last message grows its buttons (board 0c5390ba):
-// followsEnd in src/lib/orbit/chat.js, and how Chat.jsx uses it. What the page does with it is
+// followsEnd in src/lib/orbit/chat.js, and how Chat.jsx and useThreadEnd.js use it. What the page does with it is
 // seen only in a browser; the source checks here hold the wiring.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,11 +19,12 @@ test('a failed message says it grew, and the thread goes to its end only while i
   assert.match(jsx, /useEffect\(\(\) => \{ onGrow\(\); \}, \[said\.line, note, onGrow\]\);/);
   assert.match(jsx, /<Unsent m=\{m\} chat=\{chat\} onGrow=\{onGrow\} \/>/);
   assert.match(jsx, /onResult=\{onResult\} onGrow=\{onGrow\} \/>/);
-  assert.match(jsx, /const onGrow = useCallback\(\(\) => \{ if \(!firstRef\.current && following\.current\) toEnd\(/);
-  assert.match(jsx, /window\.addEventListener\('scroll', onScroll, \{ passive: true \}\);/);
+  const hook = readFileSync(new URL('../src/orbit/useThreadEnd.js', import.meta.url), 'utf8');
+  assert.match(hook, /const onGrow = useCallback\(\(\) => \{ if \(!first\.current && following\.current\) toEnd\(/);
+  assert.match(hook, /window\.addEventListener\('scroll', onScroll, \{ passive: true \}\);/);
 });
 
 test('a jump to a message lets go of the end before it scrolls', () => {
   const jsx = readFileSync(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-  assert.match(jsx, /following\.current = false;\s*el\.scrollIntoView\(\{ block: 'center'/);
+  assert.match(jsx, /leaveEnd\(\);\s*el\.scrollIntoView\(\{ block: 'center'/);
 });

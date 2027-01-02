@@ -238,7 +238,7 @@ test("the page's own part: the note above the card, the jump given up before it 
   const hook = app.slice(app.indexOf('function useRoute()'), app.indexOf('return [route, go, atMessage, atReminder, atPost];'));
   assert.ok(app.includes('return [route, go, atMessage, atReminder, atPost];') && hook.length < 4000, 'the hook, and not the file from there on');
   assert.match(hook, /const atReminder = useCallback\(/);
-  assert.match(hook, /const atMessage = useCallback\([\s\S]*setRoute\(was => \(was\.at \? parseRoute\('#chat'\) : was\)\)/);
+  assert.match(hook, /const atMessage = useCallback\([\s\S]*setRoute\(was => \(was\.at \|\| was\.newest \? parseRoute\('#chat'\) : was\)\)/);
   assert.match(app, /const \[route, go, atMessage, atReminder, atPost\] = useRoute\(\);/);
 });
 

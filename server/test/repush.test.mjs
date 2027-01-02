@@ -666,10 +666,10 @@ const jarvisSays = (env, text) => env.store.append({ from: 'jarvis', kind: 'chat
 
 test('a re-send\'s payload: the item\'s fixed line alone, where its first push went, and nothing of an alert\'s own words', () => {
   assert.deepEqual(payloadFor('repush', ORIGIN, { item: 'approval' }), { web_push: 8030, notification: { title: 'Jarvis', body: 'An approval card is still waiting', navigate: `${ORIGIN}/#chat`, app_badge: 1 } });
-  assert.deepEqual(payloadFor('repush', ORIGIN, { item: 'chat' }), { web_push: 8030, notification: { title: 'Jarvis', body: 'A message from Jarvis is still unread', navigate: `${ORIGIN}/#chat`, app_badge: 1 } });
+  assert.deepEqual(payloadFor('repush', ORIGIN, { item: 'chat' }), { web_push: 8030, notification: { title: 'Jarvis', body: 'A message from Jarvis is still unread', navigate: `${ORIGIN}/#chat/new`, app_badge: 1 } });
   assert.deepEqual(payloadFor('repush', ORIGIN, { item: 'alert', title: 'the secret folder', body: 'rm it' }), { web_push: 8030, notification: { title: ALERT_FALLBACK_TITLE, body: 'A local alert is still not acknowledged', navigate: `${ORIGIN}/#overview` } });
   for (const bad of [null, 'approval', {}, { item: 'limit' }, { item: 'constructor' }, { item: 'the secret folder' }]) {
-    assert.deepEqual(payloadFor('repush', ORIGIN, bad).notification, { title: 'Jarvis', body: REPUSH_BODIES.chat, navigate: `${ORIGIN}/#chat`, app_badge: 1 }, JSON.stringify(bad));
+    assert.deepEqual(payloadFor('repush', ORIGIN, bad).notification, { title: 'Jarvis', body: REPUSH_BODIES.chat, navigate: `${ORIGIN}/#chat/new`, app_badge: 1 }, JSON.stringify(bad));
   }
 });
 

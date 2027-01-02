@@ -73,16 +73,16 @@ test('config: push.subject must be a mailto: address', () => {
   assert.match(readPushConfig({ push: 'yes' }).problems[0], /object/);
 });
 
-test('the payload is declarative Web Push with one of three generic bodies and a navigate to #chat', () => {
-  assert.deepEqual(payloadFor('chat', ORIGIN), { web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: `${ORIGIN}/#chat`, app_badge: 1 } });
+test('the payload is declarative Web Push with one of three generic bodies and a navigate to the Chat', () => {
+  assert.deepEqual(payloadFor('chat', ORIGIN), { web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: `${ORIGIN}/#chat/new`, app_badge: 1 } });
   assert.equal(payloadFor('approval', null).notification.navigate, '/#chat');
   assert.equal(payloadFor('offline', 'https://x.example/evil').notification.navigate, '/#chat', 'only a bare origin is used');
-  assert.equal(payloadFor('chat', 'https://x.example:8443').notification.navigate, 'https://x.example:8443/#chat');
+  assert.equal(payloadFor('chat', 'https://x.example:8443').notification.navigate, 'https://x.example:8443/#chat/new');
   for (const bad of ['http://x.example', 'https://x.example?a=1', 'https://x.example#x', 'https://x_y.example', 'https://u@x.example', 'javascript:alert(1)//', 'https://x.example\n', 'https://X.example', 'https://-x.example', 'https://x.example:', 'https://x.example:123456', 'HTTPS://x.example', 'https://127.0.0.1', 'https://10.0.0.5:8443', 'https://1.2.3.4.5', 'https://x.example.123', 'https://x.-ab']) {
-    assert.equal(payloadFor('chat', bad).notification.navigate, '/#chat', bad);
+    assert.equal(payloadFor('chat', bad).notification.navigate, '/#chat/new', bad);
   }
   for (const good of ['https://123.example', 'https://host-1.ts.net', 'https://localhost:8443', 'https://x.a1']) {
-    assert.equal(payloadFor('chat', good).notification.navigate, `${good}/#chat`, good);
+    assert.equal(payloadFor('chat', good).notification.navigate, `${good}/#chat/new`, good);
   }
   assert.equal(payloadFor('approval', ORIGIN).notification.body, 'Jarvis needs an approval');
   assert.equal(payloadFor('offline', ORIGIN).notification.body, `Jarvis is offline. ${RECOVER_LINE}`);
@@ -124,9 +124,9 @@ test('subscribe stores the Serve name\'s https origin and pushes navigate there;
     await t.jarvis('hello');
     await t.svc.idle();
     const nav = (d, r) => t.opened({ ...d, r })[0].notification.navigate;
-    assert.equal(nav(phone, pr), `${ORIGIN}/#chat`);
-    assert.equal(nav(pad, qr), '/#chat');
-    assert.equal(nav(laptop, lr), '/#chat');
+    assert.equal(nav(phone, pr), `${ORIGIN}/#chat/new`);
+    assert.equal(nav(pad, qr), '/#chat/new');
+    assert.equal(nav(laptop, lr), '/#chat/new');
   } finally { await t.close(); }
 });
 
@@ -141,7 +141,7 @@ test('a Jarvis message pushes "New message" to each subscribed device with no st
     assert.equal(t.sent.length, 2);
     for (const d of [phone, pad]) {
       const [p] = t.opened(d);
-      assert.deepEqual({ ...p, headers: undefined }, { web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: '/#chat', app_badge: 1 }, headers: undefined }, 'a loopback http page is no origin for a tap');
+      assert.deepEqual({ ...p, headers: undefined }, { web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: '/#chat/new', app_badge: 1 }, headers: undefined }, 'a loopback http page is no origin for a tap');
       assert.equal(p.headers.Urgency, 'normal');
       assert.equal(p.headers.Topic, 'jos-chat');
       assert.equal(p.headers.TTL, '3600');

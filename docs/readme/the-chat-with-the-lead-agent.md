@@ -829,7 +829,7 @@ drops a verdict for a request that is no longer open.
   own messages never push. At most 4 sends are in flight at once; the rest wait in a queue
   of at most 16, past which a push is dropped with a log line (a dropped "New message"
   starts no minute, so the next message pushes). The payload is Declarative Web Push (`{"web_push": 8030,
-  "notification": {"title": "Jarvis", "body", "navigate": "<origin>/#chat" or "/#chat", "app_badge":
+  "notification": {"title": "Jarvis", "body", "navigate": "<origin>/#chat" or "/#chat" (a message's: [`#chat/new`](chat-opens-at-the-newest.md)), "app_badge":
   1}}`). A 404 or 410 from the push service deletes that subscription (logged with the
   device's name, never the endpoint); a 403 (the key or JWT refused) is logged and alerted
   like a refused channel, at most once per 10 minutes. For pushes, `sw.js` has a `push`

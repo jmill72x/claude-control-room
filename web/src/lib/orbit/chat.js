@@ -48,6 +48,44 @@ export function defaultDeviceName({ userAgent = '', maxTouchPoints = 0 } = {}) {
 export const NEAR_END_PX = 160;
 export const followsEnd = (was, { distance, up }) => distance < NEAR_END_PX || (was && !up);
 
+// He opens the Chat, comes back to it, or taps an alert about a message, and stands at the newest
+// one. What came meanwhile reaches the page only after that, all at once and taller than NEAR_END_PX,
+// so the thread is arriving until the page has it (useChat.js, `caught`) and ARRIVE_MS more, for
+// pictures and the names of items. `why`: 'open', 'back' or 'alert'. Back within AWAY_MS to where he
+// had gone up to read, he finds that place again. `named`: a link leads to one message, and stays there.
+export const AWAY_MS = 5 * 60e3;
+export const ARRIVE_MS = 3_000;
+export const goesToEnd = ({ why, following, away = 0, named = false }) => why === 'alert' || (!named && (why === 'open' || following || away >= AWAY_MS));
+// What the thread does when it has grown: 'jump' or 'glide' to its end, 'wait' (his finger is on the
+// page, or it still scrolls: ask again soon), or null, stay. `mine`: his own message is the newest.
+// Once it has arrived, a message taller than NEAR_END_PX leaves the view where it is.
+export function endMove({ first = false, mine = false, arriving, following, distance, busy = false }) {
+  if (first) return 'jump';
+  if (mine) return 'glide';
+  if (arriving && following) return busy ? 'wait' : 'jump';
+  return distance < NEAR_END_PX ? 'glide' : null;
+}
+// Whether his hand is on the page: a finger down, or a touch, the wheel, a key or the scroll they
+// set off this short a time ago (a flick runs on by itself). A finger whose end was never told
+// (what it touched is gone from the page) counts for HELD_MS at the most.
+export const HAND_MS = 300;
+export const HELD_MS = 10e3;
+export function watchHand({ target, clock = () => performance.now() }) {
+  let down = false;
+  let last = -Infinity;
+  const touch = e => { down = e.touches.length > 0; last = clock(); };
+  const other = () => { last = clock(); };
+  const scrolled = () => { if (clock() - last < HAND_MS) last = clock(); };
+  const heard = [['touchstart', touch], ['touchmove', touch], ['touchend', touch], ['touchcancel', touch],
+    ['pointerdown', other], ['wheel', other], ['keydown', other], ['scroll', scrolled]];
+  const opts = { capture: true, passive: true };
+  for (const [type, fn] of heard) target.addEventListener(type, fn, opts);
+  return {
+    busy: () => clock() - last < (down ? HELD_MS : HAND_MS),
+    stop: () => { for (const [type, fn] of heard) target.removeEventListener(type, fn, opts); }
+  };
+}
+
 // An id for a send, unique per page load: the server dedups on it, so a retry of
 // the same message after a lost answer never doubles it.
 export function newClientId(now = Date.now(), rand = Math.random) {

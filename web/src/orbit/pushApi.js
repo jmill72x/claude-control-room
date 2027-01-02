@@ -33,11 +33,12 @@ export const permission = () => ('Notification' in window ? Notification.permiss
 // tapped while the page is open. A reminder's opens Needs you at its item, the
 // question of the day's at its card, and a landing list's the Chat at the list. An alert that
 // the Feed has comes with its post's address (`at`), which a page from before it reads as the Feed.
+// So does one about a message, with #chat/new: the Chat at the newest, from wherever he stands in it.
 export function registerWorker() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => {
-    const hash = (e.data?.type === 'open-feed' ? postHash(e.data.at) : null) ?? { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? reminderHash(e.data.ref) : e.data?.type === 'open-check' ? checkHash(e.data.ref) : e.data?.type === 'open-bell' ? bellHash(e.data.at) : e.data?.type === 'open-down' ? downHash(e.data.at) : e.data?.type === 'open-message' ? messageHash(e.data.at) : null);
+    const hash = (e.data?.type === 'open-feed' ? postHash(e.data.at) : e.data?.type === 'open-chat' && e.data.at === '#chat/new' ? e.data.at : null) ?? { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? reminderHash(e.data.ref) : e.data?.type === 'open-check' ? checkHash(e.data.ref) : e.data?.type === 'open-bell' ? bellHash(e.data.at) : e.data?.type === 'open-down' ? downHash(e.data.at) : e.data?.type === 'open-message' ? messageHash(e.data.at) : null);
     if (hash && window.location.hash !== hash) window.location.hash = hash;
   });
 }

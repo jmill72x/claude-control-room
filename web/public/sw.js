@@ -72,16 +72,11 @@ function downAt(address) {
 const ownTag = n => (n.silent === true ? { 'jos-local': 'jos-local-quiet', 'jos-chat': 'jos-chat-quiet' }[tagFor(n)] ?? tagFor(n) : tagFor(n));
 const toOverview = tag => BELL_TAG.test(String(tag)) || tag === WAITED_TAG;
 // The list of builds that are ready to land (server/lib/landing-push.mjs): one each, so that the page can
-// clear it once the list is over. A tap opens the Chat at the list: that shape of address alone.
+// clear it once the list is over.
 const LANDING_TAG = /^jos-landings-[0-9a-f]{16}$/;
-const MESSAGE_AT = /^#chat\/\d{1,15}\/m_[a-z0-9]{6,24}$/;
-function messageAt(address) {
-  try {
-    const { hash } = new URL(String(address), self.location.origin);
-    if (MESSAGE_AT.test(hash)) return hash;
-  } catch { /* no address: the Chat */ }
-  return '#chat';
-}
+// An alert about a message of Jarvis's opens the Chat at the newest one, for others may have come since. An
+// approval's opens the Chat where he stands: its card is over the message box.
+const CHAT_NEW = '#chat/new';
 // The post of the Feed that an alert is about (server/lib/feed-post.mjs). Nothing but that very shape of
 // address, on this site, goes through: null for anything else.
 const POST_AT = /^#feed\/post\/[0-9a-f]{16}(?:-[1-9]\d{0,3})?$/;
@@ -106,7 +101,7 @@ function urlFor(tag, address) {
   if (tag === WAITED_TAG) return new URL('/#overview', self.location.origin).href;
   if (tag === DOWN_TAG) return new URL(`/${downAt(address)}`, self.location.origin).href;
   if (BELL_TAG.test(String(tag))) return new URL(`/${bellAt(address)}`, self.location.origin).href;
-  if (LANDING_TAG.test(String(tag))) return new URL(`/${messageAt(address)}`, self.location.origin).href;
+  if (LANDING_TAG.test(String(tag))) return new URL(`/${CHAT_NEW}`, self.location.origin).href;
   const ref = REMIND_TAG.exec(String(tag))?.[1];
   if (ref) return new URL(`/#reminder/${ref}`, self.location.origin).href;
   const check = CHECK_TAG.exec(String(tag))?.[1];
@@ -114,7 +109,8 @@ function urlFor(tag, address) {
   if (tag === QUESTION_TAG) return new URL('/#question', self.location.origin).href;
   const post = PROJECT_TAG.test(String(tag)) || tag === 'jos-chat' || tag === 'jos-chat-quiet' ? postAt(address) : null;
   if (post) return new URL(`/${post}`, self.location.origin).href;
-  return new URL(PROJECT_TAG.test(String(tag)) ? '/#feed' : '/#chat', self.location.origin).href;
+  const message = (tag === 'jos-chat' || tag === 'jos-chat-quiet') && String(address).endsWith(`/${CHAT_NEW}`);
+  return new URL(PROJECT_TAG.test(String(tag)) ? '/#feed' : message ? `/${CHAT_NEW}` : '/#chat', self.location.origin).href;
 }
 
 self.addEventListener('install', event => {
@@ -154,7 +150,7 @@ self.addEventListener('notificationclick', event => {
       const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
       const check = CHECK_TAG.exec(String(event.notification.tag))?.[1];
       const { hash } = new URL(url);
-      client.postMessage(DOWN_AT.test(hash) ? { type: 'open-down', at: hash } : MESSAGE_AT.test(hash) ? { type: 'open-message', at: hash } : event.notification.tag === DOWN_TAG ? { type: 'open-bell', at: hash } : toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : POST_AT.test(hash) ? { type: 'open-feed', at: hash } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
+      client.postMessage(DOWN_AT.test(hash) ? { type: 'open-down', at: hash } : hash === CHAT_NEW ? { type: 'open-chat', at: hash } : event.notification.tag === DOWN_TAG ? { type: 'open-bell', at: hash } : toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : POST_AT.test(hash) ? { type: 'open-feed', at: hash } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }
