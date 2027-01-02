@@ -68,6 +68,13 @@
 // lists the marked ones. The clears themselves work on the whole wait, as before. A Notification whose prompt has no card (`bareFor`, asked as it
 // comes) is kept as `bare` and never marked; a mark read back after a restart stays only if the
 // chat's log says the same (`markOk`), and one that was right is made again from there.
+//
+// The lead's own idle wait asks for nothing (2027-01-02). Claude Code says `idle_prompt` a minute
+// after every finished turn, so it is no question; the lead's come as chat messages with a push of
+// their own. In the view such a wait has `rest: true`, and no alert, card or morning line is made
+// of it. Only for a session known to be the lead's (`isLead`): any doubt is as before. And not
+// when it took the place of a prompt still open in that session (a subagent's permission card, say):
+// that one has `hides: true`, and alerts like any prompt.
 import { createHash } from 'node:crypto';
 import { judgeAsks, judgeWait, checkAnswer, markVied } from './wait-answers.mjs';
 
@@ -278,6 +285,7 @@ export function recordNeedsYou(list, value, now, ask = { before: 0, after: 0 }, 
     const same = wait?.kind === value.kind;
     const w = { sessionId: value.sessionId, kind: value.kind, since: same ? wait.since : now };
     if (same && Number.isFinite(wait.heldAt)) w.heldAt = wait.heldAt;
+    if (value.kind === 'idle' && (value.hides === true || (same && wait.hides === true))) w.hides = true;
     const hint = same ? wait.hint : value.hint;
     if (typeof hint === 'string' && hint) w.hint = hint;
     // Each Notification of a permission wait by its own time: with two prompts in one session
@@ -362,7 +370,8 @@ export const waitKey = sessionId => `${WAIT_KEY_PREFIX}${createHash('sha256').up
 // A permission wait also gets `tool` and `run` from `detailFor(wait, asks)` (lib/
 // approval-wait.mjs, describeWait): a fixed label for the tool and the roster name of
 // the subagent that asked, each null when not known; never an id.
-export function needsYouView(list, whoFor, now, detailFor = null, asks = null) {
+// An idle wait may get `hides` or `rest` (`isLead(session id)`; the head of this file).
+export function needsYouView(list, whoFor, now, detailFor = null, asks = null, isLead = null) {
   return activeWaits(list, now).map(w => {
     let who = null;
     try { who = whoFor?.(w.sessionId) ?? null; } catch { who = null; }
@@ -373,6 +382,12 @@ export function needsYouView(list, whoFor, now, detailFor = null, asks = null) {
       out.tool = typeof d?.tool === 'string' ? d.tool : null;
       out.run = typeof d?.run === 'string' ? d.run : null;
     }
+    if (w.kind === 'idle') {
+      let lead = false;
+      try { lead = isLead?.(w.sessionId) === true; } catch { lead = false; }
+      if (w.hides === true) out.hides = true;
+      else if (lead) out.rest = true;
+    }
     // Answered here and not taken yet, as far as is known (lib/wait-answers.mjs).
     if (w.kind === 'permission' && isObject(w.answer)) out.answer = w.answer;
     return out;
@@ -382,13 +397,15 @@ export function needsYouView(list, whoFor, now, detailFor = null, asks = null) {
 const KIND_WORDS = { permission: 'a permission', idle: 'an answer', question: 'an answer to a question' };
 export const waitWords = kind => KIND_WORDS[kind] ?? 'you';
 
-// The alerts: a wait older than five minutes, each keyed on its session's hash.
+// The alerts: a wait older than five minutes, each keyed on its session's hash. None for the
+// lead at rest. `idle` marks a session that only sits idle, which makes no sound at night
+// (lib/push-alerts.mjs).
 export function needsYouAlerts(waits, now) {
   const out = [];
   for (const w of Array.isArray(waits) ? waits : []) {
     // (Nor one just answered in JarvisOS, the answer on its way: lib/wait-answers.mjs.)
-    if (!Number.isFinite(w?.since) || now - w.since < NEEDS_YOU_ALERT_MS || w.answer?.state === 'sent') continue;
-    out.push({ text: `${w.who ?? 'A session'} is waiting on ${waitWords(w.kind)}`, kind: 'needs-you', key: w.key, since: w.since });
+    if (!Number.isFinite(w?.since) || now - w.since < NEEDS_YOU_ALERT_MS || w.answer?.state === 'sent' || w.rest === true) continue;
+    out.push({ text: `${w.who ?? 'A session'} is waiting on ${waitWords(w.kind)}`, kind: 'needs-you', key: w.key, since: w.since, ...(w.kind === 'idle' && w.hides !== true ? { idle: true } : {}) });
   }
   return out;
 }
@@ -518,8 +535,9 @@ export function readSnapshot(snap, startAt, now) {
 // without one, or when it throws, nothing is read as answered. `onAnswered(ans)` is called once
 // for each prompt marked, for the log. `bareFor(sessionId, at)` says whether the prompt of a
 // Notification has no card (one that throws is a no); `markOk(ans)` whether a mark read back is
-// true (without one, or when it throws, it is dropped).
-export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hintFor = null, onChange = null, cardsFor = null, onAnswered = null, bareFor = null, markOk = null } = {}) {
+// true (without one, or when it throws, it is dropped). `isLead(sessionId)` says whether a
+// session is the lead's own (needsYouView); without one, none is.
+export function createNeedsYouStore({ whoFor = () => null, isLead = null, detailFor = null, hintFor = null, onChange = null, cardsFor = null, onAnswered = null, bareFor = null, markOk = null } = {}) {
   const keepMark = ({ ans, ...p }) => {
     if (!ans) return p;
     try { return markOk?.(ans) === true ? { ...p, ans } : p; } catch { return p; }
@@ -602,6 +620,8 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
         try { hint = hintFor(value.sessionId, now); } catch { hint = null; }
         if (typeof hint === 'string' && hint) value = { ...value, hint };
       }
+      // An idle wait about to take the place of a prompt that still waits for an answer.
+      if (value.kind === 'idle' && open(now).list.some(w => w.sessionId === value.sessionId && w.kind !== 'idle')) value = { ...value, hides: true };
       const had = activeWaits(list, now).length;
       list = recordNeedsYou(list, value, now, ask, stale);
       judged(now);
@@ -664,7 +684,7 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
       changed(now);
       return { restored, asks: n };
     },
-    view: (now = Date.now()) => { const o = open(now); return needsYouView(o.list, whoFor, now, detailFor, o.asks); },
+    view: (now = Date.now()) => { const o = open(now); return needsYouView(o.list, whoFor, now, detailFor, o.asks, isLead); },
     // The prompts answered in JarvisOS whose wait has not ended yet (the call an Allow let go
     // runs, or a Deny was just given), oldest answer first: [{ key, who, since, ans }], `ans` as
     // lib/wait-answers.mjs makes it. For server.mjs only: `ans.card` is no page's.

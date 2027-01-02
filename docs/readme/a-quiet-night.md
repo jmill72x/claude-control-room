@@ -8,7 +8,7 @@ day keeps an evening of its own: it ends at 9 PM.
 
 | At night | |
 |---|---|
-| No sound | A local script's alert and a project's alert with the severity `info`; the device copy of one of the server's own alerts whose ntfy priority is `low` or `min` |
+| No sound | A local script's alert and a project's alert with the severity `info`; the device copy of one of the server's own alerts whose ntfy priority is `low` or `min` (since 2027-01-02 that is "N sessions are waiting on you" when all of them only sit idle) |
 | Sounds as by day | Everything else: approval cards and their reminders, "New message", Jarvis offline or down, every `warning` and `critical` alert, limit warnings, the write token, a reminder he set. Also an alert with no severity or an unknown one, and any kind of push added later |
 
 A script that sends a leak, a sign-in or a server that is down as `info` would be silent too: the severity is the sender's word, and this reads nothing else.

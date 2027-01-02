@@ -541,6 +541,7 @@ async function saveWaits() {
 }
 const needsYou = createNeedsYouStore({
   whoFor: id => sessionAgents.get(id) ?? null,
+  isLead: id => LEAD_NAME !== null && (sessionAgents.get(id) ?? null) === LEAD_NAME,
   detailFor: (w, asks) => describeWait(w, asks, { typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName: runName }),
   hintFor: (sid, now) => cardToolHint?.(sid, now) ?? null,
   onChange: () => { void saveWaits(); },
@@ -1088,7 +1089,7 @@ const morning = createMorning({
     feed: () => feedReader.read(),
     panels: () => cache.snapshot(Date.now()),
     alerts: async () => { const at = Date.now(); return applyAcks([...localAlerts.view(at), ...buildAlerts(cache.snapshot(at), config, at)], await ackStore.read(at), at); },
-    waits: () => { const at = Date.now(); return { approvals: pageApprovalWaits(at), sessions: needsYou.view(at).filter(w => w.kind !== 'permission') }; },
+    waits: () => { const at = Date.now(); return { approvals: pageApprovalWaits(at), sessions: needsYou.view(at).filter(w => w.kind !== 'permission' && w.rest !== true) }; },
     heals: () => withLoopParts(heal.view(), [missed.view(), restartLoop.view()]).proposals,
     drafts: () => reviewQueue.read()
   },

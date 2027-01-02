@@ -89,6 +89,10 @@ test('Needs you: with approvalWaits, each prompt is one card (the hooks\' permis
   assert.equal(new Set(cards.map(c => c.key)).size, cards.length);
   // An empty list from the server is a list: the hooks' permission wait is not shown on its own word.
   assert.deepEqual(alertCards({ alerts: [], acked: [], needsYou: hooks, approvalWaits: [], now: NOW }).cards.map(c => c.title), ['Inventlead is waiting on an idle prompt', 'Other is waiting on a question']);
+  // The lead at rest after a turn asked nothing, so it has no card (server lib/needs-you.mjs, `rest`).
+  const rest = hooks.map(w => (w.kind === 'idle' ? { ...w, rest: true } : w));
+  for (const approvalWaits of [[], null]) assert.ok(!alertCards({ alerts: [], acked: [], needsYou: rest, approvalWaits, now: NOW }).cards.some(c => c.title.includes('idle prompt')));
+  assert.deepEqual(alertCards({ alerts: [], acked: [], needsYou: rest, approvalWaits: [], now: NOW }).cards.map(c => c.title), ['Other is waiting on a question']);
   // A server from before it (no list): every wait from needsYou, as before.
   for (const none of [null, undefined, 'nope', {}]) {
     assert.deepEqual(alertCards({ alerts: [], acked: [], needsYou: hooks, approvalWaits: none, now: NOW }).cards.map(c => c.key), ['wait:needs-you:aaaaaaaaaaaa', 'wait:needs-you:bbbbbbbbbbbb', 'wait:needs-you:cccccccccccc'], String(none));

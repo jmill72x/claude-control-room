@@ -273,9 +273,10 @@ export function okCard(w, now) {
 // cards come from it, oldest first, and `needsYou` gives only the other kinds of wait (a
 // question, an idle prompt): its permission waits are in that list already, the other
 // sessions' too. A server from before it sends none, and every wait is read from
-// `needsYou`, as before. A prompt just answered here, the answer on its way, has no card.
+// `needsYou`, as before. A prompt just answered here, the answer on its way, has no card, and
+// neither has the lead at rest after a turn (`rest`, server lib/needs-you.mjs): nothing was asked.
 export function alertCards({ alerts, acked, needsYou, approvalWaits = null, now, leadName = null }) {
-  const hooks = (Array.isArray(needsYou) ? needsYou : []).filter(w => Number.isFinite(w?.since) && !isSent(w));
+  const hooks = (Array.isArray(needsYou) ? needsYou : []).filter(w => Number.isFinite(w?.since) && !isSent(w) && w.rest !== true);
   const fresh = Array.isArray(approvalWaits);
   const seen = new Map();
   const oks = (fresh ? approvalWaits : []).filter(w => w && Number.isFinite(w.since) && !isSent(w)).sort((a, b) => a.since - b.since).map(w => {

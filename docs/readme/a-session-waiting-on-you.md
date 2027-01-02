@@ -108,7 +108,14 @@ reads the merged approval waits instead, the chat's cards included (`approvalWai
 "Approval cards left waiting", below). A prompt answered in JarvisOS leaves the wait once the
 answer has arrived, though the call may run on ("Once a card is answered here", below).
 A wait older than 5 minutes is an alert of kind `needs-you` ("Jarvis is waiting on a
-permission"), pushed as a count ("1 session is waiting on you"), never with a name. The
+permission"), pushed as a count ("1 session is waiting on you"), never with a name. **The
+lead's own idle wait is none:** Claude Code says `idle_prompt` after every finished turn, so
+it asks nothing, and the lead's questions come as chat messages with their own push. Such a
+wait has `rest: true` in `needsYou`, and no alert, no card in Needs you and no morning line
+(only for a session known by its name to be the lead's). An idle wait that took the place of
+a prompt still open in its session has `hides: true` and alerts like a prompt. Another
+session's idle wait alerts by day as before, and from 23:00 to 07:00 without a sound (its
+priority is `low` then); permission prompts and questions sound at any hour. The
 service log gets one line per event (`needs-you: Notification (permission), 1 open`;
 `needs-you: PostToolUse (Bash, a subagent), 1 open`), never with an id.
 

@@ -411,7 +411,7 @@ export const entryAlert = ({ topic, send = sendAlert, logError = console.error, 
   for (const [key, at] of tried) if (!(now - at < NOTIFIER_FORGET_MS)) { tried.delete(key); notSent.delete(key); }
   const logKey = entryLogKey(entry?.keys);
   if (logKey !== null) tried.set(logKey, now);
-  const result = await send({ topic: entry.quiet === true ? null : topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true, ...(entry.devices ? { counter: null } : {}) }); // (a limit line is counted by its sender)
+  const result = await send({ topic: entry.quiet === true ? null : topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true, ...(entry.priority === 'low' ? { priority: 'low' } : {}), ...(entry.devices ? { counter: null } : {}) }); // (a limit line is counted by its sender)
   if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError, logKey, notSent })) return { ...result, sent: true, maybe: true };
   return result;
 };

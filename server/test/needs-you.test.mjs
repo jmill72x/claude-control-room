@@ -123,7 +123,7 @@ test('a wait five minutes old is an alert, counted in words, never quoted, and a
   const alerts = needsYouAlerts(waits, NOW);
   assert.deepEqual(alerts, [
     { text: 'Atlas is waiting on a permission', kind: 'needs-you', key: 'needs-you:aaaaaaaaaaaa', since: NOW - 5 * MIN },
-    { text: 'A session is waiting on an answer', kind: 'needs-you', key: 'needs-you:bbbbbbbbbbbb', since: NOW - 6 * MIN }
+    { text: 'A session is waiting on an answer', kind: 'needs-you', key: 'needs-you:bbbbbbbbbbbb', since: NOW - 6 * MIN, idle: true }
   ]);
   assert.deepEqual(needsYouAlerts(null, NOW), []);
   // Through buildAlerts, as the route's list and as the notifier's envelope.

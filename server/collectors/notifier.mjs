@@ -4,6 +4,7 @@ import { applyAcks } from '../lib/acks.mjs';
 import { limitWarnings, keyParts, mayTell, ruleFor, backFrom, fullNow, DAY_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, RESET_BELOW_PCT, FULL_STEP, BACK_TEXT, mayTellNotRead, sessionPushOf, rings } from '../lib/limit-warnings.mjs';
 import { NOT_READ_KEY } from '../lib/usage-gate.mjs';
 import { oneLine } from '../lib/chat-events.mjs';
+import { isNight } from '../lib/night.mjs';
 
 // Only push from panels that are actually current. A `stale` panel still holds
 // its last good reading, which is right to keep showing on screen — but pushing
@@ -169,7 +170,7 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
 
   let sent = 0, skipped = 0, capped = 0, retried = 0;
   const sessionPush = sessionPushOf(config);
-  for (const entry of pushableFrom(told, { sessionPush })) {
+  for (const entry of pushableFrom(told, { sessionPush, night: isNight(now) })) {
     // A limit warning (`entry.devices`, or `entry.quiet` when it rings nobody): its key says
     // which limit and step it is. (A projection can be quiet too; its key names no step.)
     const warning = entry.devices || entry.quiet ? keyParts(entry.keys[0]) : null;

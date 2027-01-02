@@ -494,7 +494,7 @@ test('server.mjs: made from what its other routes answer the page; the same rule
   for (const read of [
     'todos: () => todos.read(),', 'feed: () => feedReader.read(),', 'panels: () => cache.snapshot(Date.now()),',
     'return applyAcks([...localAlerts.view(at), ...buildAlerts(cache.snapshot(at), config, at)], await ackStore.read(at), at); },',
-    "return { approvals: pageApprovalWaits(at), sessions: needsYou.view(at).filter(w => w.kind !== 'permission') }; },",
+    "return { approvals: pageApprovalWaits(at), sessions: needsYou.view(at).filter(w => w.kind !== 'permission' && w.rest !== true) }; },",
     'heals: () => withLoopParts(heal.view(), [missed.view(), restartLoop.view()]).proposals,', 'drafts: () => reviewQueue.read()\n', '  },\n  jobNames: roster.jobs\n});'
   ]) assert.ok(made.includes(read), read);
   // The dashboard's own, which those copy: a change there must be made here too.

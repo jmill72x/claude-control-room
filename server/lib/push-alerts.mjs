@@ -46,8 +46,10 @@ const isLeadDown = a => a.kind === 'service' && a.key.startsWith('service:sessio
 const anyOther = n => `${n} item${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} attention`;
 
 // `sessionPush` says which of the session's lines ring a device (lib/limit-warnings.mjs,
-// sessionPushOf); not given, all of them.
-export function pushableFrom(alerts, { sessionPush = 'all' } = {}) {
+// sessionPushOf); not given, all of them. `night`: whether it is night (lib/night.mjs). Sessions that
+// only sit idle (`idle`, lib/needs-you.mjs) then go out at low priority, which makes no sound
+// (lib/quiet-night.mjs); with one prompt among them the message sounds as by day.
+export function pushableFrom(alerts, { sessionPush = 'all', night = false } = {}) {
   // `ownPush` (the Pi's fault, lib/alerts.mjs): what watches it pages by itself.
   const keyed = (alerts ?? []).filter(a => typeof a?.key === 'string' && a.key && a.ownPush !== true);
   const out = [];
@@ -97,11 +99,13 @@ export function pushableFrom(alerts, { sessionPush = 'all' } = {}) {
   for (const a of keyed.filter(a => !DISCLOSED_KINDS.has(a.kind) && a.kind !== LIMIT_STEP && !isLeadDown(a) && !isGateAlert(a))) {
     const group = Object.hasOwn(COUNT_WORDS, a.kind) ? a.kind : 'other';
     if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push(a.key);
+    groups.get(group).push(a);
   }
-  for (const [group, keys] of groups) {
+  for (const [group, list] of groups) {
+    const keys = list.map(a => a.key);
+    const low = night === true && group === 'needs-you' && list.every(a => a.idle === true);
     const words = group === 'other' ? anyOther(keys.length) : COUNT_WORDS[group](keys.length);
-    out.push({ keys, title: 'JarvisOS', message: `${words} — open the dashboard for detail`, ntfyTitle: COUNTED_NTFY[group] });
+    out.push({ keys, title: 'JarvisOS', message: `${words} — open the dashboard for detail`, ntfyTitle: COUNTED_NTFY[group], ...(low ? { priority: 'low' } : {}) });
   }
   return out;
 }
