@@ -135,6 +135,17 @@ export function sniffAudio(buf) {
   return buf.subarray(4, 8).toString('latin1') === 'ftyp' && AUDIO_BRANDS.test(buf.subarray(8, 12).toString('latin1')) ? AUDIO_TYPE : null;
 }
 
+// A video of the lead's (docs/readme/a-video-in-chat.md): an MP4 `ftyp` box, whole, with a brand of MP4 video.
+// QuickTime's own (`qt  `, a .mov) and audio's (`M4A `) are none. Only the channel's reply asks this, and sniffType
+// is unchanged, so neither the page nor a Shortcut can send one.
+export const VIDEO_TYPE = 'video/mp4';
+const VIDEO_BRANDS = /^(isom|iso2|iso4|iso5|iso6|avc1|mp41|mp42|M4V )$/;
+export function sniffVideo(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+  const box = buf.readUInt32BE(0);
+  return box >= 16 && box <= buf.length && buf.subarray(4, 8).toString('latin1') === 'ftyp' && VIDEO_BRANDS.test(buf.subarray(8, 12).toString('latin1')) ? VIDEO_TYPE : null;
+}
+
 // The month file a message goes in, from its time.
 const monthFile = at => {
   const d = new Date(at);
@@ -1311,14 +1322,16 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // text file, and are never stored or served as anything else.
   // `audio`: the page's voice note (lib/chat-routes.mjs, only while voice notes are
   // on), the one caller that may store audio/mp4 (sniffAudio).
-  async function putAttachment({ name, type, data, textOnly = false, audio = false }) {
+  // `video`: a file of the lead's reply (lib/chat-socket.mjs), the one caller that may store video/mp4. It must be
+  // sent as one and be one (sniffVideo): an MP4 sent as anything else is refused, as ever.
+  async function putAttachment({ name, type, data, textOnly = false, audio = false, video = false }) {
     if (!Buffer.isBuffer(data) || data.length === 0) throw Object.assign(new Error('the file is empty'), { status: 400 });
     if (data.length > ATTACHMENT_MAX_BYTES) throw Object.assign(new Error('the file is over 10 MB'), { status: 413 });
-    const sniffed = textOnly ? null : sniffType(data) ?? (audio === true ? sniffAudio(data) : null);
     const declared = typeof type === 'string' ? type.split(';')[0].trim().toLowerCase() : '';
+    const sniffed = textOnly ? null : sniffType(data) ?? (audio === true ? sniffAudio(data) : null) ?? (video === true && declared === VIDEO_TYPE ? sniffVideo(data) : null);
     const kind = sniffed ?? (declared === 'text/plain' || declared === 'text/markdown' ? declared : null);
-    // (audio/mp4 can only have come from the sniff above, which only `audio` asks.)
-    if (!kind || !(ATTACHMENT_TYPES.has(kind) || kind === AUDIO_TYPE)) throw Object.assign(new Error('the file is not a png, jpeg, webp, heic, pdf, txt or md'), { status: 415 });
+    // (audio/mp4 and video/mp4 can only have come from the sniff above, which only `audio` and `video` ask.)
+    if (!kind || !(ATTACHMENT_TYPES.has(kind) || kind === AUDIO_TYPE || kind === VIDEO_TYPE)) throw Object.assign(new Error(`the file is not a png, jpeg, webp, heic, pdf, ${video === true ? 'mp4 video, ' : ''}txt or md`), { status: 415 });
     if ((kind === 'text/plain' || kind === 'text/markdown') && data.includes(0)) throw Object.assign(new Error('a text file may not hold NUL bytes'), { status: 415 });
     const id = randomBytes(16).toString('hex');
     // Cut by code points, never UTF-16 units: half a surrogate pair is not text, and

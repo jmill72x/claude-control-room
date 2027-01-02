@@ -1,0 +1,6 @@
+/* A video in the thread (VideoFile.jsx). One square for every video, as wide as the widest photo: its own shape is known
+   only once it has loaded, and the thread would jump then. */
+.o-video { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 300px; max-width: 100%; }
+.o-video-box { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; background: var(--c-quote); }
+.o-video-box:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.o-video-bad { margin: 0; padding: 16px; border: 0; color: inherit; font: inherit; text-align: center; cursor: pointer; touch-action: manipulation; }

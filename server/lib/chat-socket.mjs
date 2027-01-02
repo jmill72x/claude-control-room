@@ -745,7 +745,7 @@ export function createSocketRouter({
             try { data = Buffer.from(f.data, 'base64'); } catch { throw new HttpError(400, 'a file\'s data is not base64'); }
             // The store's own no has a status. Anything else is a write that failed (a full disk, say): a 500, after
             // which the channel keeps the reply and says it again. A 4xx is final there.
-            try { attachments.push(await store.putAttachment({ name: f.name, type: f.type, data })); } catch (err) { throw err.status ? new HttpError(err.status, err.message) : err; }
+            try { attachments.push(await store.putAttachment({ name: f.name, type: f.type, data, video: true })); } catch (err) { throw err.status ? new HttpError(err.status, err.message) : err; }
           }
           m = await store.append({ from: 'jarvis', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, clientId: body.clientId, attachments });
         } catch (err) {

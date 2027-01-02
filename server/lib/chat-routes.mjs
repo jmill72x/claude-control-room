@@ -11,8 +11,8 @@
 // process can forge it. The chat runs only with `chat.login` set and the Host check
 // enforcing (`readChatConfig`, the 2026-11-11 review, 3 and 4).
 import { json, readBody, guardWrite, guardDelete, HttpError } from '../routes.mjs';
-import { publicMessage, isMessageId, isClientId, isAttachmentId, isRequestId, sniffType, sniffAudio, AUDIO_TYPE, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
-import { parseRange } from './byte-range.mjs';
+import { publicMessage, isMessageId, isClientId, isAttachmentId, isRequestId, sniffType, sniffAudio, AUDIO_TYPE, VIDEO_TYPE, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
+import { readPart } from './file-part.mjs';
 import { COOKIE_NAME, PAIR_COOKIE_NAME, COOKIE_MAX_AGE_S, PAIR_CODE_TTL_MS, cookieHeader, clearCookieHeader, cleanName } from './chat-devices.mjs';
 import { HEARTBEAT_FRESH_MS } from './chat-socket.mjs';
 import { readFile } from 'node:fs/promises';
@@ -55,12 +55,14 @@ export const PAGE_ATTACHMENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/
 // page's origin altogether (a sandboxing policy alone would also stop Chromium's
 // own viewer, so inline-and-sandboxed buys nothing over it). The name is ASCII in
 // `filename` and whole in `filename*`.
-const DOWNLOAD_TYPES = new Set(['application/pdf', 'text/plain', 'text/markdown']);
+// A video is a download too when its address is opened by itself; the page's <video> plays it all the same, since
+// this header says nothing to a media element.
+const DOWNLOAD_TYPES = new Set(['application/pdf', 'text/plain', 'text/markdown', VIDEO_TYPE]);
 export function dispositionFor(a) {
   // A text file (the lead's, or text shared through a Shortcut) downloads too: what
   // someone else wrote is never shown as a page at this origin.
   if (!DOWNLOAD_TYPES.has(a?.type)) return 'inline';
-  const fallback = a.type === 'application/pdf' ? 'file.pdf' : 'file.txt';
+  const fallback = a.type === 'application/pdf' ? 'file.pdf' : a.type === VIDEO_TYPE ? 'video.mp4' : 'file.txt';
   // Well formed first: a lone surrogate makes encodeURIComponent throw (a 500).
   const name = String(a.name ?? fallback).toWellFormed();
   const ascii = name.replace(/[^A-Za-z0-9 ._()-]/g, '_').slice(0, 120) || fallback;
@@ -818,19 +820,18 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           if (up && up.deviceId === device.id) a = up.attachment;
         }
         if (!a) throw new HttpError(404, 'no such attachment');
-        let data;
-        try { data = await readFile(store.attachmentPath(att[1])); } catch { throw new HttpError(410, 'the file is gone'); }
-        // A voice note plays in the page's <audio>, which Safari asks for in byte
-        // ranges (`bytes=0-1` first) and won't play without a 206 (lib/byte-range.mjs).
-        if (a.type === AUDIO_TYPE) {
-          const head = { 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'same-origin', 'Accept-Ranges': 'bytes' };
-          const range = parseRange(req.headers?.range, data.length);
-          if (range === 'unsatisfiable') { res.writeHead(416, { ...head, 'Content-Range': `bytes */${data.length}`, 'Content-Length': 0 }); return res.end(); }
-          if (range === null) { res.writeHead(200, { ...head, 'Content-Type': AUDIO_TYPE, 'Content-Length': data.length }); return res.end(data); }
-          const part = data.subarray(range.start, range.end + 1);
-          res.writeHead(206, { ...head, 'Content-Type': AUDIO_TYPE, 'Content-Length': part.length, 'Content-Range': `bytes ${range.start}-${range.end}/${data.length}` });
+        const gone = () => new HttpError(410, 'the file is gone');
+        // A voice note plays in the page's <audio> and a video in its <video>, which Safari asks for
+        // in byte ranges (`bytes=0-1` first) and won't play without a 206 (lib/file-part.mjs).
+        if (a.type === AUDIO_TYPE || a.type === VIDEO_TYPE) {
+          const { size, range, part } = await readPart(store.attachmentPath(att[1]), req.headers?.range).catch(() => { throw gone(); });
+          const head = { 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': dispositionFor(a), 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'same-origin', 'Accept-Ranges': 'bytes' };
+          if (range === 'unsatisfiable') { res.writeHead(416, { ...head, 'Content-Range': `bytes */${size}`, 'Content-Length': 0 }); return res.end(); }
+          res.writeHead(range === null ? 200 : 206, { ...head, 'Content-Type': a.type, 'Content-Length': part.length, ...(range === null ? {} : { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` }) });
           return res.end(part);
         }
+        let data;
+        try { data = await readFile(store.attachmentPath(att[1])); } catch { throw gone(); }
         // no-store, like the rest of the chat: a device that is revoked or lost keeps
         // no copy of a photo in its cache, and a re-read over the tailnet is cheap.
         res.writeHead(200, { 'Content-Type': a.type, 'Content-Length': data.length, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': dispositionFor(a), 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" });

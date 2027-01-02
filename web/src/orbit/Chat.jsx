@@ -42,6 +42,7 @@ import { chipWords, isPaste, KEPT, NOT_KEPT, roomFor, takePaste } from '../lib/o
 import { sentPaste, sizeWords, unsentPaste } from '../lib/orbit/paste-chip.js';
 import { PasteChip } from './PasteChip.jsx';
 import { FileChip, PdfIcon } from './FileChip.jsx';
+import { VideoFile } from './VideoFile.jsx';
 import { closeSent } from './paperNames.js';
 import { canDropRef } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL, countsAs, earlier } from '../lib/orbit/chat-draft.js';
@@ -63,7 +64,7 @@ import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, duringWords, waitsTurn, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, NOT_HERE_LABEL, notHereLine, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
-  isPhotoType, fileLabel, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
+  isPhotoType, isVideoType, fileLabel, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale, tapErrorLine
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
@@ -624,6 +625,9 @@ function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speec
                 : (sentPaste(m, a)
                 // A long paste of his: a tap copies it, and Download or Share stands beside it.
                 ? <PasteChip key={a.id} words={sizeWords(a, false)} file={a} />
+                : isVideoType(a.type)
+                // A video of Jarvis's plays in its place (lib/orbit/video.js).
+                ? <VideoFile key={a.id} a={a} mine={mine} />
                 : !isPhotoType(a.type)
                 // A PDF or a text file is a chip (lib/orbit/sent-file.js): no tap on it may take the page away.
                 ? <FileChip key={a.id} a={a} mine={mine} />

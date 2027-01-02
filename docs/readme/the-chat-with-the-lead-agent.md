@@ -23,8 +23,8 @@ three pieces, each with its own router:
   carries them) and the open requests live in memory, expiring when the channel would
   forget them (up to 12 hours; 10 minutes for a channel that doesn't say) and losing
   their input preview after 24 hours. Attachments are files under `data/chat/files/<random
-  id>` (0600), sniffed by their first bytes (png, jpeg, webp, heic, pdf; txt and md by
-  declared type), at most 10 MB, pruned after 90 days. The channel sends again only a
+  id>` (0600), sniffed by their first bytes (png, jpeg, webp, heic, pdf, and on the lead's reply
+  [mp4](a-video-in-chat.md); txt and md by declared type), at most 10 MB, pruned after 90 days. The channel sends again only a
   request it has not yet sent (`resendPendingPerms`, within 10 minutes), so the open
   permission cards are written to `server/data/chat/permissions.json` and come back after a
   restart when the same channel process says hello (below, "A card waiting across a restart

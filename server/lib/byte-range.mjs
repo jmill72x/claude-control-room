@@ -1,6 +1,6 @@
 // One byte range from a Range header, for audio a page plays: Safari's <audio> asks
 // for `bytes=0-1` first and won't play a file served without ranges. Shared by read
-// aloud (lib/chat-speech.mjs) and the chat's audio attachments (lib/chat-routes.mjs),
+// aloud (lib/chat-speech.mjs) and the chat's voice notes and videos (lib/file-part.mjs),
 // so this file imports nothing.
 //
 // Answers { start, end } (inclusive), 'unsatisfiable' (a 416), or null: no header, a

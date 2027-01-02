@@ -11,6 +11,7 @@ the file in that view, and then only closing the app gets back to Chat. So the p
 | PDF | The system's share sheet, over the page | Downloads, as before |
 | A long paste of his ([its section](a-long-paste.md)) | Copies; Share stands beside it | Copies; Download stands beside it |
 | Photo, voice note | As before: shown, and played, in the page | The same |
+| A video of Jarvis's ([its section](a-video-in-chat.md)) | Plays in the page; the chip under it shares it | Plays in the page; the chip downloads it |
 
 - **The sheet** is the one a [file's name](paper-names.md) opens, with the Files' reader: Close stays above the text, Escape closes it, the thread stays
   where it was and the focus goes back to the chip. Share or Download stands beside Close. An approval card that waits has its line below the text. It closes by
